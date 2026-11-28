@@ -207,5 +207,88 @@ internal sealed class SharingService : IDisposable
         return Convert.ToHexString(output).ToLowerInvariant();
     }
 
+    /// <summary>
+    /// 导出一份「绿色版」：把被控端 exe + 一键安装脚本 + 说明打包到指定目录。
+    ///
+    /// 为什么需要绿色版：
+    ///   · 有些机器不允许装软件（公司电脑、公用机），但允许临时跑个 exe
+    ///   · U 盘一带就走，比装完整安装包轻
+    ///   · 「一个 exe 连任意电脑」最直接的落点——对方双击就起来
+    ///
+    /// 注意：绿色版只能**用户模式下临时运行**（双击后关掉窗口就停）。
+    /// 要开机自启、锁屏可连，仍然得装成服务。
+    /// </summary>
+    /// <param name="targetDir">导出目录，不存在会自动建。</param>
+    /// <returns>null 成功，否则中文错误说明。</returns>
+    public static string? ExportPortable(string targetDir)
+    {
+        if (string.IsNullOrWhiteSpace(targetDir))
+            return "导出目录为空。";
+
+        string source = Path.Combine(AppContext.BaseDirectory, ServerExecutable);
+        if (!File.Exists(source))
+            return $"找不到被控端程序：{source}";
+
+        try
+        {
+            Directory.CreateDirectory(targetDir);
+            string exeDest = Path.Combine(targetDir, ServerExecutable);
+            File.Copy(source, exeDest, overwrite: true);
+
+            // 一键启动脚本：双击就用默认端口起来，用户不用记参数。
+            string startScript = Path.Combine(targetDir, "启动共享.bat");
+            File.WriteAllText(startScript, """
+                @echo off
+                chcp 65001 >nul
+                echo ========================================
+                echo   TuPigVNC 绿色版被控端
+                echo ========================================
+                echo.
+                echo 启动后，把这个窗口最小化，别关。
+                echo 对方用 TuPigVNC 连接「本机IP:5900」即可。
+                echo 本机 IP 可以在「本机共享」页看到。
+                echo.
+                echo 关闭这个窗口 = 停止共享。
+                echo.
+                "%~dp0TuPigVNCServer.exe" -noconsole PortNumber=5900
+                """, new UTF8Encoding(false));
+
+            // 说明文件：写清楚怎么用、有什么限制。
+            string readme = Path.Combine(targetDir, "使用说明.txt");
+            File.WriteAllText(readme, """
+                TuPigVNC 绿色版被控端
+                ====================
+
+                怎么用
+                ------
+                1. 双击「启动共享.bat」，窗口最小化别关
+                2. 告诉对方你这台电脑的 IP（「本机共享」页上有）
+                3. 对方在 TuPigVNC 里输入「IP:5900」就能连
+
+                怎么停
+                ------
+                关掉那个黑色窗口即可。
+
+                限制（重要）
+                ------------
+                · 只在你登录时可用。锁屏/注销后对方就断了。
+                · 开机不会自启，每次重启要手动双击一次。
+                · 想开机自启 → 用 TuPigVNC 安装包装成服务。
+
+                安全
+                ----
+                默认不设密码，局域网内任何人都能连。
+                要设密码：在「启动共享.bat」里给 PortNumber 后面加
+                Password=你的密码（最多 8 个字节）。
+                """, new UTF8Encoding(false));
+
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"导出失败：{ex.Message}";
+        }
+    }
+
     public void Dispose() => Stop();
 }

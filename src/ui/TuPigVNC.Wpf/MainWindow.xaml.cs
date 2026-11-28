@@ -1042,6 +1042,34 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// 导出绿色版：选个目录，把被控端 + 启动脚本 + 说明放进去。
+    /// 对方拷走双击就能用，不需要装。
+    /// </summary>
+    private void ShareExport_Click(object sender, RoutedEventArgs e)
+    {
+        // 用系统文件夹选择框。原生对话框在 .NET 11 的 WPF 里可直接用，
+        // 项目和 NativeFileDialog 保持一致风格。
+        var dialog = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "选择绿色版导出目录",
+            Multiselect = false,
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        string? error = SharingService.ExportPortable(dialog.FolderName);
+        if (error is not null)
+        {
+            ShareNotice.Text = error;
+            ShareNotice.Foreground = (Brush)FindResource("ErrBrush");
+            return;
+        }
+
+        ShareNotice.Text = $"绿色版已导出到：\n{dialog.FolderName}\n\n"
+                         + "对方拷走整个文件夹，双击「启动共享.bat」就能被连接。";
+        ShareNotice.Foreground = (Brush)FindResource("OkBrush");
+    }
+
     private void ShowDeployResult(string text, bool isError)
     {
         if (DeployResultPanel is null || DeployResult is null) return;

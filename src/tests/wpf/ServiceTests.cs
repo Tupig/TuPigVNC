@@ -818,6 +818,42 @@ internal static partial class Program
             Expect("专业版可部署", RemoteDeployService.CanDeploy(pro));
         }
 
+        public static void TestSharingExportPortable()
+        {
+            using var temp = new TempDir();
+            string exportDir = Path.Combine(Path.GetDirectoryName(temp.FilePath)!, "portable");
+
+            // 空目录必须拒绝。
+            Expect("空目录被拒", SharingService.ExportPortable("") is not null);
+
+            // 导出：测试环境 publish 目录里通常没有被控端，
+            // 此时必须明确报「找不到」，而不是假装成功。
+            string? error = SharingService.ExportPortable(exportDir);
+            if (error is not null)
+            {
+                Expect("缺被控端时报错", error.Contains("找不到"), error);
+                return;
+            }
+
+            // 有被控端时：三个文件都必须落盘。
+            Expect("被控端已复制",
+                   File.Exists(Path.Combine(exportDir, "TuPigVNCServer.exe")));
+            Expect("启动脚本已生成",
+                   File.Exists(Path.Combine(exportDir, "启动共享.bat")));
+            Expect("说明文件已生成",
+                   File.Exists(Path.Combine(exportDir, "使用说明.txt")));
+
+            // 脚本里必须带上被控端路径和端口，否则双击起不来。
+            string script = File.ReadAllText(Path.Combine(exportDir, "启动共享.bat"));
+            Expect("脚本引用被控端", script.Contains("TuPigVNCServer.exe"), script);
+            Expect("脚本带默认端口", script.Contains("PortNumber=5900"), script);
+
+            // 说明里必须写清楚限制，不能让人以为能开机自启。
+            string readme = File.ReadAllText(Path.Combine(exportDir, "使用说明.txt"));
+            Expect("说明提到限制", readme.Contains("限制"), readme);
+            Expect("说明提到锁屏断开", readme.Contains("锁屏"), readme);
+        }
+
         public static void TestRemoteDeploySteps()
         {
             // 部署是「执行动作」，端到端需要第二台机器，本机只能测
