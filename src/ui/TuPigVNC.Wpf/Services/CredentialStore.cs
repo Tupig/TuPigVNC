@@ -144,39 +144,115 @@ internal static class CredentialStore
         return JsonSerializer.Deserialize<List<Record>>(json) ?? new List<Record>();
     }
 
-    /// <summary>DPAPI 加密后 base64。非 Windows 平台退化为 base64（仅编码）。</summary>
+    /// <summary>
+    /// 附加熵（entropy）。DPAPI 的第二个保险：即使凭据文件被拷到
+    /// 同一用户下的另一个程序，没有这段熵也解不开——把「同用户任意
+    /// 程序都能读」收窄到「只有 TuPigVNC 能读」。熵本身不是密钥
+    /// （是编译进程序的常量），只是加一层应用隔离。
+    /// </summary>
+    private static readonly byte[] Entropy =
+        Encoding.UTF8.GetBytes("TuPigVNC.Credentials.v1");
+
+    /// <summary>DPAPI 加密后 base64。</summary>
     private static string? Protect(string plain)
     {
         byte[] raw = Encoding.UTF8.GetBytes(plain);
         var input = new DataBlob(raw);
+        IntPtr entropy = IntPtr.Zero;
         try
         {
-            if (!CryptProtectData(ref input, "TuPigVNC", IntPtr.Zero, IntPtr.Zero,
+            entropy = AllocBlobPtr(Entropy);
+            if (!CryptProtectData(ref input, "TuPigVNC", entropy, IntPtr.Zero,
                     IntPtr.Zero, CryptProtectUiForbidden, out DataBlob output))
                 return null;
             try { return Convert.ToBase64String(GetBytes(output)); }
             finally { LocalFree(output.Data); }
         }
-        finally { Marshal.FreeHGlobal(input.Data); }
+        finally
+        {
+            // 明文先清零再释放——否则这块内存被 GC 回收后，明文密码
+            // 可能长期残留在进程堆里，被内存转储/其他漏洞读走。
+            CryptographicOperations.ZeroMemory(raw);
+            Marshal.FreeHGlobal(input.Data);
+            if (entropy != IntPtr.Zero) FreeBlobPtr(entropy);
+        }
     }
 
-    /// <summary>base64 解码后 DPAPI 解密。失败返回 null。</summary>
+    /// <summary>base64 解码后 DPAPI 解密。先试带熵（新格式），失败回退无熵（旧格式）。</summary>
     private static string? Unprotect(string encoded)
     {
         byte[] cipher;
         try { cipher = Convert.FromBase64String(encoded); }
         catch (FormatException) { return null; }
 
-        var input = new DataBlob(cipher);
         try
         {
-            if (!CryptUnprotectData(ref input, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
+            // 新格式：带附加熵。
+            string? withEntropy = UnprotectCore(cipher, useEntropy: true);
+            if (withEntropy is not null) return withEntropy;
+            // 旧格式（加熵之前存的）：无熵解密，保证老凭据还能用。
+            return UnprotectCore(cipher, useEntropy: false);
+        }
+        finally { CryptographicOperations.ZeroMemory(cipher); }
+    }
+
+    private static string? UnprotectCore(byte[] cipher, bool useEntropy)
+    {
+        var input = new DataBlob(cipher);
+        IntPtr entropy = IntPtr.Zero;
+        try
+        {
+            // 旧格式 pOptionalEntropy 传 NULL（IntPtr.Zero）；新格式传
+            // 指向 DATA_BLOB 结构体的指针。
+            entropy = useEntropy ? AllocBlobPtr(Entropy) : IntPtr.Zero;
+            if (!CryptUnprotectData(ref input, IntPtr.Zero, entropy, IntPtr.Zero,
                     IntPtr.Zero, CryptProtectUiForbidden, out DataBlob output))
                 return null;
-            try { return Encoding.UTF8.GetString(GetBytes(output)); }
-            finally { LocalFree(output.Data); }
+            return TakePlain(output);
         }
-        finally { Marshal.FreeHGlobal(input.Data); }
+        finally
+        {
+            Marshal.FreeHGlobal(input.Data);
+            if (entropy != IntPtr.Zero) FreeBlobPtr(entropy);
+        }
+    }
+
+    /// <summary>
+    /// 把一段字节封装成非托管的 DATA_BLOB 结构体，返回其地址。
+    /// 调用方负责用 <see cref="FreeBlobPtr"/> 释放。
+    /// </summary>
+    private static IntPtr AllocBlobPtr(byte[] data)
+    {
+        var blob = new DataBlob(data);
+        IntPtr structPtr = Marshal.AllocHGlobal(Marshal.SizeOf<DataBlob>());
+        Marshal.StructureToPtr(blob, structPtr, false);
+        return structPtr;
+    }
+
+    /// <summary>释放 <see cref="AllocBlobPtr"/> 分配的 DATA_BLOB（先清零再释放）。</summary>
+    private static void FreeBlobPtr(IntPtr structPtr)
+    {
+        var blob = Marshal.PtrToStructure<DataBlob>(structPtr);
+        if (blob.Data != IntPtr.Zero)
+        {
+            // 熵本身不是秘密，但统一清零是好习惯，避免残留。
+            for (int i = 0; i < blob.Size; i++)
+                Marshal.WriteByte(blob.Data, i, 0);
+            Marshal.FreeHGlobal(blob.Data);
+        }
+        Marshal.FreeHGlobal(structPtr);
+    }
+
+    /// <summary>从 DPAPI 输出 blob 取出明文字符串，取完立刻清零并释放。</summary>
+    private static string TakePlain(DataBlob output)
+    {
+        try
+        {
+            byte[] plain = GetBytes(output);
+            try { return Encoding.UTF8.GetString(plain); }
+            finally { CryptographicOperations.ZeroMemory(plain); }
+        }
+        finally { LocalFree(output.Data); }
     }
 
     private static byte[] GetBytes(DataBlob blob)
@@ -201,6 +277,8 @@ internal static class CredentialStore
         }
     }
 
+    // pOptionalEntropy 是 DATA_BLOB*（可为 NULL）。用 IntPtr 传
+    // 「DataBlob 结构体的地址」；null 表示不带附加熵（旧格式）。
     [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CryptProtectData(

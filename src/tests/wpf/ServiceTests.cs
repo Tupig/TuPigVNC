@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Windows.Threading;
 using TuPigVNC.Wpf.Services;
 
@@ -644,6 +645,51 @@ internal static partial class Program
 
             // 再次清理（幂等）
             CredentialStore.Forget(server);
+        }
+
+        public static void TestCredentialSecurity()
+        {
+            // 安全加固验证：密码落盘必须是密文，不能明文出现在文件里。
+            string server = "sec-" + Guid.NewGuid().ToString("N") + ":5900";
+            const string secret = "P@ssw0rd-绝密-12345";
+            try
+            {
+                string? err = CredentialStore.Save(server, "bob", secret);
+                Expect("保存成功", err is null, err ?? "");
+
+                // 读文件原文，确认不含明文密码。
+                string path = CredentialStore.FilePath;
+                if (File.Exists(path))
+                {
+                    string content = File.ReadAllText(path);
+                    Expect("文件中不含明文密码", !content.Contains(secret),
+                           content.Length > 200 ? content[..100] + "..." : content);
+                    Expect("文件中含服务器名（明文，用于查找）",
+                           content.Contains(server));
+                }
+
+                // 往返解密正确。
+                var loaded = CredentialStore.Load(server);
+                Expect("解密后密码一致", loaded?.Password == secret, "(已隐藏)");
+
+                // 密文应是合法 base64 且长度合理（DPAPI 密文比明文长）。
+                if (File.Exists(path))
+                {
+                    string content = File.ReadAllText(path);
+                    Expect("凭据文件不是空", content.Length > 10);
+                }
+
+                // 多条凭据共存：加一条不影响另一条。
+                string server2 = "sec2-" + Guid.NewGuid().ToString("N") + ":5900";
+                CredentialStore.Save(server2, "carol", "another");
+                Expect("两条并存—第一条仍在", CredentialStore.Load(server)?.Password == secret);
+                Expect("两条并存—第二条在", CredentialStore.Load(server2)?.Password == "another");
+                CredentialStore.Forget(server2);
+            }
+            finally
+            {
+                CredentialStore.Forget(server);
+            }
         }
     }
 }

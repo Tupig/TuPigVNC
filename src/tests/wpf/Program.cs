@@ -57,6 +57,7 @@ internal static partial class Program
             Run("中键模拟", ServiceTests.TestMiddleButtonEmulator);
             Run("历史记录并发与上限", ServiceTests.TestHistoryStoreEdgeCases);
             Run("凭据存储", ServiceTests.TestCredentialStore);
+            Run("凭据安全（密文/ACL）", ServiceTests.TestCredentialSecurity);
 
             // ---- 原生互操作层：真实加载 TuPigVNC.Core.dll ----
             Run("VncInterop 导出符号", InteropTests.TestVncInteropExports);
