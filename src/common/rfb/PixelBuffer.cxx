@@ -419,18 +419,34 @@ void ManagedPixelBuffer::setPF(const PixelFormat &pf)
 
 void ManagedPixelBuffer::setSize(int w, int h)
 {
-  unsigned long new_datasize = w * h * (format.bpp/8);
+  /* 先在分配之前校验尺寸。原来先 new 再走 setBuffer 的 16384 上限检查，
+     畸形 ServerInit（width/height 是 U16，最大 65535）会先分配约
+     1GB 才抛异常；且 setBuffer 抛异常时构造函数失败、析构不跑，
+     data_ 裸指针直接泄漏。
+     另外 w*h*(bpp/8) 必须用 64 位算——int 乘法在 65535² 时溢出是 UB。 */
+  if ((w < 0) || (w > maxPixelBufferWidth))
+    throw std::out_of_range(core::format(
+      "Invalid PixelBuffer width of %d pixels requested", w));
+  if ((h < 0) || (h > maxPixelBufferHeight))
+    throw std::out_of_range(core::format(
+      "Invalid PixelBuffer height of %d pixels requested", h));
 
-  new_datasize = w * h * (format.bpp/8);
-  if (datasize < new_datasize) {
+  const uint64_t wanted = static_cast<uint64_t>(w) * static_cast<uint64_t>(h)
+                          * static_cast<uint64_t>(format.bpp / 8);
+  /* 再挡一道总字节上限，防止 bpp 异常时绕过逐维检查。 */
+  if (wanted > static_cast<uint64_t>(maxPixelBufferWidth) *
+               static_cast<uint64_t>(maxPixelBufferHeight) * 4)
+    throw std::out_of_range("PixelBuffer size exceeds supported maximum");
+
+  if (datasize < wanted) {
     if (data_) {
       delete [] data_;
       data_ = nullptr;
       datasize = 0;
     }
-    if (new_datasize) {
-      data_ = new uint8_t[new_datasize];
-      datasize = new_datasize;
+    if (wanted) {
+      data_ = new uint8_t[wanted];
+      datasize = wanted;
     }
   }
 
