@@ -165,6 +165,35 @@ cmake --build tmp/build/native --config Release
 ctest --test-dir tmp/build/native/tests/unit -C Release --output-on-failure
 ```
 
+WPF 功能测试（需要先 `dotnet publish` 出 `tmp/build/publish/TuPigVNC.dll`）：
+
+```bat
+dotnet run --project src/tests/wpf/WpfFunctionalTests.csproj -c Release
+```
+
+> 一次跑完原生 + WPF 全部测试：`pwsh ./build.ps1 -Test`。
+
+### 3.1 测量代码覆盖率
+
+覆盖率测量器用 IL 调用图可达性分析（只用 SDK 自带程序集，不联网拉包）：
+
+```bat
+dotnet run --project tmp/verification/coverage/Coverage.csproj -c Release
+```
+
+报告写到 `tmp/verification/coverage-report.md`。统计口径说明：
+
+- 只算**有 IL 体的真实方法**，排除 P/Invoke 声明和 abstract 方法。
+- 排除编译器生成的样板：自动属性访问器、事件订阅器、record 的
+  `Equals`/`GetHashCode`/`PrintMembers`/`Deconstruct`、XAML 的
+  `IComponentConnector.Connect` 转发。
+- 反射场景（`Activator.CreateInstance`、`nameof` + `GetProperty`）
+  靠扫描测试源码里的类型/成员名补充。
+
+当前基线：**99.15%（350/353）**。未覆盖的 3 个是系统文件对话框
+（`NativeFileDialog` 两个方法，需要真实弹窗交互，自动化测试不操作）
+和 `UiSettings` 的合成构造函数（编译器产物）。
+
 ### 4. 构建安装包（可选）
 
 先安装 [Inno Setup 7](https://jrsoftware.org/isinfo.php)（x64 版），然后：

@@ -1,0 +1,362 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using TuPigVNC.Wpf;
+using TuPigVNC.Wpf.Services;
+
+namespace WpfFunctionalTests;
+
+/// <summary>
+/// 远程会话窗口测试：用「未连接的 VncSession」驱动真实窗口，
+/// 验证标题、状态、缩放、全屏、输入映射和关闭清理。
+///
+/// 不连接真实服务器——握手和画面由 tmp/verification/e2e 覆盖。
+/// 这里测的是界面层对会话事件的响应是否真的按设计走。
+/// </summary>
+internal static partial class Program
+{
+    internal static class SessionWindowTests
+    {
+        private static SessionWindow NewWindow(VncSession session,
+            bool viewOnly = false, bool emulateMiddle = false,
+            bool grabSystemKeys = false, bool alwaysCursor = true,
+            string displayMode = "窗口", bool remoteResize = false,
+            ShortcutHandler.Modifier modifiers = ShortcutHandler.Modifier.None)
+        {
+            var win = new SessionWindow(session, "测试服务器", viewOnly,
+                acceptClipboard: true, sendClipboard: true,
+                emulateMiddle: emulateMiddle, grabSystemKeys: grabSystemKeys,
+                alwaysCursor: alwaysCursor, displayMode: displayMode,
+                shortcutModifiers: modifiers, remoteResize: remoteResize);
+            win.Show();
+            win.UpdateLayout();
+            return win;
+        }
+
+        public static void TestTitleAndStatus()
+        {
+            using var session = new VncSession();
+            var win = NewWindow(session);
+            try
+            {
+                Expect("窗口标题含服务器名",
+                       win.Title == "测试服务器 — TuPigVNC", win.Title);
+
+                var connection = (TextBlock)win.FindName("ConnectionText");
+                Expect("连接文字为服务器名", connection.Text == "测试服务器", connection.Text);
+
+                var status = (TextBlock)win.FindName("StatusText");
+                Expect("初始状态为等待画面",
+                       status.Text == "正在等待服务器发送远程画面…", status.Text);
+
+                var waiting = (FrameworkElement)win.FindName("WaitingPanel");
+                Expect("等待面板可见", waiting.Visibility == Visibility.Visible);
+
+                var scale = (Button)win.FindName("ScaleButton");
+                Expect("缩放按钮初始禁用", !scale.IsEnabled);
+            }
+            finally { CloseSafely(win); }
+        }
+
+        public static void TestViewOnlyTitle()
+        {
+            using var session = new VncSession();
+            var win = NewWindow(session, viewOnly: true);
+            try
+            {
+                var connection = (TextBlock)win.FindName("ConnectionText");
+                Expect("仅查看标记", connection.Text == "测试服务器 · 仅查看", connection.Text);
+                // 仅查看时不该有鼠标捕获和输入转发——由 _viewOnly 在各
+                // 事件处理器里提前 return 保证，这里确认窗口正常建立。
+                Expect("仅查看窗口正常显示", win.IsVisible);
+            }
+            finally { CloseSafely(win); }
+        }
+
+        public static void TestRemoteNameChange()
+        {
+            using var session = new VncSession();
+            var win = NewWindow(session);
+            try
+            {
+                // 通过反射触发 OnRemoteName（模拟服务器改名）。
+                InvokePrivate(win, "OnRemoteName", "新桌面名");
+                PumpDispatcher();
+                Expect("标题跟随改名", win.Title == "新桌面名 — TuPigVNC", win.Title);
+                var connection = (TextBlock)win.FindName("ConnectionText");
+                Expect("连接文字跟随改名", connection.Text == "新桌面名", connection.Text);
+
+                // 空名字应被忽略，标题保持原样。
+                InvokePrivate(win, "OnRemoteName", "   ");
+                PumpDispatcher();
+                Expect("空名字被忽略", win.Title == "新桌面名 — TuPigVNC", win.Title);
+            }
+            finally { CloseSafely(win); }
+        }
+
+        public static void TestRemoteError()
+        {
+            using var session = new VncSession();
+            var win = NewWindow(session);
+            try
+            {
+                InvokePrivate(win, "OnError", "连接超时", false);
+                PumpDispatcher();
+                var status = (TextBlock)win.FindName("StatusText");
+                Expect("非致命错误显示在状态栏", status.Text == "连接超时", status.Text);
+                Expect("非致命错误不设终止原因", win.TerminationError is null,
+                       win.TerminationError);
+            }
+            finally { CloseSafely(win); }
+        }
+
+        public static void TestScaleToggle()
+        {
+            using var session = new VncSession();
+            var win = NewWindow(session);
+            try
+            {
+                var image = (Image)win.FindName("DesktopImage");
+                var viewport = (ScrollViewer)win.FindName("DesktopViewport");
+                var buttonText = (TextBlock)win.FindName("ScaleButtonText");
+                var statusText = (TextBlock)win.FindName("ScaleStatusText");
+
+                // 初始：XAML 里按钮文字是「原始大小」，但 _originalSize 为 false，
+                // 实际显示是适应窗口（Stretch=Uniform、滚动条禁用）。
+                Expect("初始 Stretch=Uniform", image.Stretch == Stretch.Uniform,
+                       image.Stretch.ToString());
+                Expect("初始滚动条禁用",
+                       viewport.HorizontalScrollBarVisibility == ScrollBarVisibility.Disabled);
+
+                // 点一次：切到原始大小（Stretch=None、滚动条自动）。
+                InvokePrivate(win, "Scale_Click", win, new RoutedEventArgs());
+                Expect("切到原始大小 Stretch=None", image.Stretch == Stretch.None,
+                       image.Stretch.ToString());
+                Expect("切到原始大小滚动条自动",
+                       viewport.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto);
+                Expect("状态文字为可滚动", statusText.Text == "原始大小 · 可滚动", statusText.Text);
+                Expect("按钮文字为适应窗口", buttonText.Text == "适应窗口", buttonText.Text);
+
+                // 再点一次：切回适应窗口。
+                InvokePrivate(win, "Scale_Click", win, new RoutedEventArgs());
+                Expect("切回适应窗口 Stretch=Uniform", image.Stretch == Stretch.Uniform,
+                       image.Stretch.ToString());
+                Expect("切回按钮文字为原始大小", buttonText.Text == "原始大小", buttonText.Text);
+            }
+            finally { CloseSafely(win); }
+        }
+
+        public static void TestFullscreenToggle()
+        {
+            using var session = new VncSession();
+            var win = NewWindow(session, displayMode: "当前显示器全屏");
+            try
+            {
+                var buttonText = (TextBlock)win.FindName("FullscreenButtonText");
+                // XAML 初始文字是「进入全屏」；_fullscreen 初始为 false。
+                Expect("初始非全屏", win.WindowStyle == WindowStyle.SingleBorderWindow,
+                       win.WindowStyle.ToString());
+
+                // 进入全屏
+                InvokePrivate(win, "Fullscreen_Click", win, new RoutedEventArgs());
+                Expect("全屏后按钮为退出", buttonText.Text == "退出全屏", buttonText.Text);
+                Expect("全屏后无边框", win.WindowStyle == WindowStyle.None,
+                       win.WindowStyle.ToString());
+
+                // 退出全屏
+                InvokePrivate(win, "Fullscreen_Click", win, new RoutedEventArgs());
+                Expect("退出后按钮恢复", buttonText.Text == "进入全屏", buttonText.Text);
+                Expect("退出后恢复边框", win.WindowStyle == WindowStyle.SingleBorderWindow,
+                       win.WindowStyle.ToString());
+            }
+            finally { CloseSafely(win); }
+        }
+
+        public static void TestMouseButtonMask()
+        {
+            // ButtonMask 是纯函数：左=1、中=2、右=4、X1=128、X2=256。
+            Expect("左键掩码", (ushort)InvokeStatic(typeof(SessionWindow), "ButtonMask",
+                   MouseButton.Left) == 1);
+            Expect("中键掩码", (ushort)InvokeStatic(typeof(SessionWindow), "ButtonMask",
+                   MouseButton.Middle) == 2);
+            Expect("右键掩码", (ushort)InvokeStatic(typeof(SessionWindow), "ButtonMask",
+                   MouseButton.Right) == 4);
+            Expect("X1 掩码", (ushort)InvokeStatic(typeof(SessionWindow), "ButtonMask",
+                   MouseButton.XButton1) == 128);
+            Expect("X2 掩码", (ushort)InvokeStatic(typeof(SessionWindow), "ButtonMask",
+                   MouseButton.XButton2) == 256);
+        }
+
+        public static void TestReleaseAllKeys()
+        {
+            using var session = new VncSession();
+            var win = NewWindow(session);
+            try
+            {
+                // 手动往 _keys 里塞几个按下的键，再确认 ReleaseAllKeys 清空。
+                var keys = (HashSet<int>)GetPrivateField(win, "_keys")!;
+                keys.Add(65); keys.Add(66); keys.Add(67);
+
+                InvokePrivate(win, "ReleaseAllKeys");
+                Expect("清空后按键集合为空", keys.Count == 0, keys.Count.ToString());
+            }
+            finally { CloseSafely(win); }
+        }
+
+        public static void TestKeyboardGrabberForward()
+        {
+            using var session = new VncSession();
+            var win = NewWindow(session, grabSystemKeys: true);
+            try
+            {
+                // ForwardGrabbedKey 按下：应记账并发送（未连接时发送是空操作）。
+                var keys = (HashSet<int>)GetPrivateField(win, "_keys")!;
+                InvokePrivate(win, "ForwardGrabbedKey", Key.A, true);
+                Expect("按下后记账", keys.Contains((int)Key.A), keys.Count.ToString());
+
+                // 重复按下（系统自动重复）不应重复记账。
+                int before = keys.Count;
+                InvokePrivate(win, "ForwardGrabbedKey", Key.A, true);
+                Expect("自动重复不重复记账", keys.Count == before, keys.Count.ToString());
+
+                // 松开：应移出记账。
+                InvokePrivate(win, "ForwardGrabbedKey", Key.A, false);
+                Expect("松开后移除记账", !keys.Contains((int)Key.A), keys.Count.ToString());
+            }
+            finally { CloseSafely(win); }
+        }
+
+        public static void TestRefreshAndDisconnect()
+        {
+            using var session = new VncSession();
+            var win = NewWindow(session);
+            bool closed = false;
+            win.Closed += (_, _) => closed = true;
+
+            // Refresh 未连接应安全。
+            InvokePrivate(win, "Refresh_Click", win, new RoutedEventArgs());
+            Expect("刷新不抛异常", true);
+
+            // Disconnect_Click 走异步关闭流程。
+            InvokePrivate(win, "Disconnect_Click", win, new RoutedEventArgs());
+            PumpDispatcher(200);
+            Expect("断开后窗口关闭", closed || !win.IsVisible);
+        }
+
+        public static void TestWindowSizeChangedThrottle()
+        {
+            using var session = new VncSession();
+
+            // 开了远程调整大小：改窗口尺寸应启动节流定时器。
+            var resizeOn = NewWindow(session, remoteResize: true);
+            try
+            {
+                var timer = (System.Windows.Threading.DispatcherTimer)
+                    GetPrivateField(resizeOn, "_resizeTimer")!;
+                timer.Stop();
+                Expect("定时器初始停止", !timer.IsEnabled);
+
+                // 直接调事件处理器（它不读 args），立刻观察节流定时器状态。
+                // 真走窗口尺寸变化是异步的，定时器会在 pump 期间 tick 并自停。
+                InvokePrivate(resizeOn, "Window_SizeChanged",
+                    new object[] { resizeOn, null! });
+                Expect("远程调整开启时尺寸变化启动节流", timer.IsEnabled);
+                timer.Stop();
+            }
+            finally { CloseSafely(resizeOn); }
+
+            // 没开远程调整：改尺寸不应启动定时器（避免无谓的 SetDesktopSize）。
+            var resizeOff = NewWindow(session, remoteResize: false);
+            try
+            {
+                var timer = (System.Windows.Threading.DispatcherTimer)
+                    GetPrivateField(resizeOff, "_resizeTimer")!;
+                timer.Stop();
+                InvokePrivate(resizeOff, "Window_SizeChanged",
+                    new object[] { resizeOff, null! });
+                Expect("远程调整关闭时不启动节流", !timer.IsEnabled);
+            }
+            finally { CloseSafely(resizeOff); }
+        }
+
+        public static void TestCursorAlwaysCursorOff()
+        {
+            using var session = new VncSession();
+            var win = NewWindow(session, alwaysCursor: false);
+            try
+            {
+                // alwaysCursor=false 时收到光标事件应把 Cursor 置空（用系统默认）。
+                win.Cursor = Cursors.Hand;
+                InvokePrivate(win, "OnRemoteCursor", 4, 4, 0, 0, new byte[64]);
+                PumpDispatcher();
+                Expect("关闭自定义光标后置空", win.Cursor is null,
+                       win.Cursor?.ToString() ?? "null");
+            }
+            finally { CloseSafely(win); }
+        }
+
+        public static void TestCursorEmptyResetsToArrow()
+        {
+            using var session = new VncSession();
+            var win = NewWindow(session, alwaysCursor: true);
+            try
+            {
+                // 空光标（0×0）应恢复系统箭头。
+                InvokePrivate(win, "OnRemoteCursor", 0, 0, 0, 0, Array.Empty<byte>());
+                PumpDispatcher();
+                Expect("空光标恢复箭头", win.Cursor == Cursors.Arrow,
+                       win.Cursor?.ToString() ?? "null");
+            }
+            finally { CloseSafely(win); }
+        }
+
+        // ============================================================
+        // 工具
+        // ============================================================
+
+        private static void CloseSafely(Window win)
+        {
+            try { if (win.IsVisible) win.Close(); } catch { }
+            PumpDispatcher(50);
+        }
+
+        private static void PumpDispatcher(int milliseconds = 50)
+        {
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            var timer = new System.Windows.Threading.DispatcherTimer(
+                TimeSpan.FromMilliseconds(milliseconds),
+                System.Windows.Threading.DispatcherPriority.Background,
+                (_, _) => frame.Continue = false,
+                System.Windows.Threading.Dispatcher.CurrentDispatcher);
+            timer.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            timer.Stop();
+        }
+
+        private static void InvokePrivate(object target, string method, params object[] args)
+        {
+            var m = target.GetType().GetMethod(method,
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Public)!;
+            m.Invoke(target, args);
+        }
+
+        private static object? InvokeStatic(Type type, string method, params object[] args)
+        {
+            var m = type.GetMethod(method,
+                System.Reflection.BindingFlags.Static |
+                System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Public)!;
+            return m.Invoke(null, args);
+        }
+
+        private static object? GetPrivateField(object target, string field)
+        {
+            return target.GetType().GetField(field,
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic)!.GetValue(target);
+        }
+    }
+}

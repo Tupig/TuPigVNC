@@ -1,0 +1,646 @@
+using System.Diagnostics;
+using System.Windows.Threading;
+using TuPigVNC.Wpf.Services;
+
+namespace WpfFunctionalTests;
+
+/// <summary>
+/// 服务层行为测试：只测纯逻辑和可注入的副作用，不启动窗口。
+///
+/// 覆盖原则——每个分支都要有断言，包括：
+///   · 正常路径（happy path）
+///   · 边界值（0 / 负数 / 上限 / 空输入 / null）
+///   · 异常路径（参数非法时的行为）
+///   · 状态机转换（重复调用、复位后重来）
+/// </summary>
+internal static partial class Program
+{
+    internal static class ServiceTests
+    {
+        // ============================================================
+        // ReconnectPolicy：断线退避
+        // ============================================================
+
+        public static void TestReconnectPolicy()
+        {
+            var policy = new ReconnectPolicy(seed: 42);
+
+            Expect("初始可重试", policy.CanRetry);
+            Expect("初始已用次数为 0", policy.Attempts == 0, $"{policy.Attempts}");
+
+            // 三次退避：2s / 4s / 8s，各带 ±20% 抖动
+            var expected = new[] { 2.0, 4.0, 8.0 };
+            for (int i = 0; i < ReconnectPolicy.MaxAttempts; i++)
+            {
+                TimeSpan? delay = policy.NextDelay();
+                if (delay is not { } actual)
+                {
+                    Fail($"第 {i + 1} 次退避", "返回 null");
+                    continue;
+                }
+                double lo = expected[i] * 0.8, hi = expected[i] * 1.2;
+                Expect($"第 {i + 1} 次退避在 [{lo:F1}, {hi:F1}] 秒",
+                       actual.TotalSeconds >= lo && actual.TotalSeconds <= hi,
+                       $"{actual.TotalSeconds:F2}s");
+            }
+
+            Expect("三次用完后不可重试", !policy.CanRetry);
+            Expect("用完后 NextDelay 返回 null", policy.NextDelay() is null);
+            Expect("用完后 Attempts 仍为 3", policy.Attempts == 3, $"{policy.Attempts}");
+
+            // Reset 后重新开始
+            policy.Reset();
+            Expect("Reset 后可重试", policy.CanRetry);
+            Expect("Reset 后次数归零", policy.Attempts == 0, $"{policy.Attempts}");
+            Expect("Reset 后第一次退避仍是 2s 档",
+                   policy.NextDelay() is { } d && d.TotalSeconds is >= 1.6 and <= 2.4);
+        }
+
+        // ============================================================
+        // TrustFingerprint：SHA-256 展示格式
+        // ============================================================
+
+        public static void TestTrustFingerprint()
+        {
+            // 空输入必须给明确提示，不能返回空串（界面会显示成空白）
+            Expect("空输入返回提示文案",
+                   TrustFingerprint.ComputeSha256(ReadOnlySpan<byte>.Empty) == "（空指纹）");
+
+            // 已知向量：SHA-256("") 的前 32 字节
+            byte[] abc = "abc"u8.ToArray();
+            string fp = TrustFingerprint.ComputeSha256(abc);
+
+            // BA:78:16:BF:8F:01:CF:EA:41:41:40:DE:5D:AE:22:23
+            // B0:03:61:A3:96:17:7A:9C:B4:10:FF:61:F2:00:15:AD
+            Expect("ABC 指纹前缀正确", fp.StartsWith("BA:78:16:BF:8F:01:CF:EA:", StringComparison.Ordinal), fp);
+            Expect("ABC 指纹后缀正确", fp.EndsWith(":F2:00:15:AD", StringComparison.Ordinal), fp);
+            Expect("指纹长度 = 32*3-1", fp.Length == 95, $"{fp.Length}");
+            Expect("指纹全大写", fp == fp.ToUpperInvariant());
+            Expect("冒号分隔 32 组", fp.Split(':').Length == 32, $"{fp.Split(':').Length}");
+
+            // 不同输入必须不同
+            string other = TrustFingerprint.ComputeSha256("abcd"u8.ToArray());
+            Expect("不同输入指纹不同", fp != other);
+        }
+
+        // ============================================================
+        // SecuritySettings：安全类型笛卡尔积
+        // ============================================================
+
+        public static void TestSecuritySettings()
+        {
+            // 全关：必须返回空串，由调用方拒绝连接
+            Expect("全关返回空串",
+                   SecuritySettings.Build(false, false, false, false,
+                                          false, false, false, false) == "");
+
+            // 只开无加密 + 只开 VncAuth
+            Expect("仅 None+VncAuth",
+                   SecuritySettings.Build(true, false, false, false,
+                                          false, true, false, false) is "VncAuth",
+                   SecuritySettings.Build(true, false, false, false, false, true, false, false));
+
+            // 无加密 + 三种认证 = 3 个
+            string none = SecuritySettings.Build(true, false, false, false,
+                                                 true, true, true, false);
+            Expect("无加密三种认证", none == "None,VncAuth,Plain", none);
+
+            // TLS
+            string tls = SecuritySettings.Build(false, true, false, false,
+                                                true, true, true, false);
+            Expect("TLS 三种", tls == "TLSNone,TLSVnc,TLSPlain", tls);
+
+            // X509
+            string x509 = SecuritySettings.Build(false, false, true, false,
+                                                 true, true, true, false);
+            Expect("X509 三种", x509 == "X509None,X509Vnc,X509Plain", x509);
+
+            // RSA 家族（RA2ne / RA2 等，具体名字按实现）
+            string rsa = SecuritySettings.Build(false, false, false, true,
+                                                true, true, false, false);
+            Expect("RSA 组合非空", rsa.Length > 0, rsa);
+            Expect("RSA 组合含 RA2", rsa.Contains("RA2", StringComparison.Ordinal), rsa);
+
+            // 全开：四种加密 × 三种认证，去重后应大于 10 个
+            string all = SecuritySettings.Build(true, true, true, true,
+                                                true, true, true, true);
+            int count = all.Split(',').Length;
+            Expect("全开产生多个类型", count >= 12, $"{count} 个: {all}");
+            Expect("全开无重复",
+                   all.Split(',').Distinct().Count() == count,
+                   all);
+        }
+
+        // ============================================================
+        // EncodingSettings：配置 → 协议编号
+        // ============================================================
+
+        public static void TestEncodingSettings()
+        {
+            // 空配置走默认值
+            var empty = EncodingSettings.FromConfiguration(VncConfiguration.Create());
+            Expect("默认自动选择", empty.AutoSelect);
+            Expect("默认 Tight (7)", empty.PreferredEncoding == 7, $"{empty.PreferredEncoding}");
+            Expect("默认允许 JPEG", empty.AllowJpeg);
+            Expect("默认不启用自定义压缩", !empty.CustomCompression);
+
+            // 关掉自动选择，指定编码
+            var cfg = VncConfiguration.Create();
+            cfg.Set("AutoSelect", "0");
+            cfg.Set("PreferredEncoding", "ZRLE");
+            var zrle = EncodingSettings.FromConfiguration(cfg);
+            Expect("ZRLE 映射到 16", zrle.PreferredEncoding == 16, $"{zrle.PreferredEncoding}");
+            Expect("关掉自动选择", !zrle.AutoSelect);
+
+            // 大小写不敏感
+            cfg.Set("PreferredEncoding", "hextile");
+            Expect("小写编码名也能识别",
+                   EncodingSettings.FromConfiguration(cfg).PreferredEncoding == 5);
+
+            // 未知编码名回退到 Tight
+            cfg.Set("PreferredEncoding", "不存在的编码");
+            Expect("未知编码回退 Tight",
+                   EncodingSettings.FromConfiguration(cfg).PreferredEncoding == 7);
+
+            // NoJPEG 是取反的
+            cfg.Set("NoJPEG", "1");
+            Expect("NoJPEG=1 时禁用 JPEG",
+                   !EncodingSettings.FromConfiguration(cfg).AllowJpeg);
+
+            // 自定义压缩
+            cfg.Set("CustomCompressLevel", "1");
+            Expect("启用自定义压缩",
+                   EncodingSettings.FromConfiguration(cfg).CustomCompression);
+        }
+
+        // ============================================================
+        // PointerThrottle：按键立即发、移动合并
+        // ============================================================
+
+        public static void TestPointerThrottle()
+        {
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            var sent = new List<(int X, int Y, ushort Mask)>();
+
+            // intervalMs=0 → Math.Max(1, 0) = 1ms，几乎立即触发
+            using var throttle = new PointerThrottle(
+                (x, y, mask) => sent.Add((x, y, mask)), intervalMs: 0, dispatcher);
+
+            // 第一次移动：掩码从 0 变成 0（无变化），走合并路径
+            throttle.Move(10, 20, 0);
+            Expect("首次移动不立即发送（合并中）", sent.Count == 0, $"{sent.Count}");
+
+            // 按键按下：掩码变化，必须立即发
+            throttle.Move(10, 20, 1);
+            Expect("按键变化立即发送", sent.Count == 1, $"{sent.Count}");
+            Expect("发送的是按下事件", sent.Count > 0 && sent[0].Mask == 1,
+                   sent.Count > 0 ? sent[0].Mask.ToString() : "无");
+
+            // 再移动（掩码不变）：合并
+            throttle.Move(30, 40, 1);
+            Expect("掩码不变时合并", sent.Count == 1, $"{sent.Count}");
+
+            // 松开：立即发
+            throttle.Move(30, 40, 0);
+            Expect("松开立即发送", sent.Count == 2, $"{sent.Count}");
+
+            // Dispose 后再 Move 应被忽略
+            throttle.Dispose();
+            throttle.Move(99, 99, 1);
+            Expect("Dispose 后不再发送", sent.Count == 2, $"{sent.Count}");
+        }
+
+        // ============================================================
+        // RemoteKeyMapper：Windows Key → RFB keysym
+        // ============================================================
+
+        public static void TestRemoteKeyMapper()
+        {
+            // 特殊键逐个核对（值来自 RFC 6143 / X11 keysym）
+            var map = new (System.Windows.Input.Key Key, uint Expected)[]
+            {
+                (System.Windows.Input.Key.Back, 0xff08),
+                (System.Windows.Input.Key.Tab, 0xff09),
+                (System.Windows.Input.Key.Return, 0xff0d),
+                (System.Windows.Input.Key.Escape, 0xff1b),
+                (System.Windows.Input.Key.Delete, 0xffff),
+                (System.Windows.Input.Key.Home, 0xff50),
+                (System.Windows.Input.Key.End, 0xff57),
+                (System.Windows.Input.Key.PageUp, 0xff55),
+                (System.Windows.Input.Key.PageDown, 0xff56),
+                (System.Windows.Input.Key.Left, 0xff51),
+                (System.Windows.Input.Key.Up, 0xff52),
+                (System.Windows.Input.Key.Right, 0xff53),
+                (System.Windows.Input.Key.Down, 0xff54),
+                (System.Windows.Input.Key.LeftShift, 0xffe1),
+                (System.Windows.Input.Key.RightShift, 0xffe2),
+                (System.Windows.Input.Key.LeftCtrl, 0xffe3),
+                (System.Windows.Input.Key.RightCtrl, 0xffe4),
+                (System.Windows.Input.Key.LeftAlt, 0xffe9),
+                (System.Windows.Input.Key.RightAlt, 0xffea),
+                (System.Windows.Input.Key.LWin, 0xffeb),
+                (System.Windows.Input.Key.RWin, 0xffec),
+                (System.Windows.Input.Key.F1, 0xffbe),
+                (System.Windows.Input.Key.F12, 0xffc9),
+            };
+
+            int bad = 0;
+            foreach (var (key, want) in map)
+            {
+                uint got = RemoteKeyMapper.SpecialKey(key);
+                if (got != want)
+                {
+                    bad++;
+                    Fail($"SpecialKey({key})", $"期望 0x{want:X}，实际 0x{got:X}");
+                }
+            }
+            Expect($"{map.Length} 个特殊键映射正确", bad == 0, $"{bad} 个错误");
+
+            // 普通字符返回 0（由 CharacterKey 处理）
+            Expect("普通字母 A 的 SpecialKey 为 0",
+                   RemoteKeyMapper.SpecialKey(System.Windows.Input.Key.A) == 0);
+
+            // UnicodeKeysym：Latin-1 范围内直接用码点
+            Expect("'a' (0x61) 直传", RemoteKeyMapper.UnicodeKeysym(0x61) == 0x61);
+            Expect("0xFF 边界直传", RemoteKeyMapper.UnicodeKeysym(0xFF) == 0xFF);
+            Expect("0x100 走 Unicode 编码",
+                   RemoteKeyMapper.UnicodeKeysym(0x100) == 0x01000100);
+            Expect("中文字符 U+4E2D",
+                   RemoteKeyMapper.UnicodeKeysym(0x4E2D) == 0x01004E2D);
+            // 0 不在 >0 范围，走 0x01000000 | 0 分支
+            Expect("0 走 Unicode 编码分支",
+                   RemoteKeyMapper.UnicodeKeysym(0) == 0x01000000u,
+                   $"0x{RemoteKeyMapper.UnicodeKeysym(0):X}");
+        }
+
+        // ============================================================
+        // VncConfiguration：配置读写往返
+        // ============================================================
+
+        public static void TestVncConfiguration()
+        {
+            var cfg = VncConfiguration.Create();
+
+            // 基本读写
+            cfg.ServerName = "example.com:5900";
+            Expect("ServerName 往返", cfg.ServerName == "example.com:5900", cfg.ServerName);
+
+            // 整数 / 布尔解析：GetInteger 对非法值会抛 InvalidDataException，
+            // 这是刻意的「配置损坏必须报错」语义，不是「返回 null」。
+            cfg.Set("CompressLevel", "9");
+            Expect("整数解析", cfg.GetInteger("CompressLevel") == 9, $"{cfg.GetInteger("CompressLevel")}");
+
+            cfg.Set("AutoSelect", "true");
+            Expect("布尔 true 解析", cfg.GetBoolean("AutoSelect") == true);
+            cfg.Set("AutoSelect", "false");
+            Expect("布尔 false 解析", cfg.GetBoolean("AutoSelect") == false);
+
+            // 非法整数必须抛异常（静默返回 0 会让配置错误无人发现）
+            cfg.Set("BadInt", "abc");
+            bool badIntThrew = false;
+            try { cfg.GetInteger("BadInt"); }
+            catch (System.IO.InvalidDataException) { badIntThrew = true; }
+            Expect("非法整数抛异常", badIntThrew);
+
+            cfg.Set("BadBool", "maybe");
+            bool badBoolThrew = false;
+            try { cfg.GetBoolean("BadBool"); }
+            catch (System.IO.InvalidDataException) { badBoolThrew = true; }
+            Expect("非法布尔抛异常", badBoolThrew);
+
+            // 不存在的键
+            Expect("不存在的键返回 null", cfg.Get("DoesNotExist") is null);
+            Expect("不存在的整数键返回 null", cfg.GetInteger("Nope") is null);
+
+            // 转义：反斜杠和换行
+            cfg.Set("WithSpecial", "a\\b\nc\rd");
+            Expect("转义后往返一致", cfg.Get("WithSpecial") == "a\\b\nc\rd",
+                   cfg.Get("WithSpecial")?.Replace("\n", "\\n").Replace("\r", "\\r"));
+
+            // 序列化 → 反序列化往返
+            string text = cfg.Serialize();
+            var round = VncConfiguration.Parse(text);
+            Expect("序列化往返 ServerName", round.ServerName == cfg.ServerName,
+                   round.ServerName);
+
+            // 空值删除键
+            cfg.Set("ToDelete", "value");
+            Expect("设置后可读", cfg.Get("ToDelete") == "value");
+            cfg.Set("ToDelete", null);
+            Expect("设为 null 后键消失", cfg.Get("ToDelete") is null);
+
+            // 文件保存 / 加载
+            using var tmp = new TempDir();
+            cfg.Save(tmp.ConfigPath);
+            Expect("文件已写出", System.IO.File.Exists(tmp.ConfigPath));
+            var loaded = VncConfiguration.Load(tmp.ConfigPath);
+            Expect("从文件加载 ServerName", loaded.ServerName == cfg.ServerName);
+            Expect("加载后标识正确", loaded.Serialize().Contains(VncConfiguration.Identifier));
+        }
+
+        public static void TestVncConfigurationRobustness()
+        {
+            // 空文本 / 缺 header 必须拒绝——否则任意文件都会被当配置读进来
+            foreach (var (label, text) in new[]
+                     {
+                         ("空文本", ""),
+                         ("随便一行", "Hello=World\n"),
+                         ("错误 header", "Some Other Config Version 2.0\n"),
+                     })
+            {
+                bool headerThrew = false;
+                try { VncConfiguration.Parse(text); }
+                catch (System.IO.InvalidDataException) { headerThrew = true; }
+                Expect($"{label}被拒绝", headerThrew);
+            }
+
+            // 只有标识行是合法配置（所有键都缺省）
+            var onlyId = VncConfiguration.Parse(VncConfiguration.Identifier + "\n");
+            Expect("只有标识行可解析", onlyId.ServerName is null);
+
+            // 超长行必须拒绝（防内存耗尽）
+            string longLine = new string('x', VncConfiguration.MaxLineBytes + 100);
+            bool threw = false;
+            try { VncConfiguration.Parse(longLine); }
+            catch (System.IO.InvalidDataException) { threw = true; }
+            catch (Exception) { threw = true; }
+            Expect("超长行被拒绝", threw);
+
+            // 超长值必须拒绝
+            string longValue = "Key=" + new string('v', VncConfiguration.MaxValueBytes + 100);
+            threw = false;
+            try { VncConfiguration.Parse(VncConfiguration.Identifier + "\n" + longValue); }
+            catch (Exception) { threw = true; }
+            Expect("超长值被拒绝", threw);
+
+            // 不存在的文件
+            threw = false;
+            try { VncConfiguration.Load(@"Z:\definitely\not\here.tigervnc"); }
+            catch (Exception) { threw = true; }
+            Expect("加载不存在的文件抛异常", threw);
+
+            // 键名大小写归一化（Canonical）
+            var cfg = VncConfiguration.Parse(VncConfiguration.Identifier + "\nservername=lower\n");
+            Expect("键名大小写不敏感", cfg.ServerName == "lower", cfg.ServerName);
+
+            // Encode / Decode 对称
+            string raw = "a\\b\nc\rd";
+            Expect("Encode/Decode 对称",
+                   VncConfiguration.Decode(VncConfiguration.Encode(raw)) == raw);
+        }
+
+        // ============================================================
+        // ShortcutHandler：快捷键解析
+        // ============================================================
+
+        public static void TestShortcutHandler()
+        {
+            // 修饰键解析（只认 Ctrl，不认 Control 全称——对齐原版）
+            Expect("Ctrl → Ctrl", ShortcutHandler.ParseModifier("Ctrl") != 0);
+            Expect("Shift → Shift", ShortcutHandler.ParseModifier("Shift") != 0);
+            Expect("Alt → Alt", ShortcutHandler.ParseModifier("Alt") != 0);
+            Expect("Super → Super", ShortcutHandler.ParseModifier("Super") != 0);
+
+            // 原版语义：Control 全称不被识别
+            Expect("Control 全称不识别", ShortcutHandler.ParseModifier("Control") == 0,
+                   ShortcutHandler.ParseModifier("Control").ToString());
+
+            // 空 / null
+            Expect("空字符串返回 0", ShortcutHandler.ParseModifier("") == 0);
+            Expect("null 返回 0", ShortcutHandler.ParseModifier(null) == 0);
+
+            // 多个修饰键组合：配置里用逗号分隔（原版 .tigervnc 格式）
+            var both = ShortcutHandler.ParseModifiers("Ctrl,Shift");
+            Expect("Ctrl,Shift 组合非零", both != 0, both.ToString());
+            string bothText = ShortcutHandler.ModifierString(both);
+            Expect("组合同时含 Ctrl 和 Shift",
+                   bothText.Contains("Ctrl") && bothText.Contains("Shift"), bothText);
+
+            // 空格也能容忍
+            Expect("带空格的组合等价",
+                   ShortcutHandler.ParseModifiers(" Ctrl , Shift ") == both);
+            // 空项被忽略
+            Expect("连续逗号不报错",
+                   ShortcutHandler.ParseModifiers("Ctrl,,Shift") == both);
+
+            // 状态机：按下 → 释放
+            var handler = new ShortcutHandler();
+            handler.SetModifiers(ShortcutHandler.Modifier.Control);
+
+            // 无按键按下时释放不应崩（Idle 状态下直接透传）
+            var release = handler.HandleKeyRelease(0x41);
+            Expect("未按下就释放返回 Normal",
+                   release == ShortcutHandler.KeyAction.Normal, release.ToString());
+
+            // 非修饰键按下：Idle 状态下透传
+            var press = handler.HandleKeyPress(0x41, 0x61);
+            Expect("非修饰键按下返回 Normal",
+                   press == ShortcutHandler.KeyAction.Normal, press.ToString());
+
+            // Reset 清空状态
+            handler.Reset();
+            Expect("Reset 后释放仍返回 Normal",
+                   handler.HandleKeyRelease(0x41) == ShortcutHandler.KeyAction.Normal);
+
+            // 关闭快捷键（SetModifiers(None)）：所有键透传
+            var passthrough = new ShortcutHandler();
+            passthrough.SetModifiers(ShortcutHandler.Modifier.None);
+            Expect("未启用快捷键时按键透传",
+                   passthrough.HandleKeyPress(0x11, 0xffe3) == ShortcutHandler.KeyAction.Normal);
+        }
+
+        // ============================================================
+        // MiddleButtonEmulator：中键模拟状态机
+        // ============================================================
+
+        public static void TestMiddleButtonEmulator()
+        {
+            var sent = new List<(int X, int Y, ushort Mask)>();
+            int started = 0, stopped = 0;
+            var emu = new MiddleButtonEmulator(
+                (x, y, mask) => sent.Add((x, y, mask)),
+                _ => started++,
+                () => stopped++);
+
+            Expect("初始无待处理按钮", !emu.HasPendingButtons);
+            Expect("初始模拟掩码为 0", emu.EmulatedMask == 0, $"{emu.EmulatedMask}");
+
+            // 按下左键 → 进入延迟状态，等超时确认是「单击」
+            emu.Update(10, 10, 1);
+            Expect("左键按下后有待处理", emu.HasPendingButtons);
+            Expect("左键按下启动了定时器", started >= 1, $"{started}");
+
+            // 超时到点：延迟的左键真正按下（掩码 bit0 = 1）
+            emu.HandleTimeout();
+            Expect("超时后左键被按下", (emu.EmulatedMask & 0x1) != 0,
+                   $"mask={emu.EmulatedMask}");
+
+            // 松开 → 回到 Ground
+            emu.Update(10, 10, 0);
+            Expect("松开后回到空闲", !emu.HasPendingButtons, $"mask={emu.EmulatedMask}");
+
+            // Reset 清空
+            emu.Reset();
+            Expect("Reset 后无待处理", !emu.HasPendingButtons);
+            Expect("Reset 后掩码归零", emu.EmulatedMask == 0, $"{emu.EmulatedMask}");
+
+            // 同时按左右键 = 模拟中键（bit1 = 2），必须立即生效不等待
+            var sentBoth = new List<(int X, int Y, ushort Mask)>();
+            var emuBoth = new MiddleButtonEmulator(
+                (x, y, m) => sentBoth.Add((x, y, m)), _ => { }, () => { });
+            emuBoth.Update(10, 10, 0x5);   // 左(1) | 右(4)
+            Expect("左右同按立即产生中键位", (emuBoth.EmulatedMask & 0x2) != 0,
+                   $"mask={emuBoth.EmulatedMask}");
+            // 中键按住期间必须继续捕获鼠标（否则拖拽会丢事件），
+            // 所以 HasPendingButtons 此时为 true 是正确的。
+            Expect("中键按住期间继续捕获鼠标", emuBoth.HasPendingButtons,
+                   $"mask={emuBoth.EmulatedMask}");
+            Expect("按下时发出的事件含中键位",
+                   sentBoth.Any(e => (e.Mask & 0x2) != 0),
+                   $"共 {sentBoth.Count} 个事件");
+
+            // 松开 → 中键抬起
+            emuBoth.Update(10, 10, 0);
+            Expect("松开后中键抬起", (emuBoth.EmulatedMask & 0x2) == 0,
+                   $"mask={emuBoth.EmulatedMask}");
+
+            // 纯移动（按键掩码不变）必须照常发位置，不能停住光标
+            var sentMove = new List<(int X, int Y, ushort Mask)>();
+            var emuMove = new MiddleButtonEmulator(
+                (x, y, m) => sentMove.Add((x, y, m)), _ => { }, () => { });
+            emuMove.Move(33, 44, 0);
+            Expect("纯移动立即发位置",
+                   sentMove.Count == 1 && sentMove[0].X == 33 && sentMove[0].Y == 44,
+                   $"共 {sentMove.Count} 个");
+        }
+
+        // ============================================================
+        // HistoryStore：边界与上限
+        // ============================================================
+
+        public static void TestHistoryStoreEdgeCases()
+        {
+            using var tmp = new TempDir();
+            var store = new HistoryStore(tmp.FilePath);
+            store.Load();
+
+            // 空历史
+            Expect("初始历史为空", store.Entries.Count == 0, $"{store.Entries.Count}");
+
+            // 添加
+            store.AddOrTouch("host1:5900");
+            Expect("添加后 1 条", store.Entries.Count == 1, $"{store.Entries.Count}");
+            Expect("记录的主机正确", store.Entries[0].Host == "host1:5900", store.Entries[0].Host);
+            Expect("使用次数为 1", store.Entries[0].UseCount == 1, $"{store.Entries[0].UseCount}");
+
+            // 去重（同主机不新增）
+            store.AddOrTouch("host1:5900");
+            Expect("重复添加不增条目", store.Entries.Count == 1, $"{store.Entries.Count}");
+            Expect("重复添加增加使用次数", store.Entries[0].UseCount == 2,
+                   $"{store.Entries[0].UseCount}");
+
+            // SameServer 语义：默认端口应视作同一个
+            Expect("host:5900 与 host 视为同一台",
+                   HistoryStore.SameServer("host:5900", "host"));
+            // 主机名按 Ordinal 比较：DNS 本身不区分大小写，
+            // 但历史记录里存什么就是什么，不做隐式归一化。
+            Expect("大小写不同视为不同条目",
+                   !HistoryStore.SameServer("HostA:5900", "hosta:5900"));
+            Expect("不同主机不相等",
+                   !HistoryStore.SameServer("host1:5900", "host2:5900"));
+
+            // 上限：加到 MaxEntries+10 条，必须截断
+            for (int i = 0; i < HistoryStore.MaxEntries + 10; i++)
+                store.AddOrTouch($"bulk{i}:5900");
+            Expect($"历史不超过 {HistoryStore.MaxEntries} 条",
+                   store.Entries.Count <= HistoryStore.MaxEntries,
+                   $"{store.Entries.Count}");
+
+            // 删除
+            var first = store.Entries[0];
+            int before = store.Entries.Count;
+            Expect("删除存在的条目", store.Remove(first));
+            Expect("删除后少一条", store.Entries.Count == before - 1,
+                   $"{store.Entries.Count}");
+            Expect("删除不存在的条目返回 false", !store.Remove(first));
+
+            // 持久化往返
+            store.Save();
+            var reloaded = new HistoryStore(tmp.FilePath);
+            reloaded.Load();
+            Expect("保存后重新加载条数一致",
+                   reloaded.Entries.Count == store.Entries.Count,
+                   $"{reloaded.Entries.Count} vs {store.Entries.Count}");
+
+            // HumanAgo：时间显示
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            Expect("刚刚", HistoryStore.HumanAgo(now).Contains("刚") ||
+                           HistoryStore.HumanAgo(now).Contains("秒"),
+                   HistoryStore.HumanAgo(now));
+            Expect("很久以前不崩", !string.IsNullOrEmpty(HistoryStore.HumanAgo(0)),
+                   HistoryStore.HumanAgo(0));
+            Expect("未来时间不崩", !string.IsNullOrEmpty(HistoryStore.HumanAgo(now + 86400 * 365)),
+                   HistoryStore.HumanAgo(now + 86400 * 365));
+
+            // 地址解析
+            Expect("解析 host:port",
+                   HistoryStore.TryParseHostPort("example.com:5901", out var h1, out var p1) &&
+                   h1 == "example.com" && p1 == 5901, $"{h1}:{p1}");
+            Expect("解析纯主机用默认端口",
+                   HistoryStore.TryParseHostPort("example.com", out var h2, out var p2) &&
+                   h2 == "example.com" && p2 == 5900, $"{h2}:{p2}");
+            Expect("解析 :: 双冒号端口",
+                   HistoryStore.TryParseConnectionAddress("example.com::5902", out var h3, out var p3) &&
+                   h3 == "example.com" && p3 == 5902, $"{h3}:{p3}");
+            Expect("端口越界被拒绝",
+                   !HistoryStore.TryParseConnectionAddress("host:99999", out _, out _));
+            // TigerVNC 语义：小于 100 的数字是「显示号」，要加 5900。
+            // 所以 host:0 就是 5900 端口，合法。
+            Expect("显示号 0 解析为 5900",
+                   HistoryStore.TryParseConnectionAddress("host:0", out var dh, out var dp) &&
+                   dh == "host" && dp == 5900, $"{dh}:{dp}");
+            Expect("显示号 1 解析为 5901",
+                   HistoryStore.TryParseConnectionAddress("host:1", out _, out var dp1) && dp1 == 5901,
+                   $"{dp1}");
+            Expect("空地址被拒绝",
+                   !HistoryStore.TryParseConnectionAddress("", out _, out _));
+        }
+
+        // ============================================================
+        // CredentialStore：DPAPI 加密往返
+        // ============================================================
+
+        public static void TestCredentialStore()
+        {
+            // 用本机唯一服务器名，避免污染真实凭据
+            string server = "test-" + Guid.NewGuid().ToString("N") + ":5900";
+
+            // 保存 → 读回
+            string? saveErr = CredentialStore.Save(server, "alice", "s3cret!");
+            Expect("保存凭据成功", saveErr is null, saveErr ?? "");
+
+            var loaded = CredentialStore.Load(server);
+            Expect("读回凭据非空", loaded is not null);
+            if (loaded is { } cred)
+            {
+                Expect("用户名一致", cred.Username == "alice", cred.Username);
+                Expect("密码一致", cred.Password == "s3cret!", "(已隐藏)");
+            }
+
+            // 不存在的服务器返回 null
+            Expect("不存在的服务器返回 null",
+                   CredentialStore.Load("never-saved-" + Guid.NewGuid()) is null);
+
+            // 删除
+            CredentialStore.Forget(server);
+            Expect("删除后读不到", CredentialStore.Load(server) is null);
+
+            // 空参数：保存失败必须返回错误信息而不是静默成功
+            string? emptyErr = CredentialStore.Save("", "", "");
+            Expect("空服务器名被拒绝", emptyErr is not null, emptyErr ?? "返回了 null");
+
+            // 再次清理（幂等）
+            CredentialStore.Forget(server);
+        }
+    }
+}

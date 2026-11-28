@@ -17,7 +17,7 @@ namespace WpfFunctionalTests;
 /// 用法：dotnet run -c Release --project src/tests/wpf
 /// 退出码 0 = 全过，非 0 = 有用例失败。
 /// </summary>
-internal static class Program
+internal static partial class Program
 {
     private static int _pass, _fail;
     private static readonly List<string> _failures = new();
@@ -43,6 +43,63 @@ internal static class Program
             Run("记录操作面板", TestRecordPanels);
             Run("信任指纹面板", TestTrustPanel);
             Run("窗口自适应高度", TestAdaptiveHeight);
+
+            // ---- 纯逻辑服务：边界和异常分支 ----
+            Run("重连退避策略", ServiceTests.TestReconnectPolicy);
+            Run("SHA-256 指纹格式", ServiceTests.TestTrustFingerprint);
+            Run("安全类型组合", ServiceTests.TestSecuritySettings);
+            Run("编码设置翻译", ServiceTests.TestEncodingSettings);
+            Run("指针事件限速", ServiceTests.TestPointerThrottle);
+            Run("远程按键映射", ServiceTests.TestRemoteKeyMapper);
+            Run("配置读写往返", ServiceTests.TestVncConfiguration);
+            Run("配置文件健壮性", ServiceTests.TestVncConfigurationRobustness);
+            Run("快捷键解析", ServiceTests.TestShortcutHandler);
+            Run("中键模拟", ServiceTests.TestMiddleButtonEmulator);
+            Run("历史记录并发与上限", ServiceTests.TestHistoryStoreEdgeCases);
+            Run("凭据存储", ServiceTests.TestCredentialStore);
+
+            // ---- 原生互操作层：真实加载 TuPigVNC.Core.dll ----
+            Run("VncInterop 导出符号", InteropTests.TestVncInteropExports);
+            Run("VncSession 句柄生命周期", InteropTests.TestVncSessionLifecycle);
+            Run("VncSession 配置调用", InteropTests.TestVncSessionConfiguration);
+            Run("VncSession 释放后空操作", InteropTests.TestVncSessionMethodsAfterDispose);
+            Run("远程光标 CUR 格式", InteropTests.TestRemoteCursorImage);
+            Run("远程光标边界", InteropTests.TestRemoteCursorImageBoundaries);
+            Run("发行版信息与版本比较", InteropTests.TestReleaseInfo);
+            Run("语义化版本比较", InteropTests.TestCompareVersions);
+            Run("无校验文件拒绝安装", InteropTests.TestDownloadWithoutChecksumRejected);
+            Run("认证对话框", InteropTests.TestAuthDialog);
+
+            // ---- 远程会话窗口 ----
+            Run("会话窗口标题与状态", SessionWindowTests.TestTitleAndStatus);
+            Run("会话窗口仅查看", SessionWindowTests.TestViewOnlyTitle);
+            Run("会话窗口改名", SessionWindowTests.TestRemoteNameChange);
+            Run("会话窗口错误显示", SessionWindowTests.TestRemoteError);
+            Run("会话窗口缩放切换", SessionWindowTests.TestScaleToggle);
+            Run("会话窗口全屏切换", SessionWindowTests.TestFullscreenToggle);
+            Run("鼠标按钮掩码", SessionWindowTests.TestMouseButtonMask);
+            Run("释放所有按键", SessionWindowTests.TestReleaseAllKeys);
+            Run("键盘抓取转发", SessionWindowTests.TestKeyboardGrabberForward);
+            Run("刷新与断开", SessionWindowTests.TestRefreshAndDisconnect);
+            Run("窗口尺寸节流", SessionWindowTests.TestWindowSizeChangedThrottle);
+            Run("关闭自定义光标", SessionWindowTests.TestCursorAlwaysCursorOff);
+            Run("空光标恢复箭头", SessionWindowTests.TestCursorEmptyResetsToArrow);
+
+            // ---- 补充服务：剪贴板桥、SSH 隧道、历史相对时间 ----
+            Run("剪贴板桥仅查看", ServiceExtraTests.TestClipboardBridgeViewOnly);
+            Run("剪贴板桥释放幂等", ServiceExtraTests.TestClipboardBridgeDispose);
+            Run("剪贴板发送关闭", ServiceExtraTests.TestClipboardBridgeSendDisabled);
+            Run("SSH 隧道本地地址", ServiceExtraTests.TestSshTunnelLocalAddress);
+            Run("SSH 隧道启动失败", ServiceExtraTests.TestSshTunnelStartFailure);
+            Run("SSH 隧道释放", ServiceExtraTests.TestSshTunnelDispose);
+            Run("SSH 客户端查找", ServiceExtraTests.TestFindSshClient);
+            Run("历史记录相对时间", ServiceExtraTests.TestHistoryEntryAgoText);
+
+            // ---- 应用启动宿主工具 ----
+            Run("崩溃日志写入", AppTests.TestWriteCrashLog);
+            Run("程序名解析", AppTests.TestGetProgramName);
+            Run("控制台输出兜底", AppTests.TestTryWriteConsole);
+            Run("暗色标题栏零句柄", AppTests.TestApplyDarkTitleBarNullHandle);
         }
         catch (Exception ex)
         {
@@ -320,6 +377,9 @@ internal static class Program
             Path.GetTempPath(), "TuPigVNC-tests", Guid.NewGuid().ToString("N"));
 
         public string FilePath => Path.Combine(_dir, "history.json");
+
+        /// <summary>.tigervnc 配置文件路径（同一临时目录）。</summary>
+        public string ConfigPath => Path.Combine(_dir, "test.tigervnc");
 
         public TempDir() => Directory.CreateDirectory(_dir);
 
