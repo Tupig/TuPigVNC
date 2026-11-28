@@ -132,8 +132,17 @@ public:
     unsigned pixels;    /* 累计解码像素数 */
     unsigned bytes;     /* 累计从服务器收到的字节数 */
     unsigned long long bitsPerSecond;  /* 带宽估算（滑动平均） */
+    /* 新增字段一律追加在末尾：C ABI 按位置读，插在中间会让
+       旧版客户端读到错位的数据。 */
+    unsigned rttMs;          /* 往返延迟（毫秒），0 表示还没测到 */
+    unsigned lastFrameGapMs; /* 上一帧到这一帧的间隔（毫秒） */
+    unsigned droppedFrames;  /* 应用层跳过的帧数（脏矩形过大时的整帧重画不算丢） */
   };
   Stats copyStats() const;
+
+  /* 发一个 fence 测往返延迟。异步——结果写进 stats.rttMs，
+     调用方下次 copyStats() 就能看到。 */
+  void measureRtt();
 
   /* 是否按实测带宽自动调整 JPEG 质量（原版 autoSelect 的行为）。
      必须在 connect 之前调用。 */
@@ -258,6 +267,29 @@ private:
   unsigned long long updateStartPos_ = 0;
   std::chrono::steady_clock::time_point updateStartTime_;
   std::atomic<bool> autoSelectQuality_{false};
+
+  /* ---- 性能浮层用的扩展统计 ---- */
+
+  /* 往返延迟（毫秒）。用 Fence 测：发一条带时间戳的 fence，
+     服务器原样返回，收到时算差值。0 表示还没测到。
+     只在事件循环线程写，任意线程读。 */
+  std::atomic<unsigned> rttMs_{0};
+
+  /* 上一帧到这一帧的间隔（毫秒）。 */
+  std::atomic<unsigned> frameGapMs_{0};
+
+  /* 应用层丢帧数：解码失败或尺寸不自洽跳过的帧。
+     注意这不是网络丢包——VNC 走 TCP，丢包由协议栈重传，
+     应用层看不到。 */
+  std::atomic<unsigned> droppedFrames_{0};
+
+  /* RTT 测量：发 fence 时记时间戳，收到回应时算差值。
+     用 pendingRtt_ 标志保证同一时间只有一条测量在路上，
+     避免高频调用时互相覆盖。 */
+  std::atomic<bool> rttPending_{false};
+  std::chrono::steady_clock::time_point rttSentTime_;
+  /* 帧间隔的上一帧时间。 */
+  std::chrono::steady_clock::time_point lastFrameTime_;
 
   /* loopThread_ 会被两个线程碰：调用方（vnc_start_loop）赋值创建、
      vnc_stop / vnc_destroy 里 joinable()/join()。std::thread 对象本身

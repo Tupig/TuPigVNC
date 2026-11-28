@@ -854,6 +854,131 @@ internal static partial class Program
             Expect("说明提到锁屏断开", readme.Contains("锁屏"), readme);
         }
 
+        public static void TestSessionRecorderRoundTrip()
+        {
+            using var temp = new TempDir();
+            string path = Path.Combine(Path.GetDirectoryName(temp.FilePath)!, "rec.tvnc");
+
+            // ---- 录制 ----
+            using (var recorder = new SessionRecorder(path, 64, 48))
+            {
+                Expect("录制尺寸", recorder.Width == 64 && recorder.Height == 48);
+
+                // 两块帧：一块 4×4 红，一块 2×3 蓝。
+                byte[] red = new byte[4 * 4 * 4];
+                for (int i = 0; i < red.Length; i += 4)
+                {
+                    red[i] = 0; red[i + 1] = 0; red[i + 2] = 255; red[i + 3] = 0;
+                }
+                recorder.RecordFrame(0, 0, 4, 4, red);
+
+                byte[] blue = new byte[2 * 3 * 4];
+                for (int i = 0; i < blue.Length; i += 4)
+                {
+                    blue[i] = 255; blue[i + 1] = 0; blue[i + 2] = 0; blue[i + 3] = 0;
+                }
+                recorder.RecordFrame(10, 10, 2, 3, blue);
+
+                recorder.RecordPointer(5, 6, 1);
+                recorder.RecordKey(0x41, down: true);
+                recorder.RecordKey(0x41, down: false);
+                recorder.RecordBookmark("测试标记");
+
+                Expect("帧计数", recorder.FrameCount == 2, $"{recorder.FrameCount}");
+                Expect("事件计数", recorder.EventCount == 3, $"{recorder.EventCount}");
+            }
+
+            Expect("录制文件已生成", File.Exists(path));
+            Expect("文件非空", new FileInfo(path).Length > 18);
+
+            // ---- 回放 ----
+            using var player = new SessionPlayer(path);
+            Expect("回放尺寸", player.Width == 64 && player.Height == 48);
+            Expect("记录数", player.RecordCount == 6, $"{player.RecordCount}");
+
+            var frames = new List<(int X, int Y, int W, int H, byte[] Pixels)>();
+            var pointers = new List<(int X, int Y, int Mask)>();
+            var keys = new List<(uint Keysym, bool Down)>();
+            var bookmarks = new List<string>();
+
+            player.OnFrame += (x, y, w, h, pixels) => frames.Add((x, y, w, h, pixels));
+            player.OnPointer += (x, y, mask) => pointers.Add((x, y, mask));
+            player.OnKey += (keysym, down) => keys.Add((keysym, down));
+            player.OnBookmark += text => bookmarks.Add(text);
+
+            player.Play();
+            player.AdvanceTo(TimeSpan.FromSeconds(10)); // 推进到结束
+
+            Expect("回放帧数", frames.Count == 2, $"{frames.Count}");
+            Expect("回放指针", pointers.Count == 1, $"{pointers.Count}");
+            Expect("回放按键", keys.Count == 2, $"{keys.Count}");
+            Expect("回放标记", bookmarks.Count == 1, $"{bookmarks.Count}");
+
+            if (frames.Count == 2)
+            {
+                var (x, y, w, h, pixels) = frames[0];
+                Expect("帧坐标", x == 0 && y == 0 && w == 4 && h == 4,
+                       $"{x},{y} {w}×{h}");
+                Expect("帧像素完整", pixels.Length == 4 * 4 * 4, $"{pixels.Length}");
+                // 红色通道：BGRX 里第 3 个字节是 R。
+                Expect("帧像素颜色正确", pixels[2] == 255, $"{pixels[2]}");
+            }
+
+            if (pointers.Count == 1)
+                Expect("指针掩码", pointers[0].Mask == 1, $"{pointers[0].Mask}");
+
+            if (keys.Count == 2)
+            {
+                Expect("按键按下", keys[0].Down && keys[0].Keysym == 0x41);
+                Expect("按键抬起", !keys[1].Down);
+            }
+
+            if (bookmarks.Count == 1)
+                Expect("标记文本", bookmarks[0] == "测试标记", bookmarks[0]);
+        }
+
+        public static void TestSessionPlayerRejectsCorruptFiles()
+        {
+            using var temp = new TempDir();
+            string dir = Path.GetDirectoryName(temp.FilePath)!;
+
+            // 空文件：必须明确拒绝，不能崩。
+            string empty = Path.Combine(dir, "empty.tvnc");
+            File.WriteAllBytes(empty, Array.Empty<byte>());
+            Expect("空文件被拒", Throws<InvalidDataException>(() => new SessionPlayer(empty)));
+
+            // 错误 magic：不是我们的文件。
+            string badMagic = Path.Combine(dir, "badmagic.tvnc");
+            File.WriteAllBytes(badMagic, new byte[64]);
+            Expect("错误 magic 被拒",
+                   Throws<InvalidDataException>(() => new SessionPlayer(badMagic)));
+
+            // 尺寸异常：宽度 0 或超大。
+            string badSize = Path.Combine(dir, "badsize.tvnc");
+            using (var fs = new FileStream(badSize, FileMode.Create))
+            using (var bw = new BinaryWriter(fs))
+            {
+                bw.Write(0x434E5654u); // magic
+                bw.Write((ushort)1);   // version
+                bw.Write(0u);          // width = 0，非法
+                bw.Write(48u);
+                bw.Write(0u);
+            }
+            Expect("零尺寸被拒", Throws<InvalidDataException>(() => new SessionPlayer(badSize)));
+
+            // 不存在的文件：抛 FileNotFoundException。
+            Expect("不存在文件抛异常",
+                   Throws<FileNotFoundException>(() =>
+                       new SessionPlayer(Path.Combine(dir, "nope.tvnc"))));
+        }
+
+        private static bool Throws<T>(Action action) where T : Exception
+        {
+            try { action(); return false; }
+            catch (T) { return true; }
+            catch { return false; }
+        }
+
         public static void TestRemoteDeploySteps()
         {
             // 部署是「执行动作」，端到端需要第二台机器，本机只能测

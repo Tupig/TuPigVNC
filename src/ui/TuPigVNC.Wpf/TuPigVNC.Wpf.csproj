@@ -34,6 +34,8 @@
       只给测试程序集开放，不改变对外可见性。
     -->
     <InternalsVisibleTo Include="WpfFunctionalTests" />
+    <!-- 渲染验证程序：离屏渲染性能浮层并截图，验证半透明/排版。 -->
+    <InternalsVisibleTo Include="StatsOverlayCheck" />
   </ItemGroup>
 
   <PropertyGroup>

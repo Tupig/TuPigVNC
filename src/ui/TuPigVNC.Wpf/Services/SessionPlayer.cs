@@ -1,0 +1,237 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+
+namespace TuPigVNC.Wpf.Services;
+
+/// <summary>
+/// 会话回放器：读 .tvnc 文件，按时间轴重演。
+///
+/// 回放不连服务器——纯本地重放录下的帧和事件，所以随时能看，
+/// 也不需要对方在线。这是录制回放的价值所在。
+///
+/// 用法：
+/// <code>
+/// using var player = new SessionPlayer(path);
+/// player.OnFrame += (x,y,w,h,pixels) => 画到缓冲;
+/// player.OnPointer += (x,y,mask) => 显示光标;
+/// player.Play();
+/// </code>
+/// 播放由调用方驱动（<see cref="AdvanceTo"/> 按实际时钟推进），
+/// 这样 WPF 的 DispatcherTimer 能直接接管，不用在服务里起线程。
+/// </summary>
+internal sealed class SessionPlayer : IDisposable
+{
+    private const uint Magic = 0x434E5654; // "TVNC"
+    private const int MaxRecordSize = 512 * 1024 * 1024; // 512MB 上限，防损坏文件吃爆内存
+
+    private readonly List<SessionRecord> _records = new();
+    private readonly Stopwatch _clock = new();
+    private int _next;
+    private bool _disposed;
+    private bool _playing;
+
+    /// <summary>播放到一块帧变化时触发。像素是 BGRX，w*h*4 字节。</summary>
+    public event Action<int, int, int, int, byte[]>? OnFrame;
+
+    /// <summary>播放到鼠标事件时触发。</summary>
+    public event Action<int, int, int>? OnPointer;
+
+    /// <summary>播放到键盘事件时触发。</summary>
+    public event Action<uint, bool>? OnKey;
+
+    /// <summary>播放到时间标记时触发（可用于显示注释）。</summary>
+    public event Action<string>? OnBookmark;
+
+    /// <summary>播放结束。</summary>
+    public event Action? OnFinished;
+
+    public SessionPlayer(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        Load(path);
+    }
+
+    public int Width { get; private set; }
+    public int Height { get; private set; }
+    public TimeSpan Duration { get; private set; }
+    public int RecordCount => _records.Count;
+
+    /// <summary>当前播放位置（毫秒）。未播放时为 0。</summary>
+    public TimeSpan Position => _playing ? _clock.Elapsed : TimeSpan.Zero;
+
+    public bool IsPlaying => _playing;
+
+    /// <summary>从当前位置开始播放。重复调用无副作用。</summary>
+    public void Play()
+    {
+        if (_disposed || _playing) return;
+        _playing = true;
+        _clock.Restart();
+    }
+
+    public void Pause()
+    {
+        if (!_playing) return;
+        _clock.Stop();
+        _playing = false;
+    }
+
+    /// <summary>
+    /// 按实际经过时间推进到 <paramref name="elapsedMs"/>，
+    /// 把这段时间内的记录全部触发一遍。
+    ///
+    /// 为什么由调用方给时间：回放要跟真实时钟走（DispatcherTimer 每
+    /// 50ms 调一次），但也允许倍速/跳转——直接传目标时间即可。
+    /// </summary>
+    public void AdvanceTo(TimeSpan elapsedMs)
+    {
+        if (_disposed) return;
+        ulong target = (ulong)Math.Max(0, elapsedMs.TotalMilliseconds);
+
+        while (_next < _records.Count && _records[_next].TimestampMs <= target)
+        {
+            Dispatch(_records[_next]);
+            _next++;
+        }
+
+        if (_next >= _records.Count && target >= (ulong)Duration.TotalMilliseconds)
+        {
+            _playing = false;
+            OnFinished?.Invoke();
+        }
+    }
+
+    /// <summary>跳到指定位置（毫秒），不触发中间记录。</summary>
+    public void SeekTo(TimeSpan positionMs)
+    {
+        if (_disposed) return;
+        ulong target = (ulong)Math.Max(0, positionMs.TotalMilliseconds);
+        // 找到第一条时间戳 >= target 的记录，从那里继续。
+        int index = _records.FindIndex(r => r.TimestampMs >= target);
+        _next = index < 0 ? _records.Count : index;
+        _clock.Restart();
+        _playing = true;
+    }
+
+    private void Dispatch(SessionRecord record)
+    {
+        try
+        {
+            switch (record)
+            {
+                case FrameRecord f:
+                    OnFrame?.Invoke(f.X, f.Y, f.Width, f.Height, f.Pixels);
+                    break;
+                case PointerRecord p:
+                    OnPointer?.Invoke(p.X, p.Y, p.Mask);
+                    break;
+                case KeyRecord k:
+                    OnKey?.Invoke(k.Keysym, k.Down);
+                    break;
+                case BookmarkRecord b:
+                    OnBookmark?.Invoke(b.Text);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            // 单个回调异常不能中断整个回放。
+            System.Diagnostics.Debug.WriteLine($"[player] 回调异常：{ex.GetType().Name}");
+        }
+    }
+
+    private void Load(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+
+        if (stream.Length < 18)
+            throw new InvalidDataException("文件太小，不是有效的录制文件。");
+
+        uint magic = reader.ReadUInt32();
+        if (magic != Magic)
+            throw new InvalidDataException("文件头不匹配，不是 TuPigVNC 录制文件。");
+
+        int version = reader.ReadUInt16();
+        if (version != 1)
+            throw new InvalidDataException($"不支持的录制版本：{version}");
+
+        Width = (int)reader.ReadUInt32();
+        Height = (int)reader.ReadUInt32();
+        _ = reader.ReadUInt32(); // reserved
+
+        if (Width is <= 0 or > 65536 || Height is <= 0 or > 65536)
+            throw new InvalidDataException($"录制文件尺寸异常：{Width}×{Height}");
+
+        ulong lastTimestamp = 0;
+
+        while (stream.Position < stream.Length)
+        {
+            var type = (SessionRecorder.RecordType)reader.ReadByte();
+            ulong timestamp = reader.ReadUInt64();
+            uint length = reader.ReadUInt32();
+
+            // 损坏文件保护：长度不能超过剩余字节，也不能大得离谱。
+            if (length > MaxRecordSize || length > stream.Length - stream.Position)
+                throw new InvalidDataException($"记录长度异常：{length} 字节");
+
+            lastTimestamp = Math.Max(lastTimestamp, timestamp);
+
+            switch (type)
+            {
+                case SessionRecorder.RecordType.Frame:
+                    if (length < 16) { stream.Seek(length, SeekOrigin.Current); break; }
+                    int x = reader.ReadInt32();
+                    int y = reader.ReadInt32();
+                    int w = reader.ReadInt32();
+                    int h = reader.ReadInt32();
+                    int pixelBytes = (int)length - 16;
+                    if (w <= 0 || h <= 0 || (long)w * h * 4 < pixelBytes)
+                    {
+                        stream.Seek(pixelBytes, SeekOrigin.Current);
+                        break;
+                    }
+                    var pixels = reader.ReadBytes(pixelBytes);
+                    _records.Add(new FrameRecord(timestamp, x, y, w, h, pixels));
+                    break;
+
+                case SessionRecorder.RecordType.Pointer:
+                    if (length != 9) { stream.Seek(length, SeekOrigin.Current); break; }
+                    int px = reader.ReadInt32();
+                    int py = reader.ReadInt32();
+                    int mask = reader.ReadByte();
+                    _records.Add(new PointerRecord(timestamp, px, py, mask));
+                    break;
+
+                case SessionRecorder.RecordType.Key:
+                    if (length != 5) { stream.Seek(length, SeekOrigin.Current); break; }
+                    uint keysym = reader.ReadUInt32();
+                    bool down = reader.ReadByte() != 0;
+                    _records.Add(new KeyRecord(timestamp, keysym, down));
+                    break;
+
+                case SessionRecorder.RecordType.Bookmark:
+                    var textBytes = reader.ReadBytes((int)length);
+                    _records.Add(new BookmarkRecord(timestamp, Encoding.UTF8.GetString(textBytes)));
+                    break;
+
+                default:
+                    // 未知类型（未来版本加的）直接跳过，保持前向兼容。
+                    stream.Seek(length, SeekOrigin.Current);
+                    break;
+            }
+        }
+
+        Duration = TimeSpan.FromMilliseconds(lastTimestamp);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _playing = false;
+        _clock.Stop();
+        _records.Clear();
+    }
+}

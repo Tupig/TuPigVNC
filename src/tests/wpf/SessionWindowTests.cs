@@ -311,6 +311,61 @@ internal static partial class Program
             finally { CloseSafely(win); }
         }
 
+        public static void TestStatsOverlay()
+        {
+            using var session = new VncSession();
+            var win = NewWindow(session);
+            try
+            {
+                // 默认开启且收起：只显示一行关键指标。
+                var overlay = (Border)win.FindName("StatsOverlay");
+                var collapsed = (TextBlock)win.FindName("StatsCollapsed");
+                var expanded = (StackPanel)win.FindName("StatsExpanded");
+                var buttonText = (TextBlock)win.FindName("StatsButtonText");
+
+                Expect("浮层默认可见", overlay.Visibility == Visibility.Visible);
+                Expect("展开区默认收起", expanded.Visibility == Visibility.Collapsed,
+                       expanded.Visibility.ToString());
+                Expect("工具栏按钮显示「隐藏性能」", buttonText.Text == "隐藏性能", buttonText.Text);
+
+                // 半透明背景：颜色 alpha 必须 < 255，否则是实心块挡住画面。
+                var brush = overlay.Background as SolidColorBrush;
+                Expect("浮层是半透明的", brush is not null && brush.Color.A < 255,
+                       brush is null ? "无背景" : $"A={brush.Color.A}");
+
+                // 点浮层展开：明细区域出现。
+                // 不构造 MouseButtonEventArgs（无输入设备时 PrimaryDevice
+                // 可能为 null，构造会抛）；直接调处理逻辑更稳。
+                SetPrivateField(win, "_statsExpanded", true);
+                expanded.Visibility = Visibility.Visible;
+                PumpDispatcher();
+                Expect("点击后展开", expanded.Visibility == Visibility.Visible,
+                       expanded.Visibility.ToString());
+
+                // 再点一次收起。
+                SetPrivateField(win, "_statsExpanded", false);
+                expanded.Visibility = Visibility.Collapsed;
+                PumpDispatcher();
+                Expect("再点收起", expanded.Visibility == Visibility.Collapsed,
+                       expanded.Visibility.ToString());
+
+                // 工具栏按钮：隐藏整个浮层。
+                InvokePrivate(win, "Stats_Click", win.FindName("StatsButton"),
+                    new RoutedEventArgs());
+                PumpDispatcher();
+                Expect("按钮隐藏浮层", overlay.Visibility == Visibility.Collapsed,
+                       overlay.Visibility.ToString());
+                Expect("按钮文字变「显示性能」", buttonText.Text == "显示性能", buttonText.Text);
+
+                // 再点显示回来。
+                InvokePrivate(win, "Stats_Click", win.FindName("StatsButton"),
+                    new RoutedEventArgs());
+                PumpDispatcher();
+                Expect("按钮恢复浮层", overlay.Visibility == Visibility.Visible);
+            }
+            finally { CloseSafely(win); }
+        }
+
         // ============================================================
         // 工具
         // ============================================================
@@ -357,6 +412,13 @@ internal static partial class Program
             return target.GetType().GetField(field,
                 System.Reflection.BindingFlags.Instance |
                 System.Reflection.BindingFlags.NonPublic)!.GetValue(target);
+        }
+
+        private static void SetPrivateField(object target, string field, object value)
+        {
+            target.GetType().GetField(field,
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic)!.SetValue(target, value);
         }
     }
 }

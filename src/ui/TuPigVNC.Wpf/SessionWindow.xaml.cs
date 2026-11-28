@@ -24,6 +24,15 @@ public partial class SessionWindow : Window
     private readonly DispatcherTimer _statsTimer;
     private (uint Updates, uint Pixels, uint Bytes, ulong BitsPerSecond) _lastStats;
     private long _lastStatsTicks;
+
+    /// <summary>性能浮层是否展开（默认收起，只显示一行）。</summary>
+    private bool _statsExpanded;
+
+    /// <summary>浮层是否可见（默认可见）。</summary>
+    private bool _statsVisible = true;
+
+    /// <summary>RTT 测量的倒计数器：每 N 次刷新发一次 fence，别每次都发。</summary>
+    private int _rttCountdown;
     private readonly HashSet<int> _keys = new();
     private WriteableBitmap? _bitmap;
 
@@ -324,18 +333,89 @@ public partial class SessionWindow : Window
             // 带宽用核心的滑动平均估算，比单帧差分稳。
             double mbps = now.BitsPerSecond / 1_000_000.0;
 
-            StatsText.Text = $"{fps:0.0} fps · {mps:0.00} Mpx/s · {mbps:0.0} Mbps · 累计 {now.Bytes / 1024.0 / 1024.0:0.0} MB";
-
+            var ext = _session.GetExtendedStats();
             _lastStats = now;
             _lastStatsTicks = ticks;
+
+            // 延迟每 3 秒测一次：fence 是带外消息，发太勤会挤占
+            // 正常画面的带宽，反而让统计本身变成负担。
+            if (--_rttCountdown <= 0)
+            {
+                _rttCountdown = 3;
+                _session.MeasureRtt();
+            }
+
+            // 传输方式：VNC 走 TCP。以后加了 UDP relay 再改这里。
+            const string transport = "TCP";
+
+            // 还没收到任何帧时，所有指标都是无意义的默认值（带宽估算
+            // 初始 20 Mbps、帧率 0）。显示「等待远程画面」，别让人误以为
+            // 真的在跑 20 Mbps。
+            bool hasData = now.Updates > 0 || ext.RttMs > 0;
+
+            if (!hasData)
+            {
+                StatsCollapsed.Text = $"{transport} · 等待远程画面…";
+                if (_statsExpanded)
+                {
+                    StatsFps.Text = "—";
+                    StatsBandwidth.Text = $"待连接 ({transport})";
+                    StatsRtt.Text = "—";
+                    StatsFrameGap.Text = "—";
+                    StatsDropped.Text = "—";
+                    StatsResolution.Text = _frameWidth > 0 ? $"{_frameWidth} × {_frameHeight}" : "—";
+                    StatsTotal.Text = "—";
+                }
+                return;
+            }
+
+            // 收起态：一行，最关键的三项（和截图对齐）。
+            StatsCollapsed.Text =
+                $"{transport} · {fps:0} fps · {mbps:0.0} Mbps · {ext.RttMs} ms";
+
+            // 展开态：全部指标。只在展开时拼，省 CPU。
+            if (_statsExpanded)
+            {
+                StatsFps.Text = $"{fps:0.0} fps";
+                StatsBandwidth.Text = $"{mbps:0.0} Mbps ({transport})";
+                StatsRtt.Text = ext.RttMs > 0 ? $"{ext.RttMs} ms" : "测量中…";
+                StatsFrameGap.Text = ext.FrameGapMs > 0 ? $"{ext.FrameGapMs} ms" : "—";
+
+                // 丢帧率 = 丢帧 / (总帧 + 丢帧)。总数是 0 时显示 0.0%。
+                long totalFrames = (long)now.Updates + ext.DroppedFrames;
+                double lossPct = totalFrames > 0
+                    ? ext.DroppedFrames * 100.0 / totalFrames : 0.0;
+                StatsDropped.Text = $"{lossPct:0.0}% ({ext.DroppedFrames})";
+                StatsResolution.Text = $"{_frameWidth} × {_frameHeight}";
+                StatsTotal.Text = $"{now.Bytes / 1024.0 / 1024.0:0.0} MB · {mps:0.00} Mpx/s";
+            }
         }
         catch (Exception ex)
         {
             // 统计失败不该影响会话本身，停掉定时器即可。
             Debug.WriteLine($"[stats] {ex.GetType().Name}");
             _statsTimer.Stop();
-            StatsText.Text = "统计不可用";
+            StatsCollapsed.Text = "统计不可用";
         }
+    }
+
+    /// <summary>点浮层：展开/收起详细指标。</summary>
+    private void StatsOverlay_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        _statsExpanded = !_statsExpanded;
+        StatsExpanded.Visibility = _statsExpanded ? Visibility.Visible : Visibility.Collapsed;
+        if (!_statsExpanded) StatsCollapsed.Text = StatsCollapsed.Text; // 保持一行
+        // 立即刷一次，别等下一秒——点了要有反馈。
+        RefreshStats();
+    }
+
+    /// <summary>工具栏按钮：显示/隐藏整个浮层。</summary>
+    private void Stats_Click(object sender, RoutedEventArgs e)
+    {
+        _statsVisible = !_statsVisible;
+        StatsOverlay.Visibility = _statsVisible ? Visibility.Visible : Visibility.Collapsed;
+        StatsButtonText.Text = _statsVisible ? "隐藏性能" : "显示性能";
     }
 
     private bool MapPoint(MouseEventArgs e, out int x, out int y)

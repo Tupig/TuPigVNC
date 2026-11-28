@@ -353,6 +353,30 @@ VNC_API void vnc_get_stats(VncSession* s, unsigned* updates,
   }
 }
 
+VNC_API void vnc_get_extended_stats(VncSession* s, unsigned* rttMs,
+                                    unsigned* lastFrameGapMs,
+                                    unsigned* droppedFrames)
+{
+  try {
+    if (s == nullptr)
+      return;
+    const VncSession::Stats stats = s->copyStats();
+    if (rttMs != nullptr) *rttMs = stats.rttMs;
+    if (lastFrameGapMs != nullptr) *lastFrameGapMs = stats.lastFrameGapMs;
+    if (droppedFrames != nullptr) *droppedFrames = stats.droppedFrames;
+  } catch (...) {
+  }
+}
+
+VNC_API void vnc_measure_rtt(VncSession* s)
+{
+  try {
+    if (s != nullptr)
+      s->measureRtt();
+  } catch (...) {
+  }
+}
+
 VNC_API void vnc_set_auto_select_quality(VncSession* s, int enabled)
 {
   try {

@@ -55,6 +55,15 @@ internal static partial class Program
                        stats.BitsPerSecond.ToString());
                 Expect("未连接音频不可用", !session.IsAudioAvailable);
 
+                // 扩展统计：未连接时全零（RTT 没测、帧间隔没算、没丢帧）。
+                var ext = session.GetExtendedStats();
+                Expect("未连接扩展统计全零",
+                       ext == (0u, 0u, 0u), ext.ToString());
+
+                // 未连接时调 MeasureRtt 必须安全空操作（句柄有效但没 socket）。
+                session.MeasureRtt();
+                Expect("未连接测 RTT 不抛", true);
+
                 // CopyFrame 未连接应返回 null 而不是抛。
                 var frame = session.CopyFrame(out int w, out int h);
                 Expect("未连接无帧可拷", frame is null, frame is null ? "null" : $"{frame.Length} 字节");

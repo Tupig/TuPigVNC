@@ -94,6 +94,14 @@
        <TextBlock x:Name="FullscreenButtonText" Text="进入全屏" VerticalAlignment="Center"/>
       </StackPanel>
      </Button>
+     <Button x:Name="StatsButton" Click="Stats_Click" Style="{StaticResource SessionToolButton}"
+      ToolTip="显示/隐藏性能浮层（默认开启；点浮层本身可展开详细指标）"
+      AutomationProperties.Name="切换性能浮层">
+      <StackPanel Orientation="Horizontal">
+       <Path Style="{StaticResource ToolIcon}" Data="M 3,17 L 3,11 M 8,17 L 8,7 M 13,17 L 13,9 M 18,17 L 18,4 M 2,19 L 19,19"/>
+       <TextBlock x:Name="StatsButtonText" Text="隐藏性能" VerticalAlignment="Center"/>
+      </StackPanel>
+     </Button>
      <Button Click="Disconnect_Click" Style="{StaticResource SessionToolButton}" Foreground="{StaticResource ErrBrush}"
       ToolTip="关闭当前会话并返回连接窗口" AutomationProperties.Name="断开当前远程连接">
       <StackPanel Orientation="Horizontal">
@@ -136,6 +144,85 @@
     <TextBlock Text="收到服务器的第一帧后，会在这里显示真实桌面。" Foreground="{StaticResource Text2Brush}"
      TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"/>
    </StackPanel>
+
+   <!--
+     性能浮层：半透明贴右上角，和截图里的 HUD 一致。
+     为什么做成浮层而不是状态栏文字：全屏时状态栏被隐藏，
+     但排查卡顿/带宽问题恰恰需要全屏看画面，浮层能盖在画面上。
+
+     默认开启、默认收起（只显示一行最关键的）：
+       · 常驻显示会占地方，但完全关掉又要去菜单里翻
+       · 收起态一行，不挡视线；点一下展开看全部
+       · 展开/收起由浮层自身处理，不用切到工具栏
+
+     鼠标事件：浮层本身可点（切换展开），但内层文字设
+     IsHitTestVisible=False，避免点到文字时漏掉点击。
+   -->
+   <Border x:Name="StatsOverlay" HorizontalAlignment="Right" VerticalAlignment="Top"
+           Margin="0,12,12,0" Padding="10,7" CornerRadius="6" MinWidth="190"
+           Background="#B31A1A1A" BorderBrush="#40FFFFFF" BorderThickness="1"
+           Visibility="Visible" TextOptions.TextFormattingMode="Display"
+           Cursor="Hand" MouseLeftButtonUp="StatsOverlay_Click"
+           ToolTip="点击展开/收起详细统计"
+           AutomationProperties.Name="性能统计浮层">
+    <StackPanel IsHitTestVisible="False">
+     <!--
+       收起态：一行，不换行——换行会让浮层缩成竖条。
+       横向右对齐，宽度由 MinWidth 兜底。
+     -->
+     <TextBlock x:Name="StatsCollapsed" Text="—" FontSize="11" FontFamily="Consolas"
+                Foreground="#FFE8E8E8" TextWrapping="NoWrap"/>
+
+     <!-- 展开态：详细指标，默认隐藏 -->
+     <StackPanel x:Name="StatsExpanded" Visibility="Collapsed" Margin="0,6,0,0">
+      <Border BorderBrush="#30FFFFFF" BorderThickness="0,1,0,0" Padding="0,6,0,0">
+       <Grid>
+        <Grid.ColumnDefinitions>
+         <ColumnDefinition Width="Auto" MinWidth="56"/>
+         <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+         <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+         <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+         <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+         <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="帧率" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock x:Name="StatsFps" Grid.Column="1" Text="—" FontSize="11"
+                   FontFamily="Consolas" Foreground="#FFE8E8E8" Margin="0,2"/>
+
+        <TextBlock Grid.Row="1" Text="带宽" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock x:Name="StatsBandwidth" Grid.Row="1" Grid.Column="1" Text="—" FontSize="11"
+                   FontFamily="Consolas" Foreground="#FFE8E8E8" Margin="0,2"/>
+
+        <TextBlock Grid.Row="2" Text="延迟" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock x:Name="StatsRtt" Grid.Row="2" Grid.Column="1" Text="—" FontSize="11"
+                   FontFamily="Consolas" Foreground="#FFB8D0E8" Margin="0,2"/>
+
+        <TextBlock Grid.Row="3" Text="帧间隔" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock x:Name="StatsFrameGap" Grid.Row="3" Grid.Column="1" Text="—" FontSize="11"
+                   FontFamily="Consolas" Foreground="#FFE8E8E8" Margin="0,2"/>
+
+        <TextBlock Grid.Row="4" Text="丢帧" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock x:Name="StatsDropped" Grid.Row="4" Grid.Column="1" Text="—" FontSize="11"
+                   FontFamily="Consolas" Foreground="#FFE8E8E8" Margin="0,2"/>
+
+        <TextBlock Grid.Row="5" Text="分辨率" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock x:Name="StatsResolution" Grid.Row="5" Grid.Column="1" Text="—" FontSize="11"
+                   FontFamily="Consolas" Foreground="#FFE8E8E8" Margin="0,2"/>
+
+        <TextBlock Grid.Row="6" Text="累计" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock x:Name="StatsTotal" Grid.Row="6" Grid.Column="1" Text="—" FontSize="11"
+                   FontFamily="Consolas" Foreground="#FF8A96A0" Margin="0,2"/>
+       </Grid>
+      </Border>
+      <!-- 收起提示：告诉用户点哪儿收起 -->
+      <TextBlock Text="点击收起" FontSize="10" Foreground="#FF6E7A84"
+                 HorizontalAlignment="Right" Margin="0,4,0,0"/>
+     </StackPanel>
+    </StackPanel>
+   </Border>
   </Grid>
  </DockPanel>
 </Window>

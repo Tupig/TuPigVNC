@@ -227,6 +227,13 @@ internal static class VncInterop
         out uint updates, out uint pixels, out uint bytes, out ulong bitsPerSecond);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_get_extended_stats(IntPtr s,
+        out uint rttMs, out uint frameGapMs, out uint droppedFrames);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_measure_rtt(IntPtr s);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_set_auto_select_quality(IntPtr s, int enabled);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -588,6 +595,33 @@ internal sealed class VncSession : IDisposable
         }
         catch (EntryPointNotFoundException) { return (0, 0, 0, 0); }
         catch (DllNotFoundException) { return (0, 0, 0, 0); }
+    }
+
+    /// <summary>
+    /// 扩展统计快照：往返延迟、帧间隔、丢帧数。
+    /// 和 <see cref="GetStats"/> 分开是为了兼容旧核心——
+    /// 旧 DLL 没有这个符号时退回 0，不拖垮整个统计。
+    /// </summary>
+    public (uint RttMs, uint FrameGapMs, uint DroppedFrames) GetExtendedStats()
+    {
+        if (_handle == IntPtr.Zero) return (0, 0, 0);
+        try
+        {
+            VncInterop.vnc_get_extended_stats(_handle, out uint rttMs,
+                out uint frameGapMs, out uint droppedFrames);
+            return (rttMs, frameGapMs, droppedFrames);
+        }
+        catch (EntryPointNotFoundException) { return (0, 0, 0); }
+        catch (DllNotFoundException) { return (0, 0, 0); }
+    }
+
+    /// <summary>发一个 fence 测往返延迟。异步，结果下次 <see cref="GetExtendedStats"/> 可见。</summary>
+    public void MeasureRtt()
+    {
+        if (_handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_measure_rtt(_handle); }
+        catch (EntryPointNotFoundException) { /* 旧核心：忽略。 */ }
+        catch (DllNotFoundException) { }
     }
 
     /// <summary>

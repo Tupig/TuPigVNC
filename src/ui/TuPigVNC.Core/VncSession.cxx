@@ -1116,6 +1116,19 @@ void VncSession::bell()
 
 void VncSession::fence(uint32_t flags, unsigned len, const uint8_t data[])
 {
+  /* 收到服务器的 fence 回应：如果手里有一条测量在路上，算 RTT。
+     fenceFlagRequest = 0x1 表示这是请求；回应回来时这个位是 0。 */
+  if (rttPending_.load(std::memory_order_relaxed) && (flags & 0x1u) == 0) {
+    const auto now = std::chrono::steady_clock::now();
+    const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        now - rttSentTime_).count();
+    /* 超过 60 秒的算无效（时钟跳变或连接卡死），丢弃。 */
+    if (elapsedMs >= 0 && elapsedMs < 60000) {
+      rttMs_.store(static_cast<unsigned>(elapsedMs), std::memory_order_relaxed);
+    }
+    rttPending_.store(false, std::memory_order_relaxed);
+  }
+
   rfb::CConnection::fence(flags, len, data);
 }
 
@@ -1155,6 +1168,20 @@ void VncSession::framebufferUpdateEnd()
   copyToExternal();
 
   statUpdates_.fetch_add(1, std::memory_order_relaxed);
+
+  /* 帧间隔：这一帧和上一帧的时间差。第一帧没有上一帧，
+     保持 0（界面显示成「—」）。 */
+  {
+    const auto now = std::chrono::steady_clock::now();
+    if (lastFrameTime_.time_since_epoch().count() != 0) {
+      const auto gapMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+          now - lastFrameTime_).count();
+      /* 超过 10 秒的间隔不合理（更可能是空闲后恢复），钳到上限。 */
+      if (gapMs >= 0 && gapMs < 10000)
+        frameGapMs_.store(static_cast<unsigned>(gapMs), std::memory_order_relaxed);
+    }
+    lastFrameTime_ = now;
+  }
 
   /* 在事件循环线程里累加字节数：跨线程读 inStream().pos() 是竞态。 */
   if (sock_ != nullptr) {
@@ -1249,7 +1276,32 @@ VncSession::Stats VncSession::copyStats() const
   /* 累计字节数用 64 位，避免大流量（>4GB）后回绕清零。 */
   const unsigned long long total = statBytes_.load(std::memory_order_relaxed);
   stats.bytes = total > 0xFFFFFFFFULL ? 0xFFFFFFFFu : static_cast<unsigned>(total);
+  /* 扩展统计：延迟、帧间隔、丢帧。 */
+  stats.rttMs = rttMs_.load(std::memory_order_relaxed);
+  stats.lastFrameGapMs = frameGapMs_.load(std::memory_order_relaxed);
+  stats.droppedFrames = droppedFrames_.load(std::memory_order_relaxed);
   return stats;
+}
+
+void VncSession::measureRtt()
+{
+  /* Fence 是 RFB 的「同步点」：发一条带请求标志的 fence，
+     服务器原样回来，收到时算时间差就是 RTT。
+     这是 TigerVNC 标准的测延迟方式，不需要额外协议。 */
+  if (sock_ == nullptr) return;
+
+  /* 同一时间只允许一条测量在路上：fence 是异步的，
+     如果每次都发，服务器没回时又发新的，时间戳就乱了。 */
+  bool expected = false;
+  if (!rttPending_.compare_exchange_strong(expected, true)) return;
+
+  rttSentTime_ = std::chrono::steady_clock::now();
+  try {
+    /* fenceFlagRequest = 0x00000001（RFB 规范）。 */
+    rfb::CConnection::fence(1u, 0, nullptr);
+  } catch (...) {
+    rttPending_.store(false, std::memory_order_relaxed);
+  }
 }
 
 void VncSession::setColourMapEntries(int firstColour, int nColours,

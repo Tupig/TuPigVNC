@@ -255,6 +255,16 @@ VNC_API void vnc_get_stats(VncSession* s, unsigned* updates,
                            unsigned* pixels, unsigned* bytes,
                            unsigned long long* bitsPerSecond);
 
+/* 取扩展统计（性能浮层用）：往返延迟、帧间隔、丢帧数。
+   任一输出指针可为 NULL。 */
+VNC_API void vnc_get_extended_stats(VncSession* s, unsigned* rttMs,
+                                    unsigned* lastFrameGapMs,
+                                    unsigned* droppedFrames);
+
+/* 发一个 fence 测量往返延迟。异步——结果写进扩展统计的 rttMs，
+   调用方下次 vnc_get_extended_stats 就能看到。 */
+VNC_API void vnc_measure_rtt(VncSession* s);
+
 /* 自动按带宽调整 JPEG 质量（12~16 Mbps 滞回带）。 */
 VNC_API void vnc_set_auto_select_quality(VncSession* s, int enabled);
 
