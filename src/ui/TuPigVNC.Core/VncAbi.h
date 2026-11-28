@@ -298,6 +298,11 @@ VNC_API void vnc_request_stop(VncSession* s);
    width/height 始终返回当前快照尺寸，可用 NULL data 查询尺寸。 */
 VNC_API int vnc_copy_frame(VncSession* s, uint8_t* data, size_t capacity,
                             int stride, int* width, int* height);
+/* 只拷贝脏矩形到目标缓冲的 (destX, destY) 处，用于 4K 脏矩形合成。
+   返回 0 成功、1 无数据（矩形完全在帧外或空帧）、-1 参数错误/容量不足。 */
+VNC_API int vnc_copy_frame_rect(VncSession* s, uint8_t* data, size_t capacity,
+                                 int destStride, int destX, int destY,
+                                 int rectX, int rectY, int rectW, int rectH);
 VNC_API int vnc_test_add(int a, int b);
 VNC_API const char* vnc_version(void);
 

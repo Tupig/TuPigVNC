@@ -720,6 +720,44 @@ int VncSession::copyFrame(uint8_t* data, size_t capacity, int stride,
   return 0;
 }
 
+int VncSession::copyFrameRect(uint8_t* data, size_t capacity, int destStride,
+                              int destX, int destY,
+                              int rectX, int rectY, int rectW, int rectH)
+{
+  if (rectW <= 0 || rectH <= 0) return 1;
+  std::lock_guard<std::mutex> lock(fbMutex_);
+  if (snapshot_.empty()) return 1;
+
+  /* 把请求矩形裁剪到帧范围内；完全在外的部分直接忽略。 */
+  int x0 = std::max(0, rectX);
+  int y0 = std::max(0, rectY);
+  int x1 = std::min(snapshotWidth_, rectX + rectW);
+  int y1 = std::min(snapshotHeight_, rectY + rectH);
+  int w = x1 - x0;
+  int h = y1 - y0;
+  if (w <= 0 || h <= 0) return 1;
+
+  /* 目标里的绝对坐标：矩形相对目标左上角偏移 (destX, destY)。 */
+  int dx = destX + (x0 - rectX);
+  int dy = destY + (y0 - rectY);
+  if (dx < 0 || dy < 0) return -1;
+  if (!data || destStride < dx + w) return -1;
+  if (capacity < static_cast<size_t>(dy + h) * static_cast<size_t>(destStride))
+    return -1;
+
+  const size_t srcStride = static_cast<size_t>(snapshotWidth_) * 4;
+  for (int row = 0; row < h; ++row)
+  {
+    const uint8_t* src = snapshot_.data() +
+        static_cast<size_t>(y0 + row) * srcStride + static_cast<size_t>(x0) * 4;
+    uint8_t* dst = data +
+        static_cast<size_t>(dy + row) * static_cast<size_t>(destStride) +
+        static_cast<size_t>(dx) * 4;
+    std::memcpy(dst, src, static_cast<size_t>(w) * 4);
+  }
+  return 0;
+}
+
 //////////////////////////// 输入 / 操作 ////////////////////////////
 
 void VncSession::sendKey(int systemKeyCode, uint32_t keyCode,

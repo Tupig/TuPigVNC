@@ -26,6 +26,19 @@ public partial class SessionWindow : Window
     private long _lastStatsTicks;
     private readonly HashSet<int> _keys = new();
     private WriteableBitmap? _bitmap;
+
+    /// <summary>整帧像素缓冲（BGRX）。脏矩形只更新其中变化的部分。</summary>
+    private byte[]? _frameBuffer;
+    private int _frameWidth;
+    private int _frameHeight;
+
+    /// <summary>
+    /// 本渲染周期内积累的脏矩形。核心线程写、UI 线程读，必须加锁。
+    /// 4K 下整帧 33MB，只搬变化区域能省掉绝大部分拷贝。
+    /// </summary>
+    private readonly List<Int32Rect> _dirtyRects = new();
+    private readonly object _dirtyLock = new();
+
     private bool _closing;
     private bool _closed;
     private bool _fullscreen;
@@ -112,6 +125,9 @@ public partial class SessionWindow : Window
         _session.CursorChanged += OnRemoteCursor;
         _session.Bell += OnRemoteBell;
         _session.NameChanged += OnRemoteName;
+        // 帧更新回调只记脏矩形，真正的像素拷贝在 UI 线程的渲染定时器里做，
+        // 避免核心网络线程直接碰 WPF 对象。
+        _session.FrameUpdate += OnFrameUpdate;
         if (_session.FatalError is { } reason) OnError(reason, true);
 
         // 启动渲染定时器。它是**唯一**把核心的帧缓冲写进 WriteableBitmap 的路径：
@@ -188,23 +204,47 @@ public partial class SessionWindow : Window
         if (_closing) return;
         try
         {
-            var pixels = _session.CopyFrame(out int w, out int h);
-            if (pixels is null) return;
-            if (_bitmap is null || _bitmap.PixelWidth != w || _bitmap.PixelHeight != h)
+            // 首帧（或尺寸变化后重建）：整帧拷贝一次，建立位图。
+            if (_bitmap is null)
             {
-                _bitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgr32, null);
-                DesktopImage.Source = _bitmap;
-                FrameInfoText.Text = $"{w} × {h}";
-                StatusText.Text = "已收到远程画面";
-                WaitingPanel.Visibility = Visibility.Collapsed;
-                ScaleButton.IsEnabled = true;
-                ApplyScale();
-                // 第一帧到了才开始统计：之前的数据都是 0，显示出来没意义。
-                _lastStats = _session.GetStats();
-                _lastStatsTicks = System.Diagnostics.Stopwatch.GetTimestamp();
-                _statsTimer.Start();
+                var pixels = _session.CopyFrame(out int w, out int h);
+                if (pixels is null) return;
+                InitializeBitmap(pixels, w, h);
+                lock (_dirtyLock) _dirtyRects.Clear();
+                return;
             }
-            _bitmap.WritePixels(new Int32Rect(0, 0, w, h), pixels, checked(w * 4), 0);
+
+            // 取出本帧积累的脏矩形。
+            Int32Rect[] dirty;
+            lock (_dirtyLock)
+            {
+                if (_dirtyRects.Count == 0) return;   // 没有新画面，跳过
+                dirty = _dirtyRects.ToArray();
+                _dirtyRects.Clear();
+            }
+
+            // 有矩形越界 = 远程分辨率变了，整帧重建。
+            foreach (var r in dirty)
+            {
+                if (r.X < 0 || r.Y < 0 ||
+                    r.X + r.Width > _frameWidth || r.Y + r.Height > _frameHeight)
+                {
+                    var full = _session.CopyFrame(out int fw, out int fh);
+                    if (full is null) return;
+                    InitializeBitmap(full, fw, fh);
+                    return;
+                }
+            }
+
+            // 只搬脏区：CopyFrameRect 拷进整帧缓冲，WritePixels 只刷那块。
+            int stride = _frameWidth * 4;
+            foreach (var r in dirty)
+            {
+                if (!_session.CopyFrameRect(_frameBuffer!, _frameWidth, _frameHeight,
+                        r.X, r.Y, r.Width, r.Height))
+                    continue;
+                _bitmap.WritePixels(r, _frameBuffer!, stride, r.Y * stride + r.X * 4);
+            }
         }
         catch (Exception ex)
         {
@@ -212,6 +252,33 @@ public partial class SessionWindow : Window
             StatusText.Text = TerminationError;
             Close();
         }
+    }
+
+    /// <summary>首次拿到画面（或分辨率变化）时建立位图并初始化界面状态。</summary>
+    private void InitializeBitmap(byte[] pixels, int w, int h)
+    {
+        _bitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgr32, null);
+        _frameBuffer = pixels;
+        _frameWidth = w;
+        _frameHeight = h;
+        DesktopImage.Source = _bitmap;
+        FrameInfoText.Text = $"{w} × {h}";
+        StatusText.Text = "已收到远程画面";
+        WaitingPanel.Visibility = Visibility.Collapsed;
+        ScaleButton.IsEnabled = true;
+        ApplyScale();
+        _bitmap.WritePixels(new Int32Rect(0, 0, w, h), _frameBuffer, checked(w * 4), 0);
+        // 第一帧到了才开始统计：之前的数据都是 0，显示出来没意义。
+        _lastStats = _session.GetStats();
+        _lastStatsTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        _statsTimer.Start();
+    }
+
+    /// <summary>核心的帧更新回调（在核心线程上触发），只记录脏矩形。</summary>
+    private void OnFrameUpdate(int x, int y, int w, int h)
+    {
+        if (w <= 0 || h <= 0) return;
+        lock (_dirtyLock) _dirtyRects.Add(new Int32Rect(x, y, w, h));
     }
 
     /// <summary>
@@ -722,6 +789,9 @@ public partial class SessionWindow : Window
         _session.Bell -= OnRemoteBell;
         _session.NameChanged -= OnRemoteName;
         _session.Error -= OnError;
+        _session.FrameUpdate -= OnFrameUpdate;
+        lock (_dirtyLock) _dirtyRects.Clear();
+        _frameBuffer = null;
         _session.RequestStop();
         await Task.Run(_session.Dispose);
         // 清理可能立即完成；让第一次 Closing 先返回，再真正关闭窗口。

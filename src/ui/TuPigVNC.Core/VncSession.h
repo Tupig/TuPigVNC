@@ -81,6 +81,14 @@ public:
   int copyFrame(uint8_t* data, size_t capacity, int stride,
                 int* width, int* height);
 
+  /* 只拷贝脏矩形 (rectX, rectY, rectW, rectH) 到目标缓冲。
+     destStride 是目标行跨度（字节），(destX, destY) 是矩形在目标里的左上角。
+     用于 4K 脏矩形合成：整帧 33MB 太贵，只搬变化的部分。
+     尺寸非法或缓冲不够返回 -1；矩形完全在帧外返回 1（无数据）。 */
+  int copyFrameRect(uint8_t* data, size_t capacity, int destStride,
+                    int destX, int destY,
+                    int rectX, int rectY, int rectW, int rectH);
+
   /* 设置 C# 侧的像素缓冲（非托管内存，DLL 不释放）。 */
   void setFramebuffer(uint8_t* data, int width, int height, int stride);
 

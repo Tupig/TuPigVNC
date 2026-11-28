@@ -105,6 +105,34 @@ internal static partial class Program
             Expect("X509 设置不抛异常", true);
         }
 
+        public static void TestCopyFrameRectBoundaries()
+        {
+            // 未连接时没有帧快照，CopyFrameRect 必须返回 false 而不是崩。
+            using var session = new VncSession();
+            var target = new byte[64 * 48 * 4];
+
+            // 无帧：任何矩形都返回 false。
+            Expect("无帧时拷贝矩形返回 false",
+                   !session.CopyFrameRect(target, 64, 48, 0, 0, 8, 8));
+
+            // 尺寸非法：返回 false。
+            Expect("零宽矩形返回 false",
+                   !session.CopyFrameRect(target, 64, 48, 0, 0, 0, 8));
+            Expect("零高矩形返回 false",
+                   !session.CopyFrameRect(target, 64, 48, 0, 0, 8, 0));
+            Expect("负尺寸返回 false",
+                   !session.CopyFrameRect(target, 64, 48, 0, 0, -8, 8));
+
+            // 目标缓冲不够：返回 false 而不是越界写。
+            var tooSmall = new byte[100];
+            Expect("缓冲不足返回 false",
+                   !session.CopyFrameRect(tooSmall, 64, 48, 0, 0, 8, 8));
+
+            // 目标尺寸为 0：返回 false。
+            Expect("目标宽 0 返回 false",
+                   !session.CopyFrameRect(target, 0, 48, 0, 0, 8, 8));
+        }
+
         public static void TestVncSessionMethodsAfterDispose()
         {
             // 释放之后所有方法都必须变成空操作——界面可能在关窗后

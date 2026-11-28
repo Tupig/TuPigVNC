@@ -119,6 +119,16 @@ VNC_API int vnc_copy_frame(VncSession* s, uint8_t* data, size_t capacity,
   catch (...) { return -5; }
 }
 
+VNC_API int vnc_copy_frame_rect(VncSession* s, uint8_t* data, size_t capacity,
+                                 int destStride, int destX, int destY,
+                                 int rectX, int rectY, int rectW, int rectH)
+{
+  try {
+    return s ? s->copyFrameRect(data, capacity, destStride,
+                                destX, destY, rectX, rectY, rectW, rectH) : -1;
+  } catch (...) { return -5; }
+}
+
 VNC_API void vnc_stop(VncSession* s)
 {
   try {

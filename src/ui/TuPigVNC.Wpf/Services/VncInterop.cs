@@ -249,6 +249,11 @@ internal static class VncInterop
     public static extern int vnc_copy_frame(IntPtr s, [Out] byte[]? data,
         UIntPtr capacity, int stride, out int width, out int height);
 
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int vnc_copy_frame_rect(IntPtr s, [Out] byte[]? data,
+        UIntPtr capacity, int destStride, int destX, int destY,
+        int rectX, int rectY, int rectW, int rectH);
+
     // ---- 托管侧便捷方法 ----
 
     public static int TestAdd(int a, int b) => vnc_test_add(a, b);
@@ -442,6 +447,25 @@ internal sealed class VncSession : IDisposable
             stride, out int actualWidth, out int actualHeight);
         if (rc != 0 || actualWidth != width || actualHeight != height) return null;
         return pixels;
+    }
+
+    /// <summary>
+    /// 只把脏矩形拷进已有的整帧缓冲。<paramref name="target"/> 是完整帧
+    /// （width*4*height 字节），矩形左上角在 (rectX, rectY)。
+    /// 返回 true 表示有数据被拷入；false 表示矩形在帧外或参数无效。
+    ///
+    /// 4K 下整帧 33MB，每帧全拷是纯浪费——只搬变化的矩形。
+    /// </summary>
+    public bool CopyFrameRect(byte[] target, int targetWidth, int targetHeight,
+        int rectX, int rectY, int rectW, int rectH)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (_handle == IntPtr.Zero) return false;
+        if (targetWidth <= 0 || targetHeight <= 0) return false;
+        int stride = checked(targetWidth * 4);
+        if (target.Length < checked((long)stride * targetHeight)) return false;
+        return VncInterop.vnc_copy_frame_rect(_handle, target, (UIntPtr)target.Length,
+            stride, 0, 0, rectX, rectY, rectW, rectH) == 0;
     }
 
     public void StartLoop()
