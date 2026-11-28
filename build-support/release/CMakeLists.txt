@@ -20,29 +20,28 @@ set(TUPIGVNC_PUBLISH_DIR "${CMAKE_BINARY_DIR}/publish" CACHE PATH
 # 被控端产物路径。Ninja 是单配置生成器，产物直接落在目标目录
 # （.../winvnc/TuPigVNCServer.exe）；MSVC 是多配置生成器，多一层
 # Release\ 子目录（.../winvnc/Release/TuPigVNCServer.exe）。
-# 用 $<TARGET_FILE:...> 问 CMake 真实路径，两种生成器都对，不用手写分支。
 #
-# 两段式：configure_file 先把 @VAR@ 换成「生成器表达式字面量」，
-# 再 file(GENERATE) CONTENT 在生成阶段展开 $<>。file(GENERATE) 的
-# INPUT 模式不展开表达式，必须用 CONTENT，所以中间要多读一次。
+# 为什么不用 file(GENERATE) 展开 $<TARGET_FILE>：
+#   多配置生成器（MSVC）会对每个配置（Debug/Release/RelWithDebInfo）
+#   各求值一次，内容不同就报「写入多次且内容不同」，配置直接失败。
 #
-# BUILD_WINVNC=0 时目标不存在，$<TARGET_FILE> 会报错——此时给个
-# 不会用到的占位值，让配置能过（.iss 里对应行只在装了被控端时才
-# 有意义，但 Inno Setup 要求路径存在，本配置只用于「不装服务端」
-# 的定制打包，属于边缘场景）。
+# 改用 Inno Setup 的 /D 预定义符号：路径由 iscc 命令在构建时传进去，
+# .iss 里用 {#TUPIGVNC_SERVER_EXE} 引用。CMake 只负责把路径算出来
+# （用 $<CONFIG> 让 MSVC 带上配置子目录），不生成中间文件。
 if(BUILD_WINVNC)
+  # $<TARGET_FILE:...> 在 iscc 命令里展开——add_custom_target 的
+  # COMMAND 支持生成器表达式，且是按配置求值的，不会冲突。
   set(TUPIGVNC_SERVER_EXE "$<TARGET_FILE:TuPigVNCServer>")
   set(TUPIGVNC_WM_HOOKS_DLL "$<TARGET_FILE:wm_hooks>")
 else()
+  # BUILD_WINVNC=0 时目标不存在，给个占位值让 .iss 里的行不报错。
   set(TUPIGVNC_SERVER_EXE "${CMAKE_BINARY_DIR}/publish")
   set(TUPIGVNC_WM_HOOKS_DLL "${CMAKE_BINARY_DIR}/publish")
 endif()
 
-# @ONLY 确保只替换 @VAR@ 形式，避免 Inno Setup 自身的 ${...} 语法被误替换
-configure_file(tigervnc.iss.in tigervnc.iss.configured @ONLY)
-file(READ "${CMAKE_CURRENT_BINARY_DIR}/tigervnc.iss.configured" _iss_content)
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/tigervnc.iss"
-     CONTENT "${_iss_content}")
+# @ONLY 确保只替换 @VAR@ 形式，避免 Inno Setup 自身的 ${...} 语法被误替换。
+# 这里只替换「非目标产物」的变量（源码路径、发布目录），目标路径走 /D。
+configure_file(tigervnc.iss.in tigervnc.iss @ONLY)
 
 # 安装包文件名固定为 TuPigVNC_x64.exe，版本号记录在文件属性
 # （VS_VERSION_INFO）与 Release 标签中，便于用户稳定识别与分享。
@@ -57,7 +56,10 @@ if(BUILD_WINVNC)
 endif()
 
 add_custom_target(installer
-  COMMAND iscc -o. ${INST_DEFS} -F${CMAKE_PROJECT_NAME}${INST_SUFFIX} tigervnc.iss
+  COMMAND iscc -o. ${INST_DEFS}
+          "-DTUPIGVNC_SERVER_EXE=${TUPIGVNC_SERVER_EXE}"
+          "-DTUPIGVNC_WM_HOOKS_DLL=${TUPIGVNC_WM_HOOKS_DLL}"
+          -F${CMAKE_PROJECT_NAME}${INST_SUFFIX} tigervnc.iss
   BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_PROJECT_NAME}${INST_SUFFIX}.exe"
   DEPENDS ${_installer_deps}
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
@@ -65,13 +67,14 @@ add_custom_target(installer
 
 if(BUILD_WINVNC)
   set(TUPIGVNC_VNCCONFIG_EXE "$<TARGET_FILE:vncconfig>")
-  configure_file(winvnc.iss.in winvnc.iss.configured @ONLY)
-  file(READ "${CMAKE_CURRENT_BINARY_DIR}/winvnc.iss.configured" _winvnc_iss_content)
-  file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/winvnc.iss"
-       CONTENT "${_winvnc_iss_content}")
+  configure_file(winvnc.iss.in winvnc.iss @ONLY)
 
   add_custom_command(OUTPUT ${CMAKE_PROJECT_NAME}${INST_SUFFIX}_winvnc.exe
-    COMMAND iscc -o. ${INST_DEFS} -F${CMAKE_PROJECT_NAME}${INST_SUFFIX}_winvnc winvnc.iss
+    COMMAND iscc -o. ${INST_DEFS}
+            "-DTUPIGVNC_SERVER_EXE=${TUPIGVNC_SERVER_EXE}"
+            "-DTUPIGVNC_WM_HOOKS_DLL=${TUPIGVNC_WM_HOOKS_DLL}"
+            "-DTUPIGVNC_VNCCONFIG_EXE=${TUPIGVNC_VNCCONFIG_EXE}"
+            -F${CMAKE_PROJECT_NAME}${INST_SUFFIX}_winvnc winvnc.iss
     DEPENDS TuPigVNCServer wm_hooks vncconfig winvnc.iss)
   add_custom_target(winvnc_installer DEPENDS ${CMAKE_PROJECT_NAME}${INST_SUFFIX}_winvnc.exe)
 endif()

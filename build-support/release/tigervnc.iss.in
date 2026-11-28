@@ -59,8 +59,8 @@ Source: "@TUPIGVNC_PUBLISH_DIR@\*"; DestDir: "{app}\bin"; Excludes: "\share\*, \
 ; macOS 靠系统自带的「屏幕共享」当服务端，Windows 没有内置 VNC 服务端，
 ; 所以必须把 TuPigVNCServer.exe 一起装上，否则「一个程序连任意电脑」做不到。
 ; 可选：用户没勾选本机共享时不装，省得占地方。
-Source: "@TUPIGVNC_SERVER_EXE@"; DestDir: "{app}\bin"; Flags: ignoreversion
-Source: "@TUPIGVNC_WM_HOOKS_DLL@"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "{#TUPIGVNC_SERVER_EXE}"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "{#TUPIGVNC_WM_HOOKS_DLL}"; DestDir: "{app}\bin"; Flags: ignoreversion
 
 ; ---- share/：文档 ----
 Source: "@CMAKE_SOURCE_DIR@\doc\README.rst"; DestDir: "{app}\share\doc"; Flags: ignoreversion
