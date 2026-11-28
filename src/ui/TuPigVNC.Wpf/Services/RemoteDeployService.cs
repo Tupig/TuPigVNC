@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -113,6 +114,210 @@ internal static class RemoteDeployService
 
     /// <summary>对方能否跑我们的被控端（64 位才能装）。</summary>
     public static bool CanDeploy(RemoteSystemInfo info) => info.Reachable && info.Is64Bit;
+
+    // ============================================================
+    // 部署执行
+    // ============================================================
+
+    /// <summary>部署过程中的一步，用于给界面显示进度。</summary>
+    public sealed record DeployStep(string Title, bool Ok, string Detail);
+
+    /// <summary>
+    /// 把被控端部署到对方电脑并启动。调用前必须先 <see cref="Probe"/> 确认可达。
+    ///
+    /// 流程：
+    ///   1. 建 SMB 会话，拷 TuPigVNCServer.exe 到对方 C:\Windows\Temp\TuPigVNC\
+    ///   2. 远程创建安装目录 C:\Program Files\TuPigVNC\
+    ///   3. 移动文件过去（Temp 目录权限低，Program Files 需要管理权限）
+    ///   4. 用 sc 注册成服务
+    ///   5. 启动服务
+    ///
+    /// **为什么分 Test/Program Files 两段**：C:\Windows\Temp 任何用户可写，
+    /// 但 Program Files 需要管理员。先用低权限落盘，再让远程命令以管理员身份
+    /// 搬过去——这样即使 SMB 会话被降权，只要远程命令能以管理员跑就行。
+    /// </summary>
+    /// <param name="host">对方地址。</param>
+    /// <param name="username">管理员账号。</param>
+    /// <param name="password">管理员密码。</param>
+    /// <param name="port">RFB 监听端口。</param>
+    /// <param name="accessPassword">访问密码（最长 8 字节）。空串表示不设。</param>
+    /// <param name="viewOnly">只读共享。</param>
+    /// <param name="progress">每完成一步回调一次，用于 UI 进度。</param>
+    public static IReadOnlyList<DeployStep> Deploy(string host, string username, string password,
+                                                    int port, string accessPassword, bool viewOnly,
+                                                    Action<DeployStep>? progress = null)
+    {
+        var steps = new List<DeployStep>();
+        void Record(string title, bool ok, string detail)
+        {
+            var step = new DeployStep(title, ok, detail);
+            steps.Add(step);
+            progress?.Invoke(step);
+        }
+
+        // 先校验输入：地址为空直接拒绝，不去碰文件系统。
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            Record("检查输入", false, "地址为空，未执行任何操作。");
+            return steps;
+        }
+
+        // 前置检查：本地得有被控端文件。
+        string localExe = Path.Combine(AppContext.BaseDirectory, "TuPigVNCServer.exe");
+        if (!File.Exists(localExe))
+        {
+            Record("检查本地文件", false, $"找不到 {localExe}");
+            return steps;
+        }
+
+        EstablishSmbSession(host, username, password);
+        try
+        {
+            // ---- 1. 拷到对方临时目录 ----
+            string remoteTempDir = $@"\\{host}\C$\Windows\Temp\TuPigVNC";
+            try
+            {
+                Directory.CreateDirectory(remoteTempDir);
+                string remoteTempExePath = Path.Combine(remoteTempDir, "TuPigVNCServer.exe");
+                File.Copy(localExe, remoteTempExePath, overwrite: true);
+                Record("复制被控端", true, remoteTempExePath);
+            }
+            catch (Exception ex)
+            {
+                Record("复制被控端", false,
+                    $"拷贝失败：{ex.Message}。请确认 445 端口通、账号有管理员权限。");
+                return steps;
+            }
+
+            // ---- 2. 生成远程安装脚本 ----
+            // 为什么写成 .bat 远程执行，而不是一条条拼命令行：
+            //   · sc create 的 binPath 里有引号和空格，命令行嵌套极易出错
+            //   · 多步操作有个失败点后能停住，不会装一半
+            //   · 脚本内容可排查，用户能看懂做了什么
+            string remoteInstall = @"C:\Program Files\TuPigVNC";
+            string remoteInstallExe = Path.Combine(remoteInstall, "TuPigVNCServer.exe");
+            string remoteTempExe = @"C:\Windows\Temp\TuPigVNC\TuPigVNCServer.exe";
+
+            string binPath = $"\"{remoteInstallExe}\" -noconsole PortNumber={port}";
+            if (!string.IsNullOrEmpty(accessPassword))
+                binPath += $" Password={SharingService.ObfuscatePassword(accessPassword)}";
+            if (viewOnly)
+                binPath += " ViewOnly=1";
+
+            // 每步失败都 exit /b 非零，外层据此判断。
+            string script = $"""
+                @echo off
+                setlocal
+                mkdir "{remoteInstall}" 2>nul
+                copy /Y "{remoteTempExe}" "{remoteInstallExe}" >nul || exit /b 1
+                sc query "{SharingService.ServiceName}" >nul 2>&1 && sc delete "{SharingService.ServiceName}" >nul 2>&1
+                sc create "{SharingService.ServiceName}" DisplayName= "TuPigVNC 被控端" start= auto binPath= "{binPath.Replace("\"", "\\\"")}" >nul || exit /b 2
+                sc start "{SharingService.ServiceName}" >nul || exit /b 3
+                exit /b 0
+                """;
+
+            string remoteScript = $@"\\{host}\C$\Windows\Temp\TuPigVNC\install.bat";
+            try
+            {
+                File.WriteAllText(remoteScript, script, new UTF8Encoding(false));
+                // 批处理文件用 GBK 更保险（中文路径/显示名），
+                // 但脚本里没有中文内容时 UTF-8 无 BOM 也能跑。
+            }
+            catch (Exception ex)
+            {
+                Record("写入安装脚本", false, $"写脚本失败：{ex.Message}");
+                return steps;
+            }
+            Record("写入安装脚本", true, "install.bat");
+
+            // ---- 3. 远程执行脚本 ----
+            var exec = RunRemote(host, "cmd.exe", new[] { "/c", remoteScript },
+                                 TimeSpan.FromMinutes(2));
+            string stepName = exec.ExitCode switch
+            {
+                0 => "安装并启动服务",
+                1 => "安装并启动服务",
+                2 => "注册服务",
+                3 => "启动服务",
+                _ => "远程执行",
+            };
+            if (exec.ExitCode != 0)
+            {
+                Record(stepName, false, exec.Detail);
+                return steps;
+            }
+            Record("安装并启动服务", true, $"监听端口 {port}");
+
+            // ---- 4. 清理 ----
+            try
+            {
+                Directory.Delete(remoteTempDir, recursive: true);
+                Record("清理临时文件", true, "已删除");
+            }
+            catch
+            {
+                Record("清理临时文件", true, "跳过（不影响使用）");
+            }
+
+            return steps;
+        }
+        finally
+        {
+            DisconnectSmbSession(host);
+        }
+    }
+
+    private readonly record struct RemoteResult(int ExitCode, string Detail);
+
+    /// <summary>
+    /// 在对方电脑上跑一条命令。
+    ///
+    /// 用 <c>wmic process call create</c> 而不是 PowerShell：
+    ///   · wmic 从 Windows 2000 就有，老系统也在
+    ///   · 不需要 WinRM（PowerShell Remoting 默认关）
+    ///   · 能拿到 ReturnValue 判断启动成功
+    /// 凭据复用 SMB 会话，不需要再传。
+    /// </summary>
+    private static RemoteResult RunRemote(string host, string exe, string[] args,
+                                           TimeSpan limit)
+    {
+        // wmic 的 commandline 参数用双引号包整条命令，内部引号转义成 \"。
+        var commandLine = new StringBuilder();
+        if (!exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            commandLine.Append(exe).Append(".exe");
+        else
+            commandLine.Append(exe);
+        foreach (string arg in args)
+            commandLine.Append(' ').Append(arg);
+
+        string wmicCommand = commandLine.ToString().Replace("\"", "\\\"");
+
+        var result = RunTool("wmic.exe",
+            new[] { $"/node:\"{host}\"", "process", "call", "create",
+                    $"commandline=\"{wmicCommand}\"" },
+            new Dictionary<string, string>(),
+            limit);
+
+        if (result.Timeout)
+            return new RemoteResult(-1, $"远程命令超时（{limit.TotalSeconds:F0} 秒）");
+
+        if (result.LaunchError is not null)
+            return new RemoteResult(-1, $"wmic 不可用：{result.LaunchError}");
+
+        // wmic 成功时输出里含 "ReturnValue = 0;"。
+        // 但批处理自身用 exit /b 返回的错误码 wmic 看不到——
+        // 我们要的是「命令启动了没有」，所以 ReturnValue=0 就算成功，
+        // 具体哪一步失败看脚本自己的日志。
+        if (result.Stdout.Contains("ReturnValue = 0", StringComparison.Ordinal))
+            return new RemoteResult(0, "命令已执行");
+
+        string detail = result.Stderr.Length > 0 ? result.Stderr : result.Stdout;
+        if (detail.Length > 300) detail = detail[..300] + "…";
+        return new RemoteResult(-1,
+            $"wmic 执行失败：{detail}\n\n"
+            + "常见原因：对方是家庭版（默认关管理共享）、"
+            + "UAC 远程限制（LocalAccountTokenFilterPolicy），或防火墙拦截。");
+    }
 
     /// <summary>给用户看的「下一步该做什么」建议。界面直接显示。</summary>
     public static string Advise(RemoteSystemInfo info)

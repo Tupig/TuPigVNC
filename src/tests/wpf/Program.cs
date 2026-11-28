@@ -64,6 +64,7 @@ internal static partial class Program
             Run("远程部署探测", ServiceTests.TestRemoteDeployProbe);
             Run("远程部署建议", ServiceTests.TestRemoteDeployAdvise);
             Run("远程管理通道", ServiceTests.TestRemoteDeployChannels);
+            Run("远程部署步骤", ServiceTests.TestRemoteDeploySteps);
 
             // ---- 原生互操作层：真实加载 TuPigVNC.Core.dll ----
             Run("VncInterop 导出符号", InteropTests.TestVncInteropExports);

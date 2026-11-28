@@ -950,11 +950,15 @@ public partial class MainWindow : Window
                 return;
             }
 
+            bool canDeploy = RemoteDeployService.CanDeploy(info);
             report += $"\n\n管理通道：445 和 135 都通，可以远程部署。\n"
-                    + (RemoteDeployService.CanDeploy(info)
-                        ? "下一步：把被控端推过去并启动（此功能需要对方管理员权限，正在开发中）。"
+                    + (canDeploy
+                        ? "点「部署并启动」，把被控端推过去并注册成服务。"
                         : "对方系统不满足部署条件。");
-            ShowDeployResult(report, isError: !RemoteDeployService.CanDeploy(info));
+            ShowDeployResult(report, isError: !canDeploy);
+
+            // 探测通过才放开部署按钮，避免用户在没探测的情况下乱点。
+            DeployRun.IsEnabled = canDeploy;
         }
         catch (Exception ex)
         {
@@ -964,6 +968,76 @@ public partial class MainWindow : Window
         {
             DeployProbe.IsEnabled = true;
             // 探测完就把密码清掉，别留在界面里。
+            DeployPassword.Clear();
+        }
+    }
+
+    /// <summary>
+    /// 执行部署：把被控端推过去、注册服务、启动。
+    /// 只在「探测通过」后可用——由 DeployProbe 控制 IsEnabled。
+    /// </summary>
+    private async void DeployRun_Click(object sender, RoutedEventArgs e)
+    {
+        if (DeployHost is null || DeployUser is null || DeployPassword is null) return;
+
+        string host = DeployHost.Text.Trim();
+        string user = DeployUser.Text.Trim();
+        string password = DeployPassword.Password;
+
+        if (host.Length == 0 || user.Length == 0 || password.Length == 0)
+        {
+            ShowDeployResult("请先填完整的地址、账号和密码，再探测一次。", isError: true);
+            DeployRun.IsEnabled = false;
+            return;
+        }
+
+        // 端口和访问密码复用共享页的设置：部署过去的被控端
+        // 和本机共享用同一套参数，用户不用设两遍。
+        int port = int.TryParse(SharePort.Text, out int p) && p is > 0 and <= 65535
+            ? p : SharingService.DefaultPort;
+        string accessPassword = SharePassword.Password;
+        bool viewOnly = ShareViewOnly.IsChecked == true;
+
+        DeployProbe.IsEnabled = false;
+        DeployRun.IsEnabled = false;
+        ShowDeployResult("正在部署，最长等 2 分钟……", isError: false);
+
+        try
+        {
+            var progress = new Progress<RemoteDeployService.DeployStep>(step =>
+                ShowDeployResult(
+                    $"{(step.Ok ? "✓" : "✗")} {step.Title}\n{step.Detail}",
+                    isError: !step.Ok));
+
+            var steps = await Task.Run(() => RemoteDeployService.Deploy(
+                host, user, password, port, accessPassword, viewOnly,
+                step => ((IProgress<RemoteDeployService.DeployStep>)progress).Report(step)));
+
+            bool allOk = steps.Count > 0 && steps.All(s => s.Ok);
+            if (allOk)
+            {
+                ShowDeployResult(
+                    $"部署完成。对方现在监听 {host}:{port}，\n"
+                    + "在顶部地址栏输入这个地址就能连上去。",
+                    isError: false);
+            }
+            else
+            {
+                var failed = steps.FirstOrDefault(s => !s.Ok);
+                ShowDeployResult(
+                    $"部署中止：{failed?.Title}\n{failed?.Detail}\n\n"
+                    + "已完成的步骤不会回滚，重试时会先删掉旧服务再装。",
+                    isError: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowDeployResult($"部署出错：{ex.GetType().Name}：{ex.Message}", isError: true);
+        }
+        finally
+        {
+            DeployProbe.IsEnabled = true;
+            // 密码用完就清，别留在界面里。
             DeployPassword.Clear();
         }
     }

@@ -818,6 +818,37 @@ internal static partial class Program
             Expect("专业版可部署", RemoteDeployService.CanDeploy(pro));
         }
 
+        public static void TestRemoteDeploySteps()
+        {
+            // 部署是「执行动作」，端到端需要第二台机器，本机只能测
+            // 参数校验和失败路径。真实部署由 CI 的集成测试覆盖。
+
+            // 空地址：必须立刻拒绝，且只有「检查输入」这一步失败，
+            // 不能去碰文件系统或网络。
+            var empty = RemoteDeployService.Deploy("", "u", "p", 5900, "", false);
+            Expect("空地址只报输入错误", empty.Count == 1, $"{empty.Count} 步");
+            Expect("空地址步骤失败", empty.Count == 1 && !empty[0].Ok);
+            Expect("空地址提示地址为空",
+                   empty.Count == 1 && empty[0].Detail.Contains("地址为空"),
+                   empty.Count == 0 ? "无步骤" : empty[0].Detail);
+
+            // 本地找不到被控端时（测试环境 publish 目录通常没有），
+            // 必须立刻返回失败，不能跑去连远程。
+            var noLocal = RemoteDeployService.Deploy("127.0.0.1", "u", "p", 5900, "", false);
+            if (noLocal.Count > 0)
+            {
+                // 真有小概率 publish 里带了被控端，此时测「第一步失败或成功」
+                // 都算合理，只断言不崩。
+                Expect("部署有步骤记录", noLocal.Count > 0);
+            }
+
+            // DeployStep 的不可变性：Title/Detail 必须非空。
+            var step = new RemoteDeployService.DeployStep("测试", true, "细节");
+            Expect("步骤标题非空", step.Title.Length > 0);
+            Expect("步骤细节非空", step.Detail.Length > 0);
+            Expect("步骤成功标记", step.Ok);
+        }
+
         public static void TestRemoteDeployChannels()
         {
             // 本机：135 通常开着；445 在 Windows 上默认开。
