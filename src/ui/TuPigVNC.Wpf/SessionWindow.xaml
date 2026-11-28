@@ -102,6 +102,20 @@
        <TextBlock x:Name="StatsButtonText" Text="隐藏性能" VerticalAlignment="Center"/>
       </StackPanel>
      </Button>
+     <!--
+       录制按钮：点一下开始录，再点一下停止并保存。
+       录制中按钮变红并显示红点——「正在录」必须是显眼的，
+       否则用户忘了在录，隐私就漏了。
+     -->
+     <Button x:Name="RecordButton" Click="Record_Click" Style="{StaticResource SessionToolButton}"
+      ToolTip="录制本次会话（画面 + 键鼠），保存成 .tvnc 文件，可回放"
+      AutomationProperties.Name="录制会话">
+      <StackPanel Orientation="Horizontal">
+       <Ellipse x:Name="RecordDot" Width="8" Height="8" Fill="{StaticResource Text2Brush}"
+                VerticalAlignment="Center" Margin="0,0,6,0"/>
+       <TextBlock x:Name="RecordButtonText" Text="录制" VerticalAlignment="Center"/>
+      </StackPanel>
+     </Button>
      <Button Click="Disconnect_Click" Style="{StaticResource SessionToolButton}" Foreground="{StaticResource ErrBrush}"
       ToolTip="关闭当前会话并返回连接窗口" AutomationProperties.Name="断开当前远程连接">
       <StackPanel Orientation="Horizontal">

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using TuPigVNC.Wpf;
 using TuPigVNC.Wpf.Services;
 
@@ -362,6 +363,39 @@ internal static partial class Program
                     new RoutedEventArgs());
                 PumpDispatcher();
                 Expect("按钮恢复浮层", overlay.Visibility == Visibility.Visible);
+            }
+            finally { CloseSafely(win); }
+        }
+
+        public static void TestRecordButton()
+        {
+            using var session = new VncSession();
+            var win = NewWindow(session);
+            try
+            {
+                var button = (Button)win.FindName("RecordButton");
+                var text = (TextBlock)win.FindName("RecordButtonText");
+                var dot = (Ellipse)win.FindName("RecordDot");
+
+                Expect("录制按钮存在", button is not null);
+                Expect("初始文字为「录制」", text.Text == "录制", text.Text);
+
+                // 没有画面时点录制：必须拒绝并给出提示，不能建空文件。
+                InvokePrivate(win, "Record_Click", button, new RoutedEventArgs());
+                PumpDispatcher();
+                var status = (TextBlock)win.FindName("StatusText");
+                Expect("无画面时提示", status.Text.Contains("无法开始录制"), status.Text);
+                Expect("无画面不进入录制态", text.Text == "录制", text.Text);
+
+                // 视觉切换：直接验证 SetRecordingVisual 的两个方向。
+                InvokePrivate(win, "SetRecordingVisual", true);
+                Expect("录制中文字变「停止录制」", text.Text == "停止录制", text.Text);
+                Expect("录制中红点", (dot.Fill as SolidColorBrush)?.Color.R > 0xC0,
+                       (dot.Fill as SolidColorBrush)?.Color.ToString());
+
+                InvokePrivate(win, "SetRecordingVisual", false);
+                Expect("停止后恢复「录制」", text.Text == "录制", text.Text)
+                ;
             }
             finally { CloseSafely(win); }
         }

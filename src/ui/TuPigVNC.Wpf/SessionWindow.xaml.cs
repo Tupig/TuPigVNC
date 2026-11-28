@@ -33,6 +33,9 @@ public partial class SessionWindow : Window
 
     /// <summary>RTT 测量的倒计数器：每 N 次刷新发一次 fence，别每次都发。</summary>
     private int _rttCountdown;
+
+    /// <summary>会话录制器。null 表示没在录。</summary>
+    private SessionRecorder? _recorder;
     private readonly HashSet<int> _keys = new();
     private WriteableBitmap? _bitmap;
 
@@ -208,6 +211,33 @@ public partial class SessionWindow : Window
         }));
     }
 
+    /// <summary>
+    /// 把一块刚画到屏幕上的区域录进录像。
+    /// 从 _frameBuffer 里抠出这块的像素（BGRX），交给录制器。
+    /// 录制失败不能影响画面显示——直接吞掉异常。
+    /// </summary>
+    private void RecordRegion(int x, int y, int w, int h)
+    {
+        if (_recorder is null || _frameBuffer is null) return;
+        if (w <= 0 || h <= 0) return;
+
+        try
+        {
+            int stride = _frameWidth * 4;
+            var region = new byte[w * h * 4];
+            for (int row = 0; row < h; row++)
+            {
+                int srcOffset = (y + row) * stride + x * 4;
+                Buffer.BlockCopy(_frameBuffer, srcOffset, region, row * w * 4, w * 4);
+            }
+            _recorder.RecordFrame(x, y, w, h, region);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[record] 录帧失败：{ex.GetType().Name}");
+        }
+    }
+
     private void RenderFrame()
     {
         if (_closing) return;
@@ -219,6 +249,7 @@ public partial class SessionWindow : Window
                 var pixels = _session.CopyFrame(out int w, out int h);
                 if (pixels is null) return;
                 InitializeBitmap(pixels, w, h);
+                RecordRegion(0, 0, w, h);
                 lock (_dirtyLock) _dirtyRects.Clear();
                 return;
             }
@@ -262,6 +293,7 @@ public partial class SessionWindow : Window
                 // 尺寸没变，只换缓冲内容，整帧刷一次。
                 _frameBuffer = full;
                 _bitmap.WritePixels(new Int32Rect(0, 0, fw, fh), _frameBuffer, stride, 0);
+                RecordRegion(0, 0, fw, fh);
                 return;
             }
 
@@ -271,6 +303,7 @@ public partial class SessionWindow : Window
                         r.X, r.Y, r.Width, r.Height))
                     continue;
                 _bitmap.WritePixels(r, _frameBuffer!, stride, r.Y * stride + r.X * 4);
+                RecordRegion(r.X, r.Y, r.Width, r.Height);
             }
         }
         catch (Exception ex)
@@ -399,6 +432,83 @@ public partial class SessionWindow : Window
         }
     }
 
+    /// <summary>
+    /// 录制按钮：开始录 / 停止并保存。
+    ///
+    /// 停止时必须把录制器 Dispose——它内部有缓冲，不 Dispose
+    /// 文件尾部会缺数据，回放时最后一截画面丢失。
+    /// </summary>
+    private void Record_Click(object sender, RoutedEventArgs e)
+    {
+        if (_recorder is not null)
+        {
+            // ---- 停止并保存 ----
+            try
+            {
+                var duration = _recorder.Elapsed;
+                long frames = _recorder.FrameCount;
+                long events = _recorder.EventCount;
+                string? path = _recorder.Path;
+                _recorder.Dispose();
+                _recorder = null;
+
+                SetRecordingVisual(false);
+                StatusText.Text =
+                    $"录制已保存（{duration:mm\\:ss}，{frames} 帧，{events} 个事件）：\n{path}";
+            }
+            catch (Exception ex)
+            {
+                _recorder = null;
+                SetRecordingVisual(false);
+                StatusText.Text = $"保存录像失败：{ex.Message}";
+            }
+            return;
+        }
+
+        // ---- 开始录制 ----
+        if (_frameWidth <= 0 || _frameHeight <= 0)
+        {
+            StatusText.Text = "还没有远程画面，无法开始录制。";
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "保存会话录像",
+            Filter = "TuPigVNC 会话录像 (*.tvnc)|*.tvnc|所有文件 (*.*)|*.*",
+            DefaultExt = ".tvnc",
+            FileName = $"TuPigVNC-{DateTime.Now:yyyyMMdd-HHmmss}.tvnc",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        try
+        {
+            _recorder = new SessionRecorder(dialog.FileName, _frameWidth, _frameHeight)
+            {
+                Path = dialog.FileName,
+            };
+            SetRecordingVisual(true);
+            StatusText.Text = "正在录制…再点一次「停止录制」保存。";
+        }
+        catch (Exception ex)
+        {
+            _recorder = null;
+            StatusText.Text = $"开始录制失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>切换录制按钮的视觉：录制中变红 + 红点，否则恢复。</summary>
+    private void SetRecordingVisual(bool recording)
+    {
+        RecordButtonText.Text = recording ? "停止录制" : "录制";
+        RecordDot.Fill = recording
+            ? new SolidColorBrush(Color.FromRgb(0xE0, 0x5C, 0x5C))
+            : (Brush)FindResource("Text2Brush");
+        RecordButton.Foreground = recording
+            ? new SolidColorBrush(Color.FromRgb(0xE0, 0x5C, 0x5C))
+            : (Brush)FindResource("TextBrush");
+    }
+
     /// <summary>点浮层：展开/收起详细指标。</summary>
     private void StatsOverlay_Click(object sender, MouseButtonEventArgs e)
     {
@@ -438,6 +548,9 @@ public partial class SessionWindow : Window
     {
         if (_closing || _viewOnly || !MapPoint(e, out int x, out int y)) return;
         _lastPoint = (x, y);
+        // 录制鼠标移动。限速由 PointerThrottle 控制（纯移动合并），
+        // 这里跟着 _pointer 的实际发送节奏走即可。
+        _recorder?.RecordPointer(x, y, _buttons);
         if (_middle is not null) _middle.Move(x, y, _buttons);
         else _pointer.Move(x, y, _buttons);
     }
@@ -520,6 +633,7 @@ public partial class SessionWindow : Window
 
         int id = (int)key;
         _keys.Add(id);
+        _recorder?.RecordKey(sym, down: true);
         _session.SendKey(id, RemoteKeyMapper.ScanCode(key), sym);
         e.Handled = true;
     }
@@ -875,6 +989,10 @@ public partial class SessionWindow : Window
         _timer.Stop();
         _statsTimer.Stop();
         _resizeTimer.Stop();
+        // 关窗时自动保存录像：用户忘了点「停止录制」也要落盘，
+        // 不能因为关窗就把录的东西丢了。
+        try { _recorder?.Dispose(); } catch { }
+        _recorder = null;
         _pointer.Dispose();
         _middleTimer.Stop();
         _middle?.Reset();

@@ -97,6 +97,7 @@ internal static partial class Program
             Run("关闭自定义光标", SessionWindowTests.TestCursorAlwaysCursorOff);
             Run("空光标恢复箭头", SessionWindowTests.TestCursorEmptyResetsToArrow);
             Run("性能浮层展开收起", SessionWindowTests.TestStatsOverlay);
+            Run("录制按钮", SessionWindowTests.TestRecordButton);
 
             // ---- 补充服务：剪贴板桥、SSH 隧道、历史相对时间 ----
             Run("剪贴板桥仅查看", ServiceExtraTests.TestClipboardBridgeViewOnly);
