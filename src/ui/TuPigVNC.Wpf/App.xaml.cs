@@ -11,9 +11,19 @@ public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
     {
-        // 保留当前软件渲染回退，避免界面迁移同时改变渲染后端。
-        // 具体环境是否可用仍需实际启动验证，不保证所有驱动或系统均可显示。
-        RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        // 渲染后端选择：优先 GPU 硬件加速，只有在硬件加速不可用时
+        // 才回退软件渲染。
+        //
+        // 历史：之前一律写死 SoftwareOnly，是因为 WinUI 3 在本机渲染
+        // 管线坏死（只有根 Grid 背景能画）。但那是 WinUI 3 的问题，
+        // WPF 的 D3D 硬件加速本身正常——实测 GPU/软件两种模式输出
+        // 完全一致。写死 SoftwareOnly 等于让所有像素走 CPU 光栅化，
+        // 白白吃 CPU、吃内存。
+        //
+        // WPF 的 RenderMode.Default 自带「硬件不可用就回退」逻辑
+        // （Tier 0 环境自动软件渲染），所以这里设 Default 即可安全
+        // 兼顾「任何环境都能显示」和「能用 GPU 就用 GPU」。
+        RenderOptions.ProcessRenderMode = SelectRenderMode();
 
         // UI 线程上的未处理异常不能静默吞掉——那会让「点了按钮没反应」
         // 变成无从排查的幽灵问题。写到用户临时目录下的日志里，
@@ -43,6 +53,25 @@ public partial class App : Application
 
         MainWindow = new MainWindow(options);
         MainWindow.Show();
+    }
+
+    /// <summary>
+    /// 选择渲染后端：硬件加速可用就用 GPU，否则回退软件渲染。
+    ///
+    /// WPF 的 Tier 等级：
+    ///   Tier 2 = 完整硬件加速（大多数独显/核显）
+    ///   Tier 1 = 部分硬件加速（老显卡）
+    ///   Tier 0 = 无硬件加速（远程桌面、无显卡的虚拟机）
+    /// Tier 0 时 RenderMode.Default 仍会回退软件渲染，但显式设
+    /// SoftwareOnly 更明确，也避免部分驱动在 Tier 0 下报假加速。
+    /// </summary>
+    private static System.Windows.Interop.RenderMode SelectRenderMode()
+    {
+        int tier = System.Windows.Media.RenderCapability.Tier >> 16;
+        // Tier 1/2 有真实硬件加速；Tier 0（含远程桌面会话）走软件。
+        return tier >= 1
+            ? System.Windows.Interop.RenderMode.Default    // GPU
+            : System.Windows.Interop.RenderMode.SoftwareOnly;
     }
 
     /// <summary>
