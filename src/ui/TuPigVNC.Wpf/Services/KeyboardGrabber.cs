@@ -15,6 +15,22 @@ namespace TuPigVNC.Wpf.Services;
 /// 安全边界：钩子只在本进程内安装，不写注册表、不注入其他进程；
 /// 只要会话窗口不在前台就立即放行所有按键，不会影响本机其他程序。
 /// 钩子回调必须尽快返回，所以这里只做转发，不做任何耗时操作。
+///
+/// <para>
+/// <b>已知失效边界（WH_KEYBOARD_LL 的机制性限制，换实现救不回）：</b>
+/// <list type="bullet">
+/// <item>UIPI：默认完整性级别（Medium）的进程收不到 Administrator（High）
+///       窗口的按键——UAC 提权后的程序、以管理员运行的全屏应用都抓不住。
+///       正解是让 TuPigVNC 以 <c>requireAdministrator</c> 或 <c>uiAccess="true"</c>
+///       清单运行，不是改钩子。</item>
+/// <item>独占全屏 / 原始输入：DirectInput、部分 HID 游戏绕过低级钩子直接读设备，
+///       这类场景收不到键。若将来要覆盖，需改用 Raw Input
+///       （<c>RegisterRawInputDevices</c> + <c>WM_INPUT</c>），且同样受 UIPI 限制。</item>
+/// <item>安全桌面：Ctrl+Alt+Del（SAS）永远不到用户态，任何实现都抓不住。</item>
+/// </list>
+/// 抓取失败时 <see cref="Start"/> 返回 false，界面会明确提示用户
+/// 「系统组合键仍会切走本机窗口」，不静默。
+/// </para>
 /// </summary>
 internal sealed class KeyboardGrabber : IDisposable
 {
