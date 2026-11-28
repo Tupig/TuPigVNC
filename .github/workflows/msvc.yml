@@ -190,7 +190,12 @@ jobs:
       - name: WPF functional tests
         shell: pwsh
         run: |
-          dotnet run --project src/tests/wpf/WpfFunctionalTests.csproj -c Release
+          # 被测 DLL 在上面发布到 tmp/build/ci-native/publish，
+          # 必须显式告诉测试工程去哪儿找，否则 HintPath 指向默认的
+          # tmp/build/publish 会报 CS0246。
+          $publishDir = Join-Path $env:GITHUB_WORKSPACE 'tmp/build/ci-native/publish'
+          dotnet run --project src/tests/wpf/WpfFunctionalTests.csproj `
+            -c Release "-p:WpfPublishDir=$publishDir"
           if ($LASTEXITCODE -ne 0) { throw "WPF functional tests failed" }
 
       - name: Upload test results

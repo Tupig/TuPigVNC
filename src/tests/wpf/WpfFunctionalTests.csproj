@@ -27,10 +27,21 @@
     <BaseOutputPath>$(MSBuildThisFileDirectory)..\..\..\tmp\build\managed\bin\WpfFunctionalTests\</BaseOutputPath>
   </PropertyGroup>
 
+  <!--
+    被测程序集所在的发布目录。
+
+    默认是 build.ps1 的产出位置；CI 用 `-o tmp/build/ci-native/publish`
+    发布，必须显式覆盖，否则这里找不到 TuPigVNC.dll 会报 CS0246。
+    调用方式：dotnet run -p:WpfPublishDir=<绝对路径>
+  -->
+  <PropertyGroup>
+    <WpfPublishDir Condition="'$(WpfPublishDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\tmp\build\publish</WpfPublishDir>
+  </PropertyGroup>
+
   <ItemGroup>
-    <!-- 被测程序集：用 build.ps1 产出的发布副本，保证测的就是要发出去的东西 -->
+    <!-- 被测程序集：用构建产出的发布副本，保证测的就是要发出去的东西 -->
     <Reference Include="TuPigVNC">
-      <HintPath>$(MSBuildThisFileDirectory)..\..\..\tmp\build\publish\TuPigVNC.dll</HintPath>
+      <HintPath>$(WpfPublishDir)\TuPigVNC.dll</HintPath>
       <Private>true</Private>
     </Reference>
   </ItemGroup>
