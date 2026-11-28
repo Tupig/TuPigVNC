@@ -711,8 +711,12 @@ int VncSession::copyFrame(uint8_t* data, size_t capacity, int stride,
   *width = snapshotWidth_;
   *height = snapshotHeight_;
   if (snapshot_.empty()) return 1;
-  if (!data || stride < snapshotWidth_ * 4 ||
-      capacity < static_cast<size_t>(stride) * snapshotHeight_) return -1;
+  /* 负跨度：stride 参与 size_t 乘法，负数转 size_t 会变成天文数字，
+     必须先挡掉。snapshotWidth_ 已在 copyToExternal 里限定 <= 32768，
+     这里的 width*4 不会溢出 int。 */
+  if (!data || stride < 0 || stride < snapshotWidth_ * 4) return -1;
+  if (static_cast<uint64_t>(stride) * static_cast<uint64_t>(snapshotHeight_) > capacity)
+    return -1;
   for (int row = 0; row < snapshotHeight_; ++row)
     std::memcpy(data + static_cast<size_t>(row) * stride,
                 snapshot_.data() + static_cast<size_t>(row) * snapshotWidth_ * 4,
