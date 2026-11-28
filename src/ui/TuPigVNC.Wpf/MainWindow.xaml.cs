@@ -424,7 +424,13 @@ public partial class MainWindow : Window
                         // 否则第一次请求已经带上了默认编码。
                         quality.ApplyTo(session);
                         session.StartLoop();
-                        string name = initialized.Task.WaitAsync(TimeSpan.FromMinutes(5), cancellation.Token).GetAwaiter().GetResult();
+                        // 握手超时：connect 本身是阻塞 P/Invoke，卡在
+                        // TCP SYN 重传时取消令牌无法中断，只能靠这个上限
+                        // 兜底。2 分钟足够慢网络完成 RFB 握手，又不会让
+                        // 用户在防火墙丢包时干等好几分钟。
+                        string name = initialized.Task
+                            .WaitAsync(TimeSpan.FromMinutes(2), cancellation.Token)
+                            .GetAwaiter().GetResult();
                         cancellation.Token.ThrowIfCancellationRequested();
                         transferred = true;
                         return (Session: session, Name: name);
@@ -514,6 +520,14 @@ public partial class MainWindow : Window
         {
             ShowInfo("连接已取消，可以修改地址后重新连接。");
             SetStatus("未连接 · 已取消", "Text3Brush");
+        }
+        catch (TimeoutException)
+        {
+            // 握手超时（防火墙丢包、服务器无响应）。给出可操作的提示，
+            // 而不是把 "The operation has timed out" 原样甩给用户。
+            ShowError("连接超时：服务器在 2 分钟内未完成握手。\n" +
+                      "请检查地址和端口是否正确、防火墙是否放行，然后重试。");
+            SetStatus("连接超时", "ErrBrush");
         }
         catch (DllNotFoundException)
         {
