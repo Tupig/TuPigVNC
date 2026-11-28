@@ -46,4 +46,17 @@
     </Reference>
   </ItemGroup>
 
+  <!--
+    原生核心 DLL 是 TuPigVNC.dll 的 P/Invoke 依赖，不是托管引用，
+    所以 MSBuild 不会自动拷贝。测试进程必须能在输出目录（或同目录）
+    找到它，否则每个涉及 VncSession 的用例都会 DllNotFoundException。
+    本地手动 cp 能过、CI 上就挂——必须显式声明成内容文件。
+  -->
+  <ItemGroup>
+    <None Include="$(WpfPublishDir)\TuPigVNC.Core.dll"
+          Link="TuPigVNC.Core.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          Visible="false" />
+  </ItemGroup>
+
 </Project>
