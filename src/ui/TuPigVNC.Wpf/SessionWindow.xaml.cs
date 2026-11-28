@@ -237,7 +237,25 @@ public partial class SessionWindow : Window
             }
 
             // 只搬脏区：CopyFrameRect 拷进整帧缓冲，WritePixels 只刷那块。
+            // 小矩形太多时（视频播放动辄几百块），逐个 WritePixels 的
+            // 锁开销和脏区追踪反而超过整帧拷贝——超过阈值就整帧重画。
+            const int mergeThreshold = 24;
             int stride = _frameWidth * 4;
+            if (dirty.Length > mergeThreshold)
+            {
+                var full = _session.CopyFrame(out int fw, out int fh);
+                if (full is null) return;
+                if (fw != _frameWidth || fh != _frameHeight)
+                {
+                    InitializeBitmap(full, fw, fh);
+                    return;
+                }
+                // 尺寸没变，只换缓冲内容，整帧刷一次。
+                _frameBuffer = full;
+                _bitmap.WritePixels(new Int32Rect(0, 0, fw, fh), _frameBuffer, stride, 0);
+                return;
+            }
+
             foreach (var r in dirty)
             {
                 if (!_session.CopyFrameRect(_frameBuffer!, _frameWidth, _frameHeight,
