@@ -61,10 +61,7 @@ internal static class CredentialStore
 
             string json = JsonSerializer.Serialize(records,
                 new JsonSerializerOptions { WriteIndented = true });
-            // 原子替换：临时文件写完后改名，中途失败不破坏已有凭据。
-            string temp = path + ".tmp";
-            File.WriteAllText(temp, json, new UTF8Encoding(false));
-            File.Move(temp, path, overwrite: true);
+            WriteAtomic(path, json);
             return null;
         }
         catch (Exception ex)
@@ -106,10 +103,37 @@ internal static class CredentialStore
             {
                 string json = JsonSerializer.Serialize(records,
                     new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(FilePath, json, new UTF8Encoding(false));
+                WriteAtomic(FilePath, json);
             }
         }
         catch (Exception ex) { Debug.WriteLine($"[credentials] {ex.GetType().Name}"); }
+    }
+
+    /// <summary>
+    /// 原子写文件：先写同目录临时文件，再用 File.Replace 换过去。
+    ///
+    /// 为什么不能直接 File.WriteAllText：
+    ///   写到一半崩溃/断电，整个凭据文件会损坏，所有服务器的密码一起丢。
+    ///   为什么不用 File.Move(overwrite)：
+    ///   Windows 上 Move 带覆盖不是原子操作（先删后建），
+    ///   目标已存在时用 File.Replace 才是「要么全旧、要么全新」。
+    /// </summary>
+    private static void WriteAtomic(string path, string content)
+    {
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, content, new UTF8Encoding(false));
+            if (File.Exists(path))
+                File.Replace(temp, path, null);
+            else
+                File.Move(temp, path);
+        }
+        finally
+        {
+            // Replace/Move 成功后 temp 已不存在；失败时清掉残留。
+            try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+        }
     }
 
     private static List<Record> LoadAll()
