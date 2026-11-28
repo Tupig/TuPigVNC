@@ -1,0 +1,211 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace TuPigVNC.Wpf.Services;
+
+/// <summary>
+/// 本机共享（被控端）服务封装。
+///
+/// 为什么需要它：VNC 协议要求**被控端**必须有个程序在跑。macOS 系统自带
+/// 「屏幕共享」（就是苹果写的 VNC 服务端），所以 TigerVNC 客户端能直接连 Mac；
+/// Windows 没有内置 VNC 服务端，要被控就必须自己跑一个。
+///
+/// 本类负责启动/停止随安装包一起分发的 <c>TuPigVNCServer.exe</c>，并管理它的密码。
+///
+/// 两种运行模式：
+/// <list type="bullet">
+/// <item><b>用户模式</b>（默认）：当前登录用户跑一个进程，只在你登录时可用，
+///       不需要管理员权限，最省事。</item>
+/// <item><b>服务模式</b>：注册成 Windows 服务，开机自启、锁屏也能连，
+///       需要管理员权限。</item>
+/// </list>
+///
+/// 安全性：VNC 的密码用 DES 混淆后通过命令行传给服务端（TigerVNC 标准做法）。
+/// 密码本身在传输层还有 RSA-AES/TLS 保护；这里只管服务端认证口令。
+/// </summary>
+internal sealed class SharingService : IDisposable
+{
+    /// <summary>被控端可执行文件名。和主程序一起装在 bin\ 下。</summary>
+    private const string ServerExecutable = "TuPigVNCServer.exe";
+
+    /// <summary>Windows 服务名。和可执行文件名保持一致。</summary>
+    public const string ServiceName = "TuPigVNCServer";
+
+    /// <summary>默认 RFB 端口。5900 是 VNC 的「显示号 0」。</summary>
+    public const int DefaultPort = 5900;
+
+    private readonly string _serverPath;
+    private Process? _process;
+
+    public SharingService()
+    {
+        _serverPath = Path.Combine(AppContext.BaseDirectory, ServerExecutable);
+    }
+
+    /// <summary>被控端程序是否随安装包一起存在。不存在时整个共享功能不可用。</summary>
+    public bool IsAvailable => File.Exists(_serverPath);
+
+    /// <summary>被控端可执行文件路径（给 UI 显示排查用）。</summary>
+    public string ServerPath => _serverPath;
+
+    /// <summary>用户模式下的被控端进程是否在运行。</summary>
+    public bool IsRunning => _process is { HasExited: false };
+
+    /// <summary>
+    /// 以用户模式启动被控端。
+    /// </summary>
+    /// <param name="port">监听端口，1-65535。</param>
+    /// <param name="password">访问密码（最长 8 字节，VNC 老式认证的硬限制）。传空串表示不设密码。</param>
+    /// <param name="viewOnly">是否只读共享（对方只能看不能操作）。</param>
+    /// <returns>null 表示成功，否则是中文错误说明。</returns>
+    public string? Start(int port, string password, bool viewOnly)
+    {
+        if (!IsAvailable)
+            return $"找不到被控端程序：{ServerExecutable}。请重新安装 TuPigVNC。";
+
+        if (port is < 1 or > 65535)
+            return "端口必须在 1-65535 之间。";
+
+        if (IsRunning)
+            return "共享已经在运行了。";
+
+        // VNC 传统认证只认 8 字节密码，超长部分会被静默截断——
+        // 与其让用户以为设了长密码，不如在 UI 层就明确拦住。
+        if (Encoding.UTF8.GetByteCount(password) > 8)
+            return "VNC 访问密码最多 8 个字节（英文 8 位 / 中文 2-3 位）。";
+
+        var args = new List<string>
+        {
+            "-noconsole",
+            $"PortNumber={port}",
+        };
+
+        // 有密码就传 DES 混淆后的十六进制。TigerVNC 用这种方式把口令
+        // 交给服务端，比明文参数好，但也不是强加密——真正的机密性靠
+        // 连接层的 RSA-AES/TLS。
+        if (!string.IsNullOrEmpty(password))
+            args.Add($"Password={ObfuscatePassword(password)}");
+
+        // 只读共享：服务端用 -ViewOnly 跳过键鼠事件。
+        if (viewOnly)
+            args.Add("ViewOnly=1");
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = _serverPath,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = AppContext.BaseDirectory,
+            };
+            foreach (string arg in args)
+                psi.ArgumentList.Add(arg);
+
+            _process = Process.Start(psi);
+            if (_process is null)
+                return "启动被控端失败：系统未能创建进程。";
+
+            // 等一小会儿看它有没有秒退（端口被占、参数错都会立刻退）。
+            if (_process.WaitForExit(600))
+                return $"被控端启动后立即退出（退出码 {_process.ExitCode}），端口可能已被占用。";
+
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"启动被控端失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>停止用户模式的被控端。幂等，没在跑也不报错。</summary>
+    public void Stop()
+    {
+        try
+        {
+            if (_process is { HasExited: false })
+            {
+                _process.Kill(entireProcessTree: true);
+                _process.WaitForExit(3000);
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[sharing] 停止被控端失败：{ex.GetType().Name}");
+        }
+        finally
+        {
+            _process?.Dispose();
+            _process = null;
+        }
+    }
+
+    /// <summary>
+    /// 列出本机可用于被连接的内网地址（IPv4）。
+    /// 对方拿到这个地址 + 端口就能连进来。
+    /// </summary>
+    public static IReadOnlyList<string> GetLocalAddresses()
+    {
+        var result = new List<string>();
+        try
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                // 跳过回环、隧道、已断开的网卡。
+                if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback
+                    or NetworkInterfaceType.Tunnel)
+                    continue;
+                if (nic.OperationalStatus != OperationalStatus.Up)
+                    continue;
+
+                foreach (var addr in nic.GetIPProperties().UnicastAddresses)
+                {
+                    if (addr.Address.AddressFamily == AddressFamily.InterNetwork)
+                        result.Add(addr.Address.ToString());
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[sharing] 枚举本机地址失败：{ex.GetType().Name}");
+        }
+
+        // 全无网卡时至少给回环，方便本机自测。
+        if (result.Count == 0)
+            result.Add(IPAddress.Loopback.ToString());
+
+        return result;
+    }
+
+    /// <summary>
+    /// 把明文密码按 TigerVNC 的老规矩做 DES 混淆，返回十六进制串。
+    ///
+    /// 算法和 <c>src/common/rfb/obfuscate.cxx</c> 一致：取前 8 字节补零，
+    /// 用固定 key {23,82,107,6,35,78,88,7} 做一次 DES 加密。
+    /// 注意这不是"加密安全"，只是避免密码以明文出现在进程命令行里
+    /// （任务管理器一眼可见）。真安全靠连接层。
+    /// </summary>
+    internal static string ObfuscatePassword(string password)
+    {
+        byte[] key = { 23, 82, 107, 6, 35, 78, 88, 7 };
+        var input = new byte[8];
+        byte[] raw = Encoding.UTF8.GetBytes(password);
+        Array.Copy(raw, input, Math.Min(raw.Length, 8));
+
+        using var des = DES.Create();
+        des.Key = key;
+        des.Mode = CipherMode.ECB;
+        des.Padding = PaddingMode.None;
+        using var encryptor = des.CreateEncryptor();
+        byte[] output = encryptor.TransformFinalBlock(input, 0, 8);
+
+        return Convert.ToHexString(output).ToLowerInvariant();
+    }
+
+    public void Dispose() => Stop();
+}

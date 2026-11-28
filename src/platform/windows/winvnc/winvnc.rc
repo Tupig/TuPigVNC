@@ -77,13 +77,15 @@ BEGIN
         BEGIN
             VALUE "Comments", "\0"
             VALUE "CompanyName", "TuPigVNC team\0"
-            VALUE "FileDescription", "TuPigVNC server\0"
-            VALUE "ProductName", "TuPigVNC server\0"
+            // 版本资源一律用 ASCII：windres 不读 UTF-8 声明，
+            // 写中文会按系统代码页解成乱码（属性对话框里显示「???」）。
+            VALUE "FileDescription", "TuPigVNC Server\0"
+            VALUE "ProductName", "TuPigVNC\0"
             VALUE "FileVersion", __RCVERSIONSTR
-            VALUE "InternalName", "winvnc\0"
+            VALUE "InternalName", "TuPigVNCServer\0"
             VALUE "LegalCopyright", "Copyright (C) 1999-2026 TuPigVNC team and many others (see README.rst)\0"
             VALUE "LegalTrademarks", "TuPigVNC\0"
-            VALUE "OriginalFilename", "winvnc4.exe\0"
+            VALUE "OriginalFilename", "TuPigVNCServer.exe\0"
             VALUE "PrivateBuild", "\0"
             VALUE "ProductVersion", __VERSIONSTR
             VALUE "SpecialBuild", "\0"

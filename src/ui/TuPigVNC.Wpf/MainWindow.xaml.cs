@@ -41,6 +41,8 @@ public partial class MainWindow : Window
     private bool _needsPassword;
     private SessionWindow? _sessionWindow;
     private string _connectedAddress = "";
+    /* 本机共享（被控端）。整个窗口生命周期只有一个，关窗时统一停掉。 */
+    private readonly SharingService _sharing = new();
 
     public MainWindow() : this(null) { }
 
@@ -54,6 +56,7 @@ public partial class MainWindow : Window
         SetButton(ConnectButton, "连接", "connect");
         SetLabel(NavRecent, "最近连接", "history");
         SetLabel(NavAll, "全部记录", "all");
+        SetLabel(NavShare, "本机共享", "share");
         SetLabel(NavSettings, "设置", "settings");
         SetLabel(NavAbout, "更新与关于", "info");
         SetButton(LoadButton, "载入配置…", "file");
@@ -777,9 +780,10 @@ public partial class MainWindow : Window
         }
         else
         {
-            // 真正关窗：清理 SSH 隧道，不留孤儿 ssh.exe。
+            // 真正关窗：清理 SSH 隧道和本机共享，不留孤儿进程。
             _tunnel?.Dispose();
             _tunnel = null;
+            _sharing.Dispose();
         }
     }
     private void Connect_Click(object sender, RoutedEventArgs e) => _ = ConnectAsync();
@@ -799,15 +803,177 @@ public partial class MainWindow : Window
         _page = page;
         bool records = page is "recent" or "all";
         RecordsPage.Visibility = Inspector.Visibility = records ? Visibility.Visible : Visibility.Collapsed;
+        SharePage.Visibility = page == "share" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = page == "settings" ? Visibility.Visible : Visibility.Collapsed;
         AboutPage.Visibility = page == "about" ? Visibility.Visible : Visibility.Collapsed;
         if (records) RefreshHistory();
+        if (page == "share") RenderShare();
         if (page == "settings") RenderSettings();
 
         // 设置页字段多、关于页有更新说明，固定 560 会把内容挤到看不见——
         // 用户明确要求「点设置时自适应高度，别隐藏」。切到这两页就按内容
         // 撑高窗口（有 MaxHeight 兜底），切回记录页恢复默认高度。
         AdaptWindowHeight(page);
+    }
+
+    // ============================================================
+    // 本机共享（被控端）
+    // ============================================================
+
+    /// <summary>用当前共享状态刷新共享页的状态灯、地址和按钮可用性。</summary>
+    private void RenderShare()
+    {
+        if (ShareStatusText is null) return;
+
+        if (!_sharing.IsAvailable)
+        {
+            ShareLight.Fill = (Brush)FindResource("ErrBrush");
+            ShareStatusText.Text = "共享不可用";
+            ShareAddressText.Text = $"缺少被控端程序：{_sharing.ServerPath}";
+            ShareStart.IsEnabled = false;
+            ShareStop.IsEnabled = false;
+            return;
+        }
+
+        bool running = _sharing.IsRunning;
+        ShareLight.Fill = (Brush)FindResource(running ? "OkBrush" : "Text3Brush");
+        ShareStatusText.Text = running ? "共享中" : "未开启共享";
+        ShareStart.IsEnabled = !running;
+        ShareStop.IsEnabled = running;
+
+        if (!running)
+        {
+            ShareAddressText.Text = "开启后这里显示对方可连接的地址。";
+            return;
+        }
+
+        // 端口从输入框取；解析失败时退回默认值，不因为一个空字符串
+        // 让整页状态显示成乱码。
+        int port = int.TryParse(SharePort.Text, out int p) && p is > 0 and <= 65535
+            ? p : SharingService.DefaultPort;
+        var addresses = SharingService.GetLocalAddresses();
+        ShareAddressText.Text = "对方可以连接：\n" +
+            string.Join("\n", addresses.Select(a => $"{a}:{port}"));
+    }
+
+    private void ShareStart_Click(object sender, RoutedEventArgs e)
+    {
+        if (SharePort is null || SharePassword is null) return;
+
+        if (!int.TryParse(SharePort.Text, out int port) || port is < 1 or > 65535)
+        {
+            ShareNotice.Text = "端口必须是 1-65535 之间的整数。";
+            ShareNotice.Foreground = (Brush)FindResource("ErrBrush");
+            return;
+        }
+
+        string? error = _sharing.Start(port, SharePassword.Password, ShareViewOnly.IsChecked == true);
+        if (error is not null)
+        {
+            ShareNotice.Text = error;
+            ShareNotice.Foreground = (Brush)FindResource("ErrBrush");
+            RenderShare();
+            return;
+        }
+
+        // 密码别留在界面上——共享起来之后它就该只存在于服务端。
+        SharePassword.Clear();
+        ShareNotice.Text = "共享已开启。把这个页面上的地址告诉对方，就能连进来。";
+        ShareNotice.Foreground = (Brush)FindResource("OkBrush");
+        RenderShare();
+    }
+
+    private void ShareStop_Click(object sender, RoutedEventArgs e)
+    {
+        _sharing.Stop();
+        ShareNotice.Text = "共享已停止。";
+        ShareNotice.Foreground = (Brush)FindResource("Text2Brush");
+        RenderShare();
+    }
+
+    /// <summary>
+    /// 探测对方系统：用管理员凭据查远程 WMI，判断能不能部署、走哪条路。
+    ///
+    /// 为什么先探测不直接装：
+    ///   · 让对方知道「家庭版也能被 VNC 连」（RDP 连家庭版都不给连）
+    ///   · 提前暴露「445 被拦」这类环境问题，别等拷文件时才发现
+    ///   · 32 位系统装不了 64 位被控端，先拦住比装一半失败好
+    /// </summary>
+    private async void DeployProbe_Click(object sender, RoutedEventArgs e)
+    {
+        if (DeployHost is null || DeployUser is null || DeployPassword is null) return;
+
+        string host = DeployHost.Text.Trim();
+        string user = DeployUser.Text.Trim();
+        string password = DeployPassword.Password;
+
+        if (host.Length == 0)
+        {
+            ShowDeployResult("请先填对方地址。", isError: true);
+            return;
+        }
+        if (user.Length == 0)
+        {
+            ShowDeployResult("请填管理员账号。本地账户写 .\\用户名。", isError: true);
+            return;
+        }
+        if (password.Length == 0)
+        {
+            ShowDeployResult("请填管理员密码。", isError: true);
+            return;
+        }
+
+        DeployProbe.IsEnabled = false;
+        ShowDeployResult("正在探测对方系统，最长等 20 秒……", isError: false);
+
+        try
+        {
+            // WMI 查询会阻塞，扔到线程池；UI 线程只负责回来改界面。
+            var info = await Task.Run(() => RemoteDeployService.Probe(host, user, password));
+
+            if (!info.Reachable)
+            {
+                ShowDeployResult(RemoteDeployService.Advise(info), isError: true);
+                return;
+            }
+
+            // 系统能连上，再查管理通道（445/135）。这两项不通就推不了装。
+            var (smb, rpc, channelError) = await Task.Run(
+                () => RemoteDeployService.CheckChannels(host));
+
+            string report = RemoteDeployService.Advise(info);
+            if (channelError is not null)
+            {
+                report += $"\n\n管理通道检查：{channelError}。\n"
+                        + "推装需要这两个端口；如果只想要对方手动安装，可以跳过。";
+                ShowDeployResult(report, isError: true);
+                return;
+            }
+
+            report += $"\n\n管理通道：445 和 135 都通，可以远程部署。\n"
+                    + (RemoteDeployService.CanDeploy(info)
+                        ? "下一步：把被控端推过去并启动（此功能需要对方管理员权限，正在开发中）。"
+                        : "对方系统不满足部署条件。");
+            ShowDeployResult(report, isError: !RemoteDeployService.CanDeploy(info));
+        }
+        catch (Exception ex)
+        {
+            ShowDeployResult($"探测出错：{ex.GetType().Name}：{ex.Message}", isError: true);
+        }
+        finally
+        {
+            DeployProbe.IsEnabled = true;
+            // 探测完就把密码清掉，别留在界面里。
+            DeployPassword.Clear();
+        }
+    }
+
+    private void ShowDeployResult(string text, bool isError)
+    {
+        if (DeployResultPanel is null || DeployResult is null) return;
+        DeployResultPanel.Visibility = Visibility.Visible;
+        DeployResult.Text = text;
+        DeployResult.Foreground = (Brush)FindResource(isError ? "ErrBrush" : "OkBrush");
     }
 
     /* 记录页默认高度；设置/关于页按内容撑高。 */
@@ -825,7 +991,9 @@ public partial class MainWindow : Window
     {
         if (!IsLoaded || _mainRow is null) return;
 
-        bool fitsContent = page is "settings" or "about";
+        // 设置页字段多、关于页有更新说明、共享页有说明文字，
+        // 这几种都要按内容撑高，别把内容挤到看不见。
+        bool fitsContent = page is "settings" or "about" or "share";
 
         // 记录页：主区吃满窗口（Height="*"），列表在自己的区域里滚动。
         // 设置/关于页：主区改成 Auto，让内容决定高度，窗口再跟着长。
@@ -840,7 +1008,12 @@ public partial class MainWindow : Window
         // 等布局跑完再量，否则拿到的还是切换前的尺寸。
         Dispatcher.BeginInvoke(new Action(() =>
         {
-            var pageRoot = page == "settings" ? (FrameworkElement)SettingsPage : AboutPage;
+            var pageRoot = page switch
+            {
+                "settings" => (FrameworkElement)SettingsPage,
+                "share" => SharePage,
+                _ => AboutPage,
+            };
             if (pageRoot.ActualHeight <= 0) return;
 
             double chrome =
@@ -1785,6 +1958,8 @@ public partial class MainWindow : Window
         ["edit"] = "M4,16 L16,4 20,8 8,20 H4 V16 M13,7 L17,11",
         ["refresh"] = "M20,7 V12 H15 M4,17 V12 H9 M5,8 A8,8 0 0 1 18,5 L20,8 M4,16 L6,19 A8,8 0 0 0 19,16",
         ["check"] = "M5,12 L9,16 19,6",
+        // 本机共享：一块屏幕 + 向外发的信号弧。
+        ["share"] = "M3,5 H15 V15 H3 Z M7,19 H11 M9,15 V19 M17,7 A6,6 0 0 1 17,13 M19,4 A10,10 0 0 1 19,16",
     };
     private void SetButton(Button button, string label, string icon) => SetLabel(button, label, icon);
     private void SetLabel(ContentControl control, string label, string icon)

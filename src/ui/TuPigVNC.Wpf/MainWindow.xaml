@@ -220,6 +220,7 @@
                             <StackPanel DockPanel.Dock="Bottom">
                                 <Button x:Name="LoadButton" Style="{StaticResource NavToolButton}" Click="LoadConfig_Click"/>
                                 <Button x:Name="SaveButton" Style="{StaticResource NavToolButton}" Click="SaveAs_Click"/>
+                                <RadioButton x:Name="NavShare" GroupName="Navigation" Tag="share" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
                                 <RadioButton x:Name="NavSettings" GroupName="Navigation" Tag="settings" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
                                 <RadioButton x:Name="NavAbout" GroupName="Navigation" Tag="about" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
                             </StackPanel>
@@ -270,6 +271,108 @@
                         </StackPanel>
                     </StackPanel>
                 </Border>
+                <!-- .workspace：设置页跨两栏，两列表单。 -->
+                <StackPanel x:Name="SharePage" Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="2" Margin="20,18" Visibility="Collapsed">
+                    <TextBlock Text="本机共享" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                    <TextBlock Text="开启后，别人可以用 TuPigVNC 或任意 VNC 客户端连到这台电脑。"
+                               Foreground="{StaticResource Text2Brush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,16"/>
+
+                    <!-- 状态行 -->
+                    <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource StrokeBrush}"
+                            BorderThickness="1" CornerRadius="6" Padding="14,12" Margin="0,0,0,14">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse x:Name="ShareLight" Width="8" Height="8" Fill="{StaticResource Text3Brush}"
+                                         VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock x:Name="ShareStatusText" Text="未开启共享" FontWeight="SemiBold" FontSize="13"/>
+                            </StackPanel>
+                            <TextBlock x:Name="ShareAddressText" Text="—" FontFamily="Consolas" FontSize="12"
+                                       Foreground="{StaticResource Text2Brush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 配置 -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+                        <TextBlock Text="访问密码" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                        <PasswordBox x:Name="SharePassword" Grid.Column="1" Height="32" VerticalContentAlignment="Center"
+                                     FontFamily="Consolas" AutomationProperties.Name="访问密码"
+                                     ToolTip="最多 8 个字节；留空表示不设密码（不推荐）"/>
+
+                        <TextBlock Grid.Row="1" Text="端口" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,10,14,0"/>
+                        <TextBox x:Name="SharePort" Grid.Row="1" Grid.Column="1" Height="32" Margin="0,10,0,0"
+                                 VerticalContentAlignment="Center" FontFamily="Consolas" Text="5900"
+                                 AutomationProperties.Name="监听端口"/>
+
+                        <CheckBox x:Name="ShareViewOnly" Grid.Row="2" Grid.Column="1" Content="只读共享（对方只能看，不能操作）"
+                                  Style="{StaticResource DarkCheckBox}" Margin="0,12,0,0"/>
+                    </Grid>
+
+                    <!-- 操作 -->
+                    <WrapPanel Margin="0,4,0,0">
+                        <Button x:Name="ShareStart" Content="开启共享" Style="{StaticResource AccentButton}" Click="ShareStart_Click"/>
+                        <Button x:Name="ShareStop" Content="停止共享" Style="{StaticResource GhostButton}"
+                                Click="ShareStop_Click" Margin="7,0,0,0" Height="34" Padding="14,0" IsEnabled="False"/>
+                    </WrapPanel>
+
+                    <TextBlock x:Name="ShareNotice" Margin="0,12,0,0" FontSize="13"
+                               Foreground="{StaticResource Text2Brush}" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite"/>
+
+                    <Border BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="怎么让对方连进来" FontWeight="SemiBold" FontSize="13" Margin="0,0,0,6"/>
+                            <TextBlock Foreground="{StaticResource Text2Brush}" FontSize="12" TextWrapping="Wrap"
+                                       Text="1. 点上方「开启共享」，状态变绿。&#10;2. 把这台电脑的内网地址和端口告诉对方（局域网内即可）。&#10;3. 对方在 TuPigVNC 里输入「地址:端口」连接，弹出密码时输入你设的访问密码。&#10;&#10;公网连接需要路由器端口转发，或改用 TuPigVNC 的监听模式（反向连接）。"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 远程部署：把被控端推到对方电脑，对方什么都不用装 -->
+                    <Border BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="部署到远程电脑" FontWeight="SemiBold" FontSize="13" Margin="0,0,0,4"/>
+                            <TextBlock Foreground="{StaticResource Text2Brush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"
+                                       Text="输入对方的管理员账号密码，TuPigVNC 自动探测系统并把被控端装过去。对方不需要任何操作。"/>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+                                <TextBlock Text="对方地址" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                <TextBox x:Name="DeployHost" Grid.Column="1" Height="32" VerticalContentAlignment="Center"
+                                         FontFamily="Consolas" AutomationProperties.Name="对方地址"
+                                         ToolTip="对方 IP，例如 192.168.1.100"/>
+
+                                <TextBlock Grid.Row="1" Text="管理员账号" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,8,14,0"/>
+                                <TextBox x:Name="DeployUser" Grid.Row="1" Grid.Column="1" Height="32" Margin="0,8,0,0"
+                                         VerticalContentAlignment="Center" FontFamily="Consolas"
+                                         AutomationProperties.Name="管理员账号"
+                                         ToolTip="本地账户写 .\用户名；域账户写 域\用户名"/>
+
+                                <TextBlock Grid.Row="2" Text="密码" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,8,14,0"/>
+                                <PasswordBox x:Name="DeployPassword" Grid.Row="2" Grid.Column="1" Height="32" Margin="0,8,0,0"
+                                             VerticalContentAlignment="Center" FontFamily="Consolas"
+                                             AutomationProperties.Name="管理员密码"/>
+                            </Grid>
+
+                            <WrapPanel Margin="0,10,0,0">
+                                <Button x:Name="DeployProbe" Content="探测对方系统" Style="{StaticResource AccentButton}" Click="DeployProbe_Click"/>
+                            </WrapPanel>
+
+                            <Border x:Name="DeployResultPanel" Visibility="Collapsed" Background="{StaticResource InputBrush}"
+                                    BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1" CornerRadius="5"
+                                    Padding="10,9" Margin="0,10,0,0">
+                                <TextBlock x:Name="DeployResult" FontSize="12" TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Polite"/>
+                            </Border>
+
+                            <TextBlock Foreground="{StaticResource Text3Brush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
+                                       Text="需要对方：已开机、开了「文件和打印机共享」、账号有管理员权限。远程部署走 Windows 管理通道，仅限受信任的局域网。"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
                 <!-- .workspace：设置页跨两栏，两列表单。 -->
                 <StackPanel x:Name="SettingsPage" Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="2" Margin="20,18" Visibility="Collapsed">
                     <TextBlock Text="连接设置" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,14"/>

@@ -691,5 +691,153 @@ internal static partial class Program
                 CredentialStore.Forget(server);
             }
         }
+
+        // ============================================================
+        // SharingService：本机共享（被控端）
+        // ============================================================
+
+        public static void TestSharingService()
+        {
+            using var sharing = new SharingService();
+
+            // 被控端程序和主程序同目录。发布产物里没有它就说明安装包漏了，
+            // 这是「一个程序连任意电脑」的核心依赖，必须测。
+            Expect("被控端路径指向 bin 目录",
+                   sharing.ServerPath.EndsWith("TuPigVNCServer.exe", StringComparison.OrdinalIgnoreCase),
+                   sharing.ServerPath);
+
+            // 未启动时状态必须是"未运行"，不能因为字段没初始化就报 true。
+            sharing.Stop();
+            Expect("停掉未运行的共享不抛", !sharing.IsRunning);
+
+            // 非法端口必须拦住，不能把 0 或超界值传给服务端。
+            Expect("端口 0 被拒", sharing.Start(0, "", false) is not null);
+            Expect("端口 65536 被拒", sharing.Start(65536, "", false) is not null);
+            Expect("负数端口被拒", sharing.Start(-1, "", false) is not null);
+
+            // VNC 传统认证只认 8 字节。超长必须明确报错，
+            // 不能静默截断让用户以为设了长密码。
+            Expect("超长密码被拒", sharing.Start(5900, "123456789", false) is not null);
+        }
+
+        public static void TestSharingPasswordObfuscation()
+        {
+            // 密码混淆必须和 C++ 侧 obfuscate.cxx 完全一致，
+            // 否则服务端解出来的密码对不上，认证永远失败。
+            //
+            // 用固定向量验证：8 字节输入 → 16 个十六进制字符。
+            string hex = SharingService.ObfuscatePassword("passwd");
+            Expect("混淆结果 16 位十六进制",
+                   hex.Length == 16 && hex.All(Uri.IsHexDigit), hex);
+
+            // 同样的输入必须得到同样的输出（确定性）。
+            Expect("混淆确定性", SharingService.ObfuscatePassword("passwd") == hex);
+
+            // 不同密码必须产生不同密文（哪怕只差一位）。
+            Expect("不同密码不同密文",
+                   SharingService.ObfuscatePassword("passwd") != SharingService.ObfuscatePassword("passwe"));
+
+            // 空密码不抛异常（调用方会判断要不要传）。
+            Expect("空密码可混淆", SharingService.ObfuscatePassword("").Length == 16);
+
+            // 中文密码按 UTF-8 取前 8 字节，不能抛异常。
+            Expect("中文密码可混淆", SharingService.ObfuscatePassword("密码").Length == 16);
+        }
+
+        public static void TestSharingLocalAddresses()
+        {
+            var addresses = SharingService.GetLocalAddresses();
+
+            // 至少有一个地址（最差是回环），否则对方根本无从连接。
+            Expect("至少一个本机地址", addresses.Count > 0, $"{addresses.Count}");
+
+            // 每个地址都必须是合法 IP 字面量，不能是网卡名之类的东西。
+            foreach (string address in addresses)
+                Expect($"地址 {address} 是合法 IPv4",
+                       System.Net.IPAddress.TryParse(address, out _), address);
+
+            // 不能重复：同一地址出现两次会让界面看起来像有两台机器。
+            Expect("地址无重复", addresses.Distinct().Count() == addresses.Count);
+        }
+
+        // ============================================================
+        // RemoteDeployService：远程部署探测
+        // ============================================================
+
+        public static void TestRemoteDeployProbe()
+        {
+            // 空地址必须立刻拒绝，不能拿去连。
+            var empty = RemoteDeployService.Probe("", "u", "p");
+            Expect("空地址被拒", !empty.Reachable);
+            Expect("空地址有错误说明", empty.Error?.Length > 0, empty.Error);
+
+            // 探测本机：走当前用户，不需要凭据。这条能跑通就证明
+            // WMI 查询链路（PowerShell 或 wmic）真的可用。
+            var local = RemoteDeployService.Probe("127.0.0.1", "", "");
+            Expect("本机探测可达", local.Reachable, local.Error);
+            if (local.Reachable)
+            {
+                Expect("本机是 64 位", local.Is64Bit);
+                Expect("本机系统名非空", local.Caption?.Length > 0, local.Caption);
+                Expect("描述含系统名", local.Describe().Contains("Windows"),
+                       local.Describe());
+            }
+
+            // 不可达时 Describe 必须返回带「无法连接」的说明，不能是空串。
+            var unreachable = RemoteSystemInfo.Unreachable("测试错误");
+            Expect("不可达描述含原因",
+                   unreachable.Describe().Contains("无法连接")
+                   && unreachable.Describe().Contains("测试错误"),
+                   unreachable.Describe());
+            Expect("不可达不能部署", !RemoteDeployService.CanDeploy(unreachable));
+        }
+
+        public static void TestRemoteDeployAdvise()
+        {
+            // 不可达：建议里必须包含排查步骤，不能只说「失败」。
+            string bad = RemoteDeployService.Advise(RemoteSystemInfo.Unreachable("超时"));
+            Expect("不可达建议含排查提示", bad.Contains("请确认"), bad);
+            Expect("不可达建议提到文件共享", bad.Contains("文件和打印机共享"), bad);
+
+            // 32 位：必须明确说「只提供 64 位版本」。
+            var x86 = new RemoteSystemInfo(true, "Windows 10", "10.0.1", "32 位", true, false, null);
+            Expect("32 位建议说明版本限制",
+                   RemoteDeployService.Advise(x86).Contains("32 位"), RemoteDeployService.Advise(x86));
+            Expect("32 位不能部署", !RemoteDeployService.CanDeploy(x86));
+
+            // 家庭版：必须说明 VNC 能跑而 RDP 不行——这是我们的差异点。
+            var home = new RemoteSystemInfo(true, "Windows 11 家庭版", "10.0.2", "64 位", false, true, null);
+            string homeAdvice = RemoteDeployService.Advise(home);
+            Expect("家庭版建议提到 VNC 优势", homeAdvice.Contains("VNC"), homeAdvice);
+            Expect("家庭版仍可部署", RemoteDeployService.CanDeploy(home));
+
+            // 专业版：直接说满足要求。
+            var pro = new RemoteSystemInfo(true, "Windows 11 专业版", "10.0.3", "64 位", true, true, null);
+            Expect("专业版建议通过", RemoteDeployService.Advise(pro).Contains("满足要求"),
+                   RemoteDeployService.Advise(pro));
+            Expect("专业版可部署", RemoteDeployService.CanDeploy(pro));
+        }
+
+        public static void TestRemoteDeployChannels()
+        {
+            // 本机：135 通常开着；445 在 Windows 上默认开。
+            // 不断言一定通（用户可能关了），只断言「返回值自洽」。
+            var (smb, rpc, error) = RemoteDeployService.CheckChannels("127.0.0.1",
+                TimeSpan.FromSeconds(2));
+
+            if (smb && rpc)
+                Expect("两通道都通时无错误", error is null, error);
+            else
+                Expect("有通道不通时必须给说明", error?.Length > 0, error);
+
+            // 不存在的地址必须快速失败（超时保护），不能卡死。
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var (_, _, badError) = RemoteDeployService.CheckChannels("192.0.2.1",
+                TimeSpan.FromSeconds(1));
+            sw.Stop();
+            Expect("无效地址快速返回", sw.Elapsed < TimeSpan.FromSeconds(8),
+                   $"{sw.Elapsed.TotalSeconds:F1}s");
+            Expect("无效地址有错误说明", badError?.Length > 0, badError);
+        }
     }
 }

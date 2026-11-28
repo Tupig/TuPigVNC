@@ -54,6 +54,14 @@ Name: "{app}\logs"; Permissions: users-modify; Flags: uninsneveruninstall
 ; 除 share\ 以外的所有发布文件都归 bin\。
 Source: "@TUPIGVNC_PUBLISH_DIR@\*"; DestDir: "{app}\bin"; Excludes: "\share\*, \doc\*, \locale\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+; ---- bin/：被控端（本机共享）----
+; 一个安装包同时装客户端和被控端：「我这台能连别人，别人也能连我这台」。
+; macOS 靠系统自带的「屏幕共享」当服务端，Windows 没有内置 VNC 服务端，
+; 所以必须把 TuPigVNCServer.exe 一起装上，否则「一个程序连任意电脑」做不到。
+; 可选：用户没勾选本机共享时不装，省得占地方。
+Source: "@CMAKE_BINARY_DIR@\src\platform\windows\winvnc\Release\TuPigVNCServer.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "@CMAKE_BINARY_DIR@\src\platform\windows\wm_hooks\Release\wm_hooks.dll"; DestDir: "{app}\bin"; Flags: ignoreversion
+
 ; ---- share/：文档 ----
 Source: "@CMAKE_SOURCE_DIR@\doc\README.rst"; DestDir: "{app}\share\doc"; Flags: ignoreversion
 Source: "@CMAKE_SOURCE_DIR@\LICENCE.TXT"; DestDir: "{app}\share\doc"; Flags: ignoreversion

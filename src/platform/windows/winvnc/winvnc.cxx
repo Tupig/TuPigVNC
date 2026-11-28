@@ -181,15 +181,20 @@ static void processParams(int argc, char** argv) {
         int j = i;
         i = argc;
 
-        // Try to clean up earlier services we've had
+        // 清理旧版本留下的服务：TigerVNC 的 WinVNC4、以及早期
+        // 用过的「TuPigVNC Server」显示名。升级时不能留两套服务，
+        // 否则两个服务抢同一个端口，谁也起不来。
         try {
           rfb::win32::unregisterService("WinVNC4");
         } catch (core::win32_error&) {
-          // Do nothing as we might fail simply because there was no
-          // service to remove
+          // 没有旧服务时卸载失败是正常的。
         }
         try {
           rfb::win32::unregisterService("TuPigVNC Server");
+        } catch (core::win32_error&) {
+        }
+        try {
+          rfb::win32::unregisterService(VNCServerService::Name);
         } catch (core::win32_error&) {
         }
 
@@ -268,7 +273,7 @@ int WINAPI WinMain(HINSTANCE /*inst*/, HINSTANCE /*prevInst*/, char* /*cmdLine*/
       if (statedir != nullptr) {
         std::string logdir = std::string(statedir) + "\\logs";
         mkdir_p(logdir.c_str(), 0700);
-        initFileLogger((logdir + "\\WinVNC4.log").c_str());
+        initFileLogger((logdir + "\\TuPigVNCServer.log").c_str());
       }
     }
     rfb::win32::initEventLogLogger(VNCServerService::Name);

@@ -39,7 +39,10 @@ using namespace core;
 using namespace rfb;
 using namespace win32;
 
-const char* winvnc::VNCServerService::Name = "TuPigVNC";
+// 服务名和可执行文件名保持一致：用户「服务」里看到的、命令行
+// net start 用的、安装目录里的 exe 全叫 TuPigVNCServer，不会
+// 出现「装的是 TuPigVNC，服务却叫 winvnc4」这种对不上的情况。
+const char* winvnc::VNCServerService::Name = "TuPigVNCServer";
 
 // SendSAS is not available until Windows 7, and missing from MinGW
 static HMODULE sasLibrary = nullptr;

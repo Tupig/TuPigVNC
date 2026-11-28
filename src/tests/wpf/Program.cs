@@ -58,6 +58,12 @@ internal static partial class Program
             Run("历史记录并发与上限", ServiceTests.TestHistoryStoreEdgeCases);
             Run("凭据存储", ServiceTests.TestCredentialStore);
             Run("凭据安全（密文/ACL）", ServiceTests.TestCredentialSecurity);
+            Run("本机共享服务", ServiceTests.TestSharingService);
+            Run("共享密码混淆", ServiceTests.TestSharingPasswordObfuscation);
+            Run("共享本机地址", ServiceTests.TestSharingLocalAddresses);
+            Run("远程部署探测", ServiceTests.TestRemoteDeployProbe);
+            Run("远程部署建议", ServiceTests.TestRemoteDeployAdvise);
+            Run("远程管理通道", ServiceTests.TestRemoteDeployChannels);
 
             // ---- 原生互操作层：真实加载 TuPigVNC.Core.dll ----
             Run("VncInterop 导出符号", InteropTests.TestVncInteropExports);

@@ -17,7 +17,7 @@ LicenseFile=@CMAKE_SOURCE_DIR@\LICENCE.TXT
 Name: "{sys}\config\systemprofile\Desktop"
 
 [Files]
-Source: "@CMAKE_BINARY_DIR@\src\platform\windows\winvnc\Release\winvnc4.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace; 
+Source: "@CMAKE_BINARY_DIR@\src\platform\windows\winvnc\Release\TuPigVNCServer.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace; 
 Source: "@CMAKE_BINARY_DIR@\src\platform\windows\wm_hooks\Release\wm_hooks.dll"; DestDir: "{app}"; Flags: ignoreversion restartreplace; 
 Source: "@CMAKE_BINARY_DIR@\src\platform\windows\vncconfig\Release\vncconfig.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace; 
 Source: "@CMAKE_SOURCE_DIR@\doc\README.rst"; DestDir: "{app}"; Flags: ignoreversion
@@ -32,14 +32,14 @@ Source: "@CMAKE_SOURCE_DIR@\LICENCE.TXT"; DestDir: "{app}"; Flags: ignoreversion
 #for {LINGUAS = FileOpen("@CMAKE_SOURCE_DIR@\src\i18n\LINGUAS"); !FileEof(LINGUAS); ""} AddLanguage
 
 [Icons]
-Name: "{group}\VNC server (User-Mode)\Run VNC server"; FileName: "{app}\winvnc4.exe"; Parameters: "-noconsole";
+Name: "{group}\VNC server (User-Mode)\Run VNC server"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-noconsole";
 Name: "{group}\VNC server (User-Mode)\Configure VNC server"; FileName: "{app}\vncconfig.exe"; Parameters: "-user";
 
 Name: "{group}\VNC server (Service-Mode)\Configure VNC service"; FileName: "{app}\vncconfig.exe"; Parameters: "-noconsole -service";
-Name: "{group}\VNC server (Service-Mode)\Register VNC service"; FileName: "{app}\winvnc4.exe"; Parameters: "-register";
-Name: "{group}\VNC server (Service-Mode)\Unregister VNC service"; FileName: "{app}\winvnc4.exe"; Parameters: "-unregister";
-Name: "{group}\VNC server (Service-Mode)\Start VNC service"; FileName: "{app}\winvnc4.exe"; Parameters: "-noconsole -start";
-Name: "{group}\VNC server (Service-Mode)\Stop VNC service"; FileName: "{app}\winvnc4.exe"; Parameters: "-noconsole -stop";
+Name: "{group}\VNC server (Service-Mode)\Register VNC service"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-register";
+Name: "{group}\VNC server (Service-Mode)\Unregister VNC service"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-unregister";
+Name: "{group}\VNC server (Service-Mode)\Start VNC service"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-noconsole -start";
+Name: "{group}\VNC server (Service-Mode)\Stop VNC service"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-noconsole -stop";
 Name: "{group}\License"; FileName: "write.exe"; Parameters: "LICENCE.TXT"; WorkingDir: "{app}"; Flags: "useapppaths"
 Name: "{group}\Read me"; FileName: "write.exe"; Parameters: "README.rst"; WorkingDir: "{app}"; Flags: "useapppaths"
 Name: "{group}\Uninstall TuPigVNC server"; FileName: "{uninstallexe}"; WorkingDir: "{app}";
@@ -49,8 +49,8 @@ Name: installservice; Description: "&Register new TuPigVNC server as a system se
 Name: startservice; Description: "&Start or restart TuPigVNC service"; GroupDescription: "Server configuration:";
 
 [Run]
-Filename: "{app}\winvnc4.exe"; Parameters: "-register"; Tasks: installservice
-Filename: "net"; Parameters: "start winvnc4"; Tasks: startservice
+Filename: "{app}\TuPigVNCServer.exe"; Parameters: "-register"; Tasks: installservice
+Filename: "net"; Parameters: "start TuPigVNCServer"; Tasks: startservice
 
 [Code]
 

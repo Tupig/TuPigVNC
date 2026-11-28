@@ -34,7 +34,7 @@ if(BUILD_WINVNC)
 
   add_custom_command(OUTPUT ${CMAKE_PROJECT_NAME}${INST_SUFFIX}_winvnc.exe
     COMMAND iscc -o. ${INST_DEFS} -F${CMAKE_PROJECT_NAME}${INST_SUFFIX}_winvnc winvnc.iss
-    DEPENDS winvnc4 wm_hooks vncconfig winvnc.iss)
+    DEPENDS TuPigVNCServer wm_hooks vncconfig winvnc.iss)
   add_custom_target(winvnc_installer DEPENDS ${CMAKE_PROJECT_NAME}${INST_SUFFIX}_winvnc.exe)
 endif()
 
