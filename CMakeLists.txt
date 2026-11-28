@@ -534,9 +534,10 @@ add_subdirectory(src/ui/TuPigVNC.Core ui/TuPigVNC.Core)
 add_subdirectory(src/tests tests)
 
 
-if(BUILD_VIEWER)
-  add_subdirectory(build-support/release release)
-endif()
+# 安装包（Inno Setup 脚本）走主产品路径：WPF 客户端 + 被控端，
+# 和 FLTK 查看器（BUILD_VIEWER）无关。之前挂在 BUILD_VIEWER 下，
+# 本地不装 FLTK 时连安装脚本都不生成，打包目标直接消失。
+add_subdirectory(build-support/release release)
 
 # uninstall
 configure_file("${CMAKE_SOURCE_DIR}/build-support/cmake/cmake_uninstall.cmake.in"
