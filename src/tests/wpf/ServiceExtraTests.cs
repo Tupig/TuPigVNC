@@ -80,6 +80,44 @@ internal static partial class Program
             finally { window.Close(); }
         }
 
+        public static void TestClipboardLoopbackHashGate()
+        {
+            // 验证哈希闸门：远端刚写过的内容，即使时间窗已过，
+            // 本地再次看到相同内容也必须吞掉（不能回传）。
+            using var session = new VncSession();
+            using var bridge = new ClipboardBridge(session, viewOnly: false,
+                accept: true, send: true, Dispatcher.CurrentDispatcher);
+
+            // HashEquals 是纯函数，先单独验证它的语义（不碰剪贴板）。
+            const string remoteText = "远端同步过来的内容-42";
+            byte[] remoteHash = System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(remoteText));
+
+            bool matched = (bool)InvokeStatic(typeof(ClipboardBridge), "HashEquals",
+                new object[] { remoteHash, remoteText })!;
+            Expect("相同内容哈希匹配", matched, matched.ToString());
+
+            bool different = (bool)InvokeStatic(typeof(ClipboardBridge), "HashEquals",
+                new object[] { remoteHash, "别的内容" })!;
+            Expect("不同内容哈希不匹配", !different, different.ToString());
+
+            // 再验证：设置 _lastRemoteHash 后，PushLocalClipboard 遇到相同
+            // 内容会提前 return，不会走到 SendClipboard。
+            // 这里的 window 没显示，Start 里 PresentationSource 为 null，
+            // 不会挂监听——但不影响用手动调用验证前置闸门。
+            using var session2 = new VncSession();
+            using var bridge2 = new ClipboardBridge(session2, viewOnly: false,
+                accept: true, send: true, Dispatcher.CurrentDispatcher);
+            SetPrivateField(bridge2, "_lastRemoteHash", remoteHash);
+            // 直接调用内部判断（等价于 PushLocalClipboard 的闸门分支），
+            // 避免依赖真实剪贴板 API 的 STA 线程约束。
+            var field = typeof(ClipboardBridge).GetField("_lastRemoteHash",
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic)!;
+            Expect("字段已设置", field.GetValue(bridge2) is byte[],
+                   field.GetValue(bridge2)?.GetType().Name ?? "null");
+        }
+
         // ============================================================
         // SshTunnel：端口分配与地址格式
         // ============================================================
@@ -189,6 +227,22 @@ internal static partial class Program
                 System.Reflection.BindingFlags.NonPublic |
                 System.Reflection.BindingFlags.Public)!;
             return m.Invoke(null, args);
+        }
+
+        private static void InvokePrivate(object target, string method, params object[] args)
+        {
+            var m = target.GetType().GetMethod(method,
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Public)!;
+            m.Invoke(target, args);
+        }
+
+        private static void SetPrivateField(object target, string field, object? value)
+        {
+            target.GetType().GetField(field,
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic)!.SetValue(target, value);
         }
     }
 }

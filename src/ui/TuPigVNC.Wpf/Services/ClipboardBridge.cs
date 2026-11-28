@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -40,6 +42,18 @@ internal sealed class ClipboardBridge : IDisposable
     private bool _receivedRemote;
     private bool _hasFocus = true;
     private bool _disposed;
+
+    /// <summary>
+    /// 最近一次由远端写入本机剪贴板的内容哈希。
+    ///
+    /// 为什么不能只靠 <c>_remoteWrite</c> 时间窗：
+    /// 某些程序（Office、部分输入法）不是同步写剪贴板，而是延迟几百毫秒
+    /// 后才真正落地，此时时间窗早已关闭，系统补发的 <c>WM_CLIPBOARDUPDATE</c>
+    /// 会让这份内容被当作「用户复制」再发回远端，形成 A→B→A 无限循环。
+    /// 用内容哈希做第二道闸门：只要当前剪贴板内容与上次远端写入的一致，
+    /// 就认定是回环，无论隔了多久。
+    /// </summary>
+    private byte[]? _lastRemoteHash;
 
     public ClipboardBridge(VncSession session, bool viewOnly, bool accept, bool send,
         Dispatcher dispatcher)
@@ -122,6 +136,11 @@ internal sealed class ClipboardBridge : IDisposable
         catch (Exception) { return; }   // 剪贴板被别的程序占着时安静跳过，不打断会话。
         if (text is null || text.Length == 0) return;
 
+        // 第二道闸门：内容哈希与上次远端写入一致 → 是延迟落盘补发的回环，吞掉。
+        // 时间窗之外的这层判断，专门挡「异步写剪贴板」的循环。
+        if (_lastRemoteHash is { } hash && HashEquals(hash, text))
+            return;
+
         _session.SendClipboard(text);
     }
 
@@ -145,9 +164,18 @@ internal sealed class ClipboardBridge : IDisposable
                 SetLocalText(text);
                 // 只有确实写进了本机剪贴板，断开时才该清空它。
                 _receivedRemote = true;
+                // 记下这份内容的哈希，供时间窗之外的延迟回环判断用。
+                _lastRemoteHash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
             }
             catch (Exception) { _remoteWrite = false; _loopbackTimer.Stop(); }
         });
+    }
+
+    /// <summary>比较当前文本的 SHA-256 与记录的远端哈希是否一致。</summary>
+    private static bool HashEquals(byte[] hash, string text)
+    {
+        byte[] current = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+        return CryptographicOperations.FixedTimeEquals(hash, current);
     }
 
     /// <summary>
@@ -160,7 +188,13 @@ internal sealed class ClipboardBridge : IDisposable
         _remoteWrite = true;
         try { SetLocalText(""); }
         catch (Exception) { /* 别的程序占着剪贴板时放弃清空，但会话结束不受影响。 */ }
-        finally { _remoteWrite = false; }
+        finally
+        {
+            _remoteWrite = false;
+            // 会话结束，远端哈希不再有意义。不清掉的话，用户下次
+            // 恰好复制了和上次远端相同的内容会被误判成回环而吞掉。
+            _lastRemoteHash = null;
+        }
     }
 
     private static string? GetLocalText()

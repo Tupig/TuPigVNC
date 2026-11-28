@@ -89,6 +89,7 @@ internal static partial class Program
             Run("剪贴板桥仅查看", ServiceExtraTests.TestClipboardBridgeViewOnly);
             Run("剪贴板桥释放幂等", ServiceExtraTests.TestClipboardBridgeDispose);
             Run("剪贴板发送关闭", ServiceExtraTests.TestClipboardBridgeSendDisabled);
+            Run("剪贴板防回环哈希闸门", ServiceExtraTests.TestClipboardLoopbackHashGate);
             Run("SSH 隧道本地地址", ServiceExtraTests.TestSshTunnelLocalAddress);
             Run("SSH 隧道启动失败", ServiceExtraTests.TestSshTunnelStartFailure);
             Run("SSH 隧道释放", ServiceExtraTests.TestSshTunnelDispose);
