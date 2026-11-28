@@ -267,10 +267,13 @@ internal static partial class Program
                    RemoteKeyMapper.UnicodeKeysym(0x100) == 0x01000100);
             Expect("中文字符 U+4E2D",
                    RemoteKeyMapper.UnicodeKeysym(0x4E2D) == 0x01004E2D);
-            // 0 不在 >0 范围，走 0x01000000 | 0 分支
-            Expect("0 走 Unicode 编码分支",
-                   RemoteKeyMapper.UnicodeKeysym(0) == 0x01000000u,
+            // 非法码点（0 / 负数 / 超 Unicode 上限）返回 0，调用方据此跳过。
+            Expect("0 是非法码点", RemoteKeyMapper.UnicodeKeysym(0) == 0,
                    $"0x{RemoteKeyMapper.UnicodeKeysym(0):X}");
+            Expect("负数码点非法", RemoteKeyMapper.UnicodeKeysym(-1) == 0);
+            Expect("超 Unicode 上限非法", RemoteKeyMapper.UnicodeKeysym(0x110000) == 0);
+            Expect("0x10FFFF 是合法上限",
+                   RemoteKeyMapper.UnicodeKeysym(0x10FFFF) == 0x0110FFFF);
         }
 
         // ============================================================

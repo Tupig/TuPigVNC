@@ -27,8 +27,15 @@ internal static class RemoteKeyMapper
         _ => 0,
     };
 
+    /// <summary>
+    /// 把 Unicode 码点转成 RFB keysym。Latin-1 直接用码点；
+    /// 其余走 0x01000000 前缀。超出 Unicode 上限（0x10FFFF）或
+    /// 非正数的码点是非法输入，返回 0（调用方据此跳过）。
+    /// </summary>
     public static uint UnicodeKeysym(int codepoint) =>
-        codepoint is > 0 and <= 0xff ? (uint)codepoint : 0x01000000u | (uint)codepoint;
+        codepoint is <= 0 or > 0x10FFFF ? 0
+        : codepoint <= 0xff ? (uint)codepoint
+        : 0x01000000u | (uint)codepoint;
 
     public static uint ScanCode(Key key)
     {
