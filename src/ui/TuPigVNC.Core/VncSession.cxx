@@ -725,28 +725,39 @@ int VncSession::copyFrameRect(uint8_t* data, size_t capacity, int destStride,
                               int rectX, int rectY, int rectW, int rectH)
 {
   if (rectW <= 0 || rectH <= 0) return 1;
+  /* 负的目标跨度是非法参数，必须挡在乘法之前——destStride 参与
+     容量计算，负数转 size_t 会变成天文数字。 */
+  if (destStride < 0) return -1;
   std::lock_guard<std::mutex> lock(fbMutex_);
   if (snapshot_.empty()) return 1;
 
+  /* 全程用 64 位算坐标：C ABI 是公开边界，rectX/rectY/destX/destY
+     可能接近 INT_MAX，int 加法会溢出成负数，随后转 size_t 变成
+     巨大值，绕过后面的容量校验造成越界写。 */
+  const int64_t iw = snapshotWidth_;
+  const int64_t ih = snapshotHeight_;
+  const int64_t rx = rectX, ry = rectY, rw = rectW, rh = rectH;
+
   /* 把请求矩形裁剪到帧范围内；完全在外的部分直接忽略。 */
-  int x0 = std::max(0, rectX);
-  int y0 = std::max(0, rectY);
-  int x1 = std::min(snapshotWidth_, rectX + rectW);
-  int y1 = std::min(snapshotHeight_, rectY + rectH);
-  int w = x1 - x0;
-  int h = y1 - y0;
+  const int64_t x0 = std::max<int64_t>(0, rx);
+  const int64_t y0 = std::max<int64_t>(0, ry);
+  const int64_t x1 = std::min<int64_t>(iw, rx + rw);
+  const int64_t y1 = std::min<int64_t>(ih, ry + rh);
+  const int64_t w = x1 - x0;
+  const int64_t h = y1 - y0;
   if (w <= 0 || h <= 0) return 1;
 
   /* 目标里的绝对坐标：矩形相对目标左上角偏移 (destX, destY)。 */
-  int dx = destX + (x0 - rectX);
-  int dy = destY + (y0 - rectY);
+  const int64_t dx = static_cast<int64_t>(destX) + (x0 - rx);
+  const int64_t dy = static_cast<int64_t>(destY) + (y0 - ry);
   if (dx < 0 || dy < 0) return -1;
-  if (!data || destStride < dx + w) return -1;
-  if (capacity < static_cast<size_t>(dy + h) * static_cast<size_t>(destStride))
+  if (!data || dx + w > destStride) return -1;
+  /* 行数 × 跨度用 64 位乘，再和 capacity 比，杜绝 32 位乘法溢出。 */
+  if (static_cast<uint64_t>(dy + h) * static_cast<uint64_t>(destStride) > capacity)
     return -1;
 
   const size_t srcStride = static_cast<size_t>(snapshotWidth_) * 4;
-  for (int row = 0; row < h; ++row)
+  for (int64_t row = 0; row < h; ++row)
   {
     const uint8_t* src = snapshot_.data() +
         static_cast<size_t>(y0 + row) * srcStride + static_cast<size_t>(x0) * 4;
