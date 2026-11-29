@@ -77,6 +77,12 @@
        <ContentPresenter VerticalAlignment="Center"/>
       </Border>
       <ControlTemplate.Triggers>
+       <!--
+         悬停用 20% 白：这个按钮贴在深色半透明浮层上，
+         不能引用主题的 AccentSoftBrush（那是给浅色卡片用的，
+         盖在暗浮层上会糊成一片）。20% 白在任何画面上都能看出
+         「鼠标在这儿」又不刺眼。
+       -->
        <Trigger Property="IsMouseOver" Value="True">
         <Setter TargetName="Surface" Property="Background" Value="#33FFFFFF"/>
        </Trigger>
