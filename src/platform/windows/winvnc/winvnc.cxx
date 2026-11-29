@@ -138,7 +138,7 @@ static void processParams(int argc, char** argv) {
           copyData.dwData = 1; // *** AddNewClient
           copyData.cbData = strlen(host);
           copyData.lpData = (void*)host;
-          printf(_("Sending connect request to VNC Server...\n"));
+          printf("正在向 VNC 服务端发送连接请求…\n");
           if (!SendMessage(hwnd, WM_COPYDATA, 0, (LPARAM)&copyData))
             MsgBoxOrLog("连接失败。", true);
         }
@@ -151,39 +151,39 @@ static void processParams(int argc, char** argv) {
         copyData.dwData = 2; // *** DisconnectClients
         copyData.lpData = nullptr;
         copyData.cbData = 0;
-        printf(_("Sending disconnect request to VNC Server...\n"));
+        printf("正在向 VNC 服务端发送断开请求…\n");
         if (!SendMessage(hwnd, WM_COPYDATA, 0, (LPARAM)&copyData))
           MsgBoxOrLog("断开客户端失败。", true);
       } else if (strcasecmp(argv[i], "-start") == 0) {
-        printf(_("Attempting to start service...\n"));
+        printf("正在尝试启动服务…\n");
         runServer = false;
         if (rfb::win32::startService(VNCServerService::Name))
-          MsgBoxOrLog(_("Started service successfully"));
+          MsgBoxOrLog("服务已启动");
       } else if (strcasecmp(argv[i], "-stop") == 0) {
-        printf(_("Attempting to stop service...\n"));
+        printf("正在尝试停止服务…\n");
         runServer = false;
         if (rfb::win32::stopService(VNCServerService::Name))
-          MsgBoxOrLog(_("Stopped service successfully"));
+          MsgBoxOrLog("服务已停止");
       } else if (strcasecmp(argv[i], "-status") == 0) {
-        printf(_("Querying service status...\n"));
+        printf("正在查询服务状态…\n");
         runServer = false;
         std::string result;
         DWORD state = rfb::win32::getServiceState(VNCServerService::Name);
-        result = format(_("The service \"%s\" is in the state: %s"),
+        result = format("服务「%s」当前状态：%s",
                         VNCServerService::Name,
                         rfb::win32::serviceStateName(state));
         MsgBoxOrLog(result.c_str());
       } else if (strcasecmp(argv[i], "-service") == 0) {
-        printf(_("Run in service mode\n"));
+        printf("以系统服务方式运行\n");
         runServer = false;
         runAsService = true;
 
       } else if (strcasecmp(argv[i], "-service_run") == 0) {
-        printf(_("Run in service mode\n"));
+        printf("以系统服务方式运行\n");
         runAsService = true;
 
       } else if (strcasecmp(argv[i], "-register") == 0) {
-        printf(_("Attempting to register service...\n"));
+        printf("正在尝试注册服务…\n");
         runServer = false;
         int j = i;
         i = argc;
@@ -207,14 +207,14 @@ static void processParams(int argc, char** argv) {
 
         if (rfb::win32::registerService(VNCServerService::Name,
                                         "TuPigVNC Server",
-                                        "Provides remote access to this machine via the VNC/RFB protocol.",
+                                        "通过 VNC/RFB 协议提供对本机的远程访问。",
                                         argc-(j+1), &argv[j+1]))
-          MsgBoxOrLog(_("Registered service successfully"));
+          MsgBoxOrLog("服务注册成功");
       } else if (strcasecmp(argv[i], "-unregister") == 0) {
-        printf(_("Attempting to unregister service...\n"));
+        printf("正在尝试注销服务…\n");
         runServer = false;
         if (rfb::win32::unregisterService(VNCServerService::Name))
-          MsgBoxOrLog(_("Unregistered service successfully"));
+          MsgBoxOrLog("服务已注销");
 
       } else if (strcasecmp(argv[i], "-noconsole") == 0) {
         close_console = true;

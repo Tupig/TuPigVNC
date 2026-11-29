@@ -48,10 +48,10 @@ static LogWriter vlog("STrayIcon");
 
 BoolParameter STrayIconThread::disableOptions(
   "DisableOptions",
-  _("Disable the Options entry in the VNC server tray menu"), false);
+  "隐藏托盘菜单里的「选项」项", false);
 BoolParameter STrayIconThread::disableClose(
   "DisableClose",
-  _("Disable the Close entry in the VNC server tray menu"), false);
+  "隐藏托盘菜单里的「关闭」项", false);
 
 //
 // -=- AboutDialog global values
@@ -159,7 +159,7 @@ public:
         thread.server.disconnectClients("tray menu disconnect");
         break;
       case ID_CLOSE:
-        if (MsgBox(nullptr, _("Are you sure you want to close the server?"),
+        if (MsgBox(nullptr, "确定要关闭 VNC 服务端吗？",
                    MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES) {
           if (isServiceProcess()) {
             try {

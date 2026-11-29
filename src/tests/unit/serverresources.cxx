@@ -194,6 +194,12 @@ TEST(ServerResources, StatusStringsAreGbk)
     u"完全控制",                 /* 完全控制 */
     u"停止刷新",                 /* 停止刷新 */
     u"未知",                             /* 未知 */
+    u"未在监听",                    /* 未在监听 */
+    u"找不到正在运行的 VNC 服务端",   /* 命令行 -connect 找不到窗口 */
+    u"服务已启动",                    /* -start 成功 */
+    u"服务注册成功",                /* -register 成功 */
+    u"正在向 VNC 服务端发送连接请求…",  /* -connect 进度 */
+    u"确定要关闭 VNC 服务端吗？",      /* 托盘退出确认 */
   };
 
   for (const auto& s : strings) {
