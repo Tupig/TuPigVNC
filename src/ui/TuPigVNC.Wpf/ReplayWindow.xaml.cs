@@ -1,0 +1,197 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using TuPigVNC.Wpf.Services;
+
+namespace TuPigVNC.Wpf;
+
+/// <summary>
+/// 录像回放窗口：打开 .tvnc 文件，按时间轴重演。
+///
+/// 为什么单独开窗口而不是嵌在会话里：
+///   · 回放时不需要连服务器，和活动会话是两回事
+///   · 可以同时开着回放和实时会话对比
+///
+/// 播放由 DispatcherTimer 驱动：每 50ms 用真实经过的时间调
+/// <see cref="SessionPlayer.AdvanceTo"/>，暂停/倍速都通过改时钟实现。
+/// </summary>
+public partial class ReplayWindow : Window
+{
+    private readonly SessionPlayer _player;
+    private readonly DispatcherTimer _ticker;
+    private readonly WriteableBitmap _bitmap;
+    private readonly byte[] _frameBuffer;
+    private readonly int _stride;
+
+    private TimeSpan _position;
+    private double _speed = 1.0;
+    private bool _dragging;
+    private bool _closing;
+
+    public ReplayWindow(string path)
+    {
+        InitializeComponent();
+
+        _player = new SessionPlayer(path);
+
+        // 优先从文件名取标题，取不到用完整路径。
+        string name = Path.GetFileNameWithoutExtension(path);
+        TitleText.Text = string.IsNullOrEmpty(name) ? "回放录像" : name;
+
+        _bitmap = new WriteableBitmap(_player.Width, _player.Height, 96, 96,
+            PixelFormats.Bgr32, null);
+        _stride = _player.Width * 4;
+        _frameBuffer = new byte[_stride * _player.Height];
+        FrameImage.Source = _bitmap;
+
+        DurationText.Text = Format(_player.Duration);
+        PositionSlider.Maximum = Math.Max(1, _player.Duration.TotalMilliseconds);
+
+        _player.OnFrame += OnFrame;
+        _player.OnFinished += OnFinished;
+
+        _ticker = new DispatcherTimer(TimeSpan.FromMilliseconds(50),
+            DispatcherPriority.Render, OnTick, Dispatcher);
+        _ticker.Start();
+
+        App.ApplyDarkTitleBar(this, systemRoundCorners: false);
+    }
+
+    /// <summary>构造失败时给调用方看的错误（null 表示成功）。</summary>
+    public string? LoadError { get; private set; }
+
+    private void Window_SourceInitialized(object? sender, EventArgs e)
+    {
+        // 窗口的 SourceInitialized 在构造之后触发，这里重新应用暗色标题栏。
+        App.ApplyDarkTitleBar(this, systemRoundCorners: false);
+    }
+
+    private void OnFrame(int x, int y, int w, int h, byte[] pixels)
+    {
+        if (_closing) return;
+
+        // 边界保护：损坏文件可能给出越界的矩形，直接丢弃。
+        if (x < 0 || y < 0 || w <= 0 || h <= 0 ||
+            x + w > _player.Width || y + h > _player.Height)
+            return;
+        if (pixels.Length < w * h * 4) return;
+
+        // 拷进整帧缓冲，再整块刷到位图上。
+        for (int row = 0; row < h; row++)
+        {
+            Buffer.BlockCopy(pixels, row * w * 4, _frameBuffer,
+                (y + row) * _stride + x * 4, w * 4);
+        }
+        _bitmap.WritePixels(new Int32Rect(x, y, w, h), _frameBuffer, _stride,
+            y * _stride + x * 4);
+        EmptyPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnFinished()
+    {
+        PlayPauseText.Text = "播放";
+        StatusText.Text = "回放结束。";
+        _ticker.Stop();
+    }
+
+    private void OnTick(object? sender, EventArgs e)
+    {
+        if (_closing || _dragging) return;
+        if (PlayPauseText.Text != "暂停") return;   // 没在播
+
+        _position += TimeSpan.FromMilliseconds(50 * _speed);
+        if (_position >= _player.Duration)
+        {
+            _position = _player.Duration;
+            _player.AdvanceTo(_position);
+            OnFinished();
+            return;
+        }
+
+        _player.AdvanceTo(_position);
+        PositionText.Text = Format(_position);
+        PositionSlider.Value = _position.TotalMilliseconds;
+    }
+
+    private void PlayPause_Click(object sender, RoutedEventArgs e)
+    {
+        // 状态唯一来源是 _player.IsPlaying，不要再用按钮文字二次判断——
+        // 播放结束时 OnFinished 会把文字改回「播放」，两处状态会打架。
+        if (_player.IsPlaying)
+        {
+            // 暂停
+            _player.Pause();
+            _ticker.Stop();
+            PlayPauseText.Text = "播放";
+            StatusText.Text = $"已暂停（{Format(_position)}）。";
+            return;
+        }
+
+        // 播完了再点是重播。
+        if (_position >= _player.Duration)
+        {
+            _position = TimeSpan.Zero;
+            _player.SeekTo(TimeSpan.Zero);
+            PositionSlider.Value = 0;
+        }
+
+        _player.Play();
+        _ticker.Start();
+        PlayPauseText.Text = "暂停";
+        StatusText.Text = "正在回放…";
+    }
+
+    private void Restart_Click(object sender, RoutedEventArgs e)
+    {
+        _position = TimeSpan.Zero;
+        _player.SeekTo(TimeSpan.Zero);
+        PositionSlider.Value = 0;
+        PositionText.Text = "00:00";
+        _player.Play();
+        _ticker.Start();
+        PlayPauseText.Text = "暂停";
+        StatusText.Text = "从头回放…";
+    }
+
+    private void Speed_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (SpeedBox.SelectedItem is System.Windows.Controls.ComboBoxItem item
+            && double.TryParse(item.Tag?.ToString(), out double speed))
+        {
+            _speed = speed;
+        }
+    }
+
+    private void Position_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        // 只在用户拖动时跳转，程序更新不触发。
+        if (_closing) return;
+        _dragging = true;
+        try
+        {
+            _position = TimeSpan.FromMilliseconds(e.NewValue);
+            _player.SeekTo(_position);
+            PositionText.Text = Format(_position);
+        }
+        finally { _dragging = false; }
+    }
+
+    private static string Format(TimeSpan time) =>
+        $"{(int)time.TotalMinutes:D2}:{time.Seconds:D2}";
+
+    private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _closing = true;
+        _ticker.Stop();
+        _player.OnFrame -= OnFrame;
+        _player.OnFinished -= OnFinished;
+        _player.Dispose();
+        base.OnClosed(e);
+    }
+}

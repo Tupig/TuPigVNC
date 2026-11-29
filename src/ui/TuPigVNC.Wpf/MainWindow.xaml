@@ -318,6 +318,9 @@
                         <Button x:Name="ShareExport" Content="导出绿色版…" Style="{StaticResource GhostButton}"
                                 Click="ShareExport_Click" Margin="7,0,0,0" Height="34" Padding="14,0"
                                 ToolTip="把被控端打成绿色版，U 盘带走双击就能用"/>
+                        <Button x:Name="OpenReplay" Content="回放录像…" Style="{StaticResource GhostButton}"
+                                Click="OpenReplay_Click" Margin="7,0,0,0" Height="34" Padding="14,0"
+                                ToolTip="打开之前录制的 .tvnc 文件回放"/>
                     </WrapPanel>
 
                     <TextBlock x:Name="ShareNotice" Margin="0,12,0,0" FontSize="13"

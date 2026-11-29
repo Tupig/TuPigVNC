@@ -1078,6 +1078,41 @@ public partial class MainWindow : Window
         DeployResult.Foreground = (Brush)FindResource(isError ? "ErrBrush" : "OkBrush");
     }
 
+    /// <summary>
+    /// 打开录像回放窗口。文件损坏时给出可读的提示，
+    /// 不能把 InvalidDataException 直接摔到用户脸上。
+    /// </summary>
+    private void OpenReplay_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "打开会话录像",
+            Filter = "TuPigVNC 会话录像 (*.tvnc)|*.tvnc|所有文件 (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        try
+        {
+            var replay = new ReplayWindow(dialog.FileName);
+            // 关掉时一起释放，不留孤儿窗口。
+            replay.Closed += (_, _) => { };
+            replay.Show();
+        }
+        catch (InvalidDataException ex)
+        {
+            MessageBox.Show(this,
+                $"这个文件不是有效的 TuPigVNC 录像：\n\n{ex.Message}",
+                "无法回放", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this,
+                $"打开录像失败：\n\n{ex.GetType().Name}：{ex.Message}",
+                "无法回放", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     /* 记录页默认高度；设置/关于页按内容撑高。 */
     private const double DefaultWindowHeight = 560;
 

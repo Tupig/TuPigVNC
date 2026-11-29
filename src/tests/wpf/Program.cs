@@ -99,6 +99,10 @@ internal static partial class Program
             Run("性能浮层展开收起", SessionWindowTests.TestStatsOverlay);
             Run("录制按钮", SessionWindowTests.TestRecordButton);
 
+            // ---- 录像回放窗口 ----
+            Run("回放窗口播放控制", ReplayWindowTests.TestReplayWindow);
+            Run("回放拒绝损坏文件", ReplayWindowTests.TestReplayWindowRejectsBadFile);
+
             // ---- 补充服务：剪贴板桥、SSH 隧道、历史相对时间 ----
             Run("剪贴板桥仅查看", ServiceExtraTests.TestClipboardBridgeViewOnly);
             Run("剪贴板桥释放幂等", ServiceExtraTests.TestClipboardBridgeDispose);
