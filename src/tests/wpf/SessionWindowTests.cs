@@ -239,10 +239,16 @@ internal static partial class Program
             InvokePrivate(win, "Refresh_Click", win, new RoutedEventArgs());
             Expect("刷新不抛异常", true);
 
-            // Disconnect_Click 走异步关闭流程。
+            // Disconnect_Click 走异步关闭流程：Window_Closing 里
+            // await Task.Run(session.Dispose) 之后才真正 Close。
+            // 不能只 Pump 固定时长——机器负载高时 200ms 不够，会偶发失败。
+            // 轮询等条件成立，最多 3 秒。
             InvokePrivate(win, "Disconnect_Click", win, new RoutedEventArgs());
-            PumpDispatcher(200);
-            Expect("断开后窗口关闭", closed || !win.IsVisible);
+            var deadline = DateTime.UtcNow.AddSeconds(3);
+            while (DateTime.UtcNow < deadline && !closed && win.IsVisible)
+                PumpDispatcher(50);
+            Expect("断开后窗口关闭", closed || !win.IsVisible,
+                   closed ? "已触发 Closed" : "窗口仍可见");
         }
 
         public static void TestWindowSizeChangedThrottle()
