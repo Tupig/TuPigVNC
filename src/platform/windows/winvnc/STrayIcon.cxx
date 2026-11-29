@@ -75,12 +75,15 @@ namespace winvnc {
 class STrayIcon : public TrayIcon {
 public:
   STrayIcon(STrayIconThread& t) :
+    // 被控端可执行文件已改名 TuPigVNCServer.exe，这里必须跟着改，
+    // 否则「添加新客户端」会去启动一个不存在的 winvnc4.exe。
     vncConfig("vncconfig.exe", isServiceProcess() ? "-noconsole -service" : "-noconsole"),
-    vncConnect("winvnc4.exe", "-noconsole -connect"), thread(t) {
+    vncConnect("TuPigVNCServer.exe", "-noconsole -connect"), thread(t) {
 
-    // ***
-    SetWindowText(getHandle(), "winvnc::IPC_Interface");
-    // ***
+    // IPC 窗口标题：这是进程间通信用 FindWindow 找的标识，
+    // 带品牌名，别处找这个窗口时必须用同一个字符串
+    // （见 winvnc.cxx 的 IPC_WINDOW_TITLE）。
+    SetWindowText(getHandle(), "TuPigVNC::IPC_Interface");
 
     SetTimer(getHandle(), 1, 3000, nullptr);
     PostMessage(getHandle(), WM_TIMER, 1, 0);

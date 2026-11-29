@@ -150,6 +150,17 @@ public:
   void requestScreenLayout(int width, int height,
                            const int* screens, int count);
 
+  /* ---- 富格式剪贴板 ---- */
+
+  /* 取某个格式的数据副本（线程安全）。没有数据返回空。
+     formatIndex 0..4 对应 UTF8/RTF/HTML/DIB/Files。 */
+  std::vector<uint8_t> getRemoteClipboard(int formatIndex) const;
+  uint32_t getRemoteClipboardMask() const;
+
+  /* 用扩展剪贴板的 Provide 动作发送指定格式数据。
+     返回 false 表示服务器不支持（应回退纯文本）。 */
+  bool sendExtendedClipboard(int formatIndex, const uint8_t* data, size_t len);
+
 private:
   /* ===== 事件循环 ===== */
 
@@ -222,6 +233,18 @@ private:
   void handleClipboardRequest() override;
   void handleClipboardAnnounce(bool available) override;
   void handleClipboardData(const char* data) override;
+
+  /* ---- 富格式剪贴板 ---- */
+
+  /* 远端最近一次 offer 的各格式数据。按 VNC_CLIPBOARD_* 位索引。
+     只在事件循环线程写，C ABI 读。 */
+  struct ClipboardFormat
+  {
+    std::vector<uint8_t> data[5];   /* UTF8/RTF/HTML/DIB/Files */
+    uint32_t mask = 0;             /* 哪些格式有数据 */
+    mutable std::mutex lock;       /* 保护上面两个字段 */
+  };
+  ClipboardFormat remoteClipboard_;
 
   /* 协议层的音频消息（CMsgHandler 纯虚）。转发到 handleAudio*，
      由子类决定是否真的播放。 */

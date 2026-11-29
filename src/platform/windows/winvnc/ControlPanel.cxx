@@ -21,9 +21,11 @@ bool ControlPanel::showDialog()
 
 void ControlPanel::initDialog()
 {
+  // 列表列名直接写中文：这几项是 ListView 的表头，走 gettext 也找不到
+  // 对应条目（winvnc 的字符串目前没有 .po 覆盖），所以不绕弯子。
   const char *ColumnsStrings[] = {
-    "IP address",
-    "Status"
+    "IP 地址",
+    "状态"
   };
   InitLVColumns(IDC_LIST_CONNECTIONS, handle, 120, 2, (char **)ColumnsStrings,
                 LVCF_FMT | LVCF_WIDTH | LVCF_TEXT | LVCF_SUBITEM,

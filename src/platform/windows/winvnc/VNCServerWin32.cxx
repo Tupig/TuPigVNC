@@ -50,20 +50,22 @@ static LogWriter vlog("VNCServerWin32");
 const char* winvnc::VNCServerWin32::RegConfigPath = "Software\\TuPigVNC\\WinVNC4";
 
 
+// 参数说明走中文：这些文字会出现在 --help 和配置界面里，
+// winvnc 没有 .po 覆盖，只能用字面量。
 static IntParameter port_number("PortNumber",
-  _("TCP port to listen for RFB protocol"),
+  "RFB 协议监听的 TCP 端口",
   5900, 0, 65535);
 static StringParameter hosts("Hosts",
-  _("Filter describing which hosts are allowed access to this server"),
+  "允许访问本服务的主机过滤规则",
   "+");
 static BoolParameter localHost("LocalHost",
-  _("Only allow connections from localhost"),
+  "只允许本机发起的连接",
   false);
 static BoolParameter queryOnlyIfLoggedOn("QueryOnlyIfLoggedOn",
-  _("Only prompt for a local user to accept incoming connections if there is a user logged on"),
+  "仅当有用户登录时才弹框让本机用户确认连接",
   false);
 static BoolParameter showTrayIcon("ShowTrayIcon",
-  _("Show the configuration applet in the system tray"), true);
+  "在系统托盘显示配置图标", true);
 
 
 VNCServerWin32::VNCServerWin32()
@@ -106,17 +108,19 @@ void VNCServerWin32::processAddressChange() {
   if (!trayIcon)
     return;
 
-  // Tool-tip prefix depends on server mode
-  const char* prefix = _("VNC server (user):");
+  // 托盘提示前缀区分「用户进程」和「系统服务」两种运行方式。
+  // 写中文而不是走 gettext：winvnc 的 .po 里没有这些条目，
+  // 走 _() 只会原样显示英文。
+  const char* prefix = "TuPigVNC 服务端（用户进程）：";
   if (isServiceProcess())
-    prefix = _("VNC server (service):");
+    prefix = "TuPigVNC 服务端（系统服务）：";
 
   // Fetch the list of addresses
   std::list<std::string> addrs;
   if (rfbSock.isListening())
     addrs = TcpListener::getMyAddresses();
   else
-    addrs.push_front(_("Not accepting connections"));
+    addrs.push_front("未在监听");
 
   // Build the new tip
   std::list<std::string>::iterator i, next_i;
@@ -127,7 +131,7 @@ void VNCServerWin32::processAddressChange() {
     if (next_i != addrs.end())
       toolTip += ",";
   }
-  
+
   // Pass the new tip to the tray icon
   vlog.info(_("Refreshing system tray icon"));
   trayIcon->setToolTip(toolTip.c_str());
@@ -246,7 +250,8 @@ void VNCServerWin32::queryConnection(rfb::SConnection* conn)
     return;
   }
   if (queryConnectDialog) {
-    vncServer.approveConnection(conn, false, _("Another connection is currently being queried."));
+    vncServer.approveConnection(conn, false,
+                                "另一个连接正在等待确认，本次已拒绝。");
     return;
   }
   queryConnectDialog = new QueryConnectDialog(conn, this);
@@ -309,7 +314,7 @@ void VNCServerWin32::processEvent(HANDLE event_) {
       // Get the result, then clean it up
       vncServer.approveConnection(queryConnectDialog->getConn(),
                                   queryConnectDialog->isAccepted(),
-                                  _("Connection rejected by local user"));
+                                  "本机用户拒绝了这次连接");
       delete queryConnectDialog;
       queryConnectDialog = nullptr;
       break;

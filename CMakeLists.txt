@@ -59,6 +59,21 @@ if(MSVC)
   # 代码页（简体中文环境下为 GBK），会把 UTF-8 字节错误解码，轻则
   # 警告 C4819，重则字符串乱码或编译失败。
   add_compile_options(/utf-8)
+else()
+  # MinGW/GCC 侧的两件事，必须成对设置：
+  #
+  # 1. -finput-charset=UTF-8：源文件按 UTF-8 读（GCC 默认，写出来是防
+  #    别人改默认值）。
+  # 2. -fexec-charset=GBK：**窄字符串常量**按 GBK 编码生成。
+  #
+  # 为什么是 GBK 而不是 UTF-8：Win32 的 A 版 API（ListView_InsertColumn、
+  # SetWindowTextA、LoadStringA 等）把 char* 当系统 ANSI 代码页解释。
+  # 简体中文 Windows 的 ANSI 就是 GBK（CP936）。如果窄字符串是 UTF-8，
+  # 「控制面板」会变成「鎺у埗闈㈡澘」这种乱码。
+  #
+  # 副作用：代码里若新写中文窄字符串，它会是 GBK 字节——这正是 Win32 API
+  # 想要的。需要 UTF-8 的场景（网络协议、文件）本来就是显式转换的。
+  add_compile_options(-finput-charset=UTF-8 -fexec-charset=GBK)
 endif()
 
 if(NOT BUILD_TIMESTAMP)

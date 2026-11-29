@@ -55,6 +55,18 @@ add_executable(emulatemb emulatemb.cxx ${CMAKE_SOURCE_DIR}/src/vncviewer/Emulate
 target_link_libraries(emulatemb PRIVATE core GTest::gtest_main)
 gtest_discover_tests(emulatemb)
 
+# 被控端界面汉化：直接读 TuPigVNCServer.exe 的字节，
+# 断言中文按正确编码进了二进制、没有英文残留、品牌一致。
+# 依赖服务端目标，否则首次构建时文件还不存在。
+if(BUILD_WINVNC AND WIN32)
+  add_executable(serverresources serverresources.cxx)
+  target_link_libraries(serverresources PRIVATE GTest::gtest_main)
+  add_dependencies(serverresources TuPigVNCServer)
+  target_compile_definitions(serverresources PRIVATE
+    TUPIGVNC_SERVER_EXE="$<TARGET_FILE:TuPigVNCServer>")
+  gtest_discover_tests(serverresources)
+endif()
+
 if(ENABLE_H264)
   add_executable(h264decoder h264decoder.cxx)
   target_link_libraries(h264decoder PRIVATE rfbclient GTest::gtest_main)

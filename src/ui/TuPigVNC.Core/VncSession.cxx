@@ -31,6 +31,7 @@
 #include <rdr/InStream.h>
 #include <rdr/OutStream.h>
 
+#include <rfb/CMsgWriter.h>
 #include <rfb/Exception.h>
 #include <rfb/PixelBuffer.h>
 #include <rfb/PixelFormat.h>
@@ -1349,7 +1350,65 @@ void VncSession::clipboardNotify(uint32_t flags)
 void VncSession::clipboardProvide(uint32_t flags, const size_t* lengths,
                                   const uint8_t* const* data)
 {
+  /* 保存远端提供的各格式数据。flags 的 bit i 对应第 i 种格式，
+     lengths/data 按「有数据的格式」紧凑排列，所以要自己走一遍。 */
+  {
+    std::lock_guard<std::mutex> guard(remoteClipboard_.lock);
+
+    remoteClipboard_.mask = 0;
+    for (int i = 0; i < 5; i++)
+      remoteClipboard_.data[i].clear();
+
+    size_t index = 0;
+    for (int i = 0; i < 32; i++) {
+      if (!(flags & (1u << i)))
+        continue;
+      /* 只认前 5 种（UTF8/RTF/HTML/DIB/Files），其余格式跳过，
+         但仍要消耗 index 保持对齐。 */
+      if (i < 5 && data[index] != nullptr && lengths[index] > 0) {
+        remoteClipboard_.data[i].assign(data[index], data[index] + lengths[index]);
+        remoteClipboard_.mask |= (1u << i);
+      }
+      index++;
+    }
+  }
+
   rfb::CConnection::clipboardProvide(flags, lengths, data);
+}
+
+std::vector<uint8_t> VncSession::getRemoteClipboard(int formatIndex) const
+{
+  if (formatIndex < 0 || formatIndex >= 5)
+    return {};
+  std::lock_guard<std::mutex> guard(remoteClipboard_.lock);
+  return remoteClipboard_.data[formatIndex];
+}
+
+uint32_t VncSession::getRemoteClipboardMask() const
+{
+  std::lock_guard<std::mutex> guard(remoteClipboard_.lock);
+  return remoteClipboard_.mask;
+}
+
+bool VncSession::sendExtendedClipboard(int formatIndex, const uint8_t* data,
+                                        size_t len)
+{
+  if (formatIndex < 0 || formatIndex >= 5 || data == nullptr || len == 0)
+    return false;
+
+  /* 服务器没协商扩展剪贴板时不能发 Provide——协议上对方不认这个
+     消息类型，会把连接搞乱。clipboardFlags() 非零说明对方支持。
+     调用方应回退到纯文本。 */
+  if (server.clipboardFlags() == 0)
+    return false;
+
+  try {
+    const uint32_t flag = 1u << formatIndex;
+    writer()->writeClipboardProvide(flag, &len, &data);
+    return true;
+  } catch (...) {
+    return false;
+  }
 }
 
 /* 扩展剪贴板：服务器请求我们发送本地剪贴板。 */

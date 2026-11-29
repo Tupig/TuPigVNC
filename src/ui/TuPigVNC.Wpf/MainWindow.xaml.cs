@@ -41,6 +41,17 @@ public partial class MainWindow : Window
     private bool _needsPassword;
     private SessionWindow? _sessionWindow;
     private string _connectedAddress = "";
+
+    /// <summary>
+    /// 「本次正在连的地址」，认证阶段就要用。
+    ///
+    /// 为什么不能直接用 <see cref="_connectedAddress"/>：
+    /// 那个字段语义是「已经连上的地址」，要等握手成功才赋值；
+    /// 而用户名密码是在握手**过程中**问的，那时它还是空串。
+    /// 拿空串去查/存凭据的后果是「记住密码」永远存不上、也永远读不到。
+    /// 所以连接一开始就单独记一份，断开时清掉。
+    /// </summary>
+    private string _authAddress = "";
     /* 本机共享（被控端）。整个窗口生命周期只有一个，关窗时统一停掉。 */
     private readonly SharingService _sharing = new();
 
@@ -365,6 +376,9 @@ public partial class MainWindow : Window
             && interval >= 0 ? interval : 17;
         ClearError();
         _credentialRetried = false;   // 每次新连接都允许先试一次记住的凭据。
+        // 认证回调在握手过程中触发，那时 _connectedAddress 还没赋值，
+        // 所以这里先把用户输入的原始地址记到 _authAddress 上。
+        _authAddress = server;
         _connecting = true;
         using var cancellation = new CancellationTokenSource();
         _connectionCancellation = cancellation;
@@ -568,6 +582,7 @@ public partial class MainWindow : Window
             _connecting = false;
             SetConnectingControls(false);
             RefreshDetail();
+            _authAddress = "";
             if (_closeWhenIdle) Close();
         }
     }
@@ -576,7 +591,9 @@ public partial class MainWindow : Window
     {
         // 先看有没有记住的凭据。有的话直接返回，不打扰用户。
         // 服务器拒绝时核心会再调一次，那时 _credentialRetried 为 true，改走表单。
-        if (!_credentialRetried && _connectedAddress is { } address
+        // 必须用 _authAddress 而不是 _connectedAddress：后者要等握手成功才有值，
+        // 而这里正是握手过程中被调用，用它会永远查不到已保存的密码。
+        if (!_credentialRetried && _authAddress is { Length: > 0 } address
             && CredentialStore.Load(address) is { } saved)
         {
             _credentialRetried = true;
@@ -598,11 +615,15 @@ public partial class MainWindow : Window
             AuthKeepPassword.Visibility = needsPassword ? Visibility.Visible : Visibility.Collapsed;
             AuthKeepPassword.IsChecked = false;
             // 用户名可以先填上次用过的（密码仍留空，用户自己决定）。
-            string? lastUser = _connectedAddress is { } addr ? CredentialStore.Load(addr)?.Username : null;
+            string? lastUser = _authAddress is { Length: > 0 } addr
+                ? CredentialStore.Load(addr)?.Username : null;
             AuthUser.Text = needsUser && lastUser is not null ? lastUser : "";
             AuthPassword.Clear();
             AuthError.Text = "";
             AuthPanel.Visibility = Visibility.Visible;
+            // 认证面板在地址栏下面展开，会把主区挤小。撑高窗口，
+            // 让「密码框 + 记住密码 + 按钮」完整可见，不用手动拉。
+            GrowForOverlay();
             SetStatus("等待认证", "AccentBrush");
             if (needsUser) AuthUser.Focus(); else if (needsPassword) AuthPassword.Focus(); else AuthContinue.Focus();
         }).Task.WaitAsync(token).GetAwaiter().GetResult();
@@ -629,6 +650,9 @@ public partial class MainWindow : Window
                 TrustCheck.IsChecked = false;   // 每次重新确认，不沿用上一次的勾选。
                 TrustAccept.IsEnabled = false;
                 TrustPanel.Visibility = Visibility.Visible;
+                // 信任面板比认证面板更高（指纹 + 勾选 + 两个按钮），
+                // 同样撑高窗口，别让「仅本次继续」按钮被挤到看不见。
+                GrowForOverlay();
                 SetStatus("等待核对服务器身份", "WarnBrush");
                 TrustCheck.Focus();
             }).Task.WaitAsync(token).GetAwaiter().GetResult();
@@ -719,7 +743,8 @@ public partial class MainWindow : Window
         var value = (user, password);
 
         // 勾了「记住密码」就存起来；没勾则清掉旧的记录，避免留着过期密码。
-        if (_needsPassword && _connectedAddress is { } address)
+        // 地址同样用 _authAddress：此刻握手还没结束，_connectedAddress 仍是空串。
+        if (_needsPassword && _authAddress is { Length: > 0 } address)
         {
             if (AuthKeepPassword.IsChecked == true)
             {
@@ -734,6 +759,7 @@ public partial class MainWindow : Window
 
         AuthPassword.Clear();
         AuthPanel.Visibility = Visibility.Collapsed;
+        ShrinkAfterOverlay();
         response.TrySetResult(value);
         SetStatus("正在认证…", "AccentBrush");
     }
@@ -750,6 +776,7 @@ public partial class MainWindow : Window
         TrustPanel.Visibility = Visibility.Collapsed;
         AuthPassword.Clear();
         AuthPanel.Visibility = Visibility.Collapsed;
+        ShrinkAfterOverlay();
         _connectionCancellation?.Cancel();
         SetStatus("正在取消…", "Text3Brush");
         ConnectButton.IsEnabled = false;
@@ -1115,6 +1142,61 @@ public partial class MainWindow : Window
 
     /* 记录页默认高度；设置/关于页按内容撑高。 */
     private const double DefaultWindowHeight = 560;
+
+    /// <summary>
+    /// 认证 / 信任面板弹出时把窗口撑高。
+    ///
+    /// 为什么需要：这两个面板在地址栏（Auto 行）里展开，会挤压主区。
+    /// 窗口高度固定时，面板底部（「继续」「仅本次继续」按钮）会被
+    /// 挤出可视区，用户看不到也点不到。
+    ///
+    /// 做法：测量面板实际高度，把窗口高度加上去。上限是屏幕工作区，
+    /// 避免在 768p 屏幕上撑出屏幕外。
+    /// </summary>
+    /// <summary>撑高窗口时记下的原始高度，收起时用来还原。</summary>
+    private double _heightBeforeOverlay = -1;
+
+    private void GrowForOverlay()
+    {
+        if (!IsLoaded) return;
+
+        // 布局跑完再量，否则拿到的是显示前的 0。
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            double overlayHeight = Math.Max(
+                AuthPanel.Visibility == Visibility.Visible ? AuthPanel.ActualHeight : 0,
+                TrustPanel.Visibility == Visibility.Visible ? TrustPanel.ActualHeight : 0);
+
+            if (overlayHeight <= 0) return;
+
+            // 第一次撑高时记下原始高度，多个面板接连弹出也只在第一次记。
+            if (_heightBeforeOverlay < 0)
+                _heightBeforeOverlay = Height;
+
+            double current = Height;
+            double target = current + overlayHeight;
+            double maxAllowed = SystemParameters.WorkArea.Height - 40;
+            double newHeight = Math.Min(target, Math.Min(maxAllowed, MaxHeight));
+
+            if (newHeight > current)
+                Height = newHeight;
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>认证 / 信任面板收起后，把窗口高度还原到撑高之前。</summary>
+    private void ShrinkAfterOverlay()
+    {
+        if (_heightBeforeOverlay < 0) return;
+        double restore = _heightBeforeOverlay;
+        _heightBeforeOverlay = -1;
+        // 等布局收起后再改，否则会先看到内容被裁再回弹。
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            // 用户手动拉过窗口就别硬还原——尊重用户的选择。
+            if (Height > restore)
+                Height = restore;
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
 
     /// <summary>
     /// 按当前页内容调整窗口高度：需要多高就长多高，一屏看完不滚动。
@@ -1490,25 +1572,49 @@ public partial class MainWindow : Window
             if (cancellation.IsCancellationRequested) return;
 
             _release = release;
-            ReleaseMetadata.Text = $"v{release.Version} · {(string.IsNullOrEmpty(release.PublishedAt) ? "日期未知" : release.PublishedAt)} · Windows x64";
-            _releaseLines = string.IsNullOrWhiteSpace(release.Notes)
-                ? new[] { "该版本没有提供更新说明。" }
-                : release.Notes.ReplaceLineEndings("\n").Split('\n');
-            _releasePage = 0;
-            RenderReleasePage();
+            // 远端 tag 本身带 "v" 前缀（v0.0.14），界面再拼一个 v 会变成 "vv0.0.14"。
+            string remote = release.Version.TrimStart('v', 'V');
+            // 顶部标签显示「什么时候查的」，让用户知道这份信息是新拿的还是旧的。
+            UpdateCheckedAt.Text = $"检查于 {DateTime.Now:HH:mm}";
+            CurrentVersionText.Text = $"当前版本 v{CurrentVersion} · 远端最新 v{remote}";
+
+            // 更新说明只在拿到内容后展开；没有说明就整块收起来，不留空壳。
+            bool hasNotes = !string.IsNullOrWhiteSpace(release.Notes);
+            ReleaseNotesPanel.Visibility = hasNotes ? Visibility.Visible : Visibility.Collapsed;
+            if (hasNotes)
+            {
+                ReleaseMetadata.Text = string.Join(" · ", new[]
+                {
+                    "v" + remote,
+                    FormatPublishedAt(release.PublishedAt),
+                    "Windows x64",
+                });
+                _releaseLines = ToPlainTextLines(release.Notes);
+                _releasePage = 0;
+                RenderReleasePage();
+            }
 
             if (!release.HasUpdate(CurrentVersion))
             {
-                UpdateNotice.Text = $"已经是最新版本（当前 v{CurrentVersion}）。";
+                UpdateNotice.Text = $"已经是最新版本（v{CurrentVersion}）。";
+                DownloadArea.Visibility = Visibility.Collapsed;
                 DownloadUpdate.IsEnabled = false;
             }
             else
             {
                 string size = release.SizeMegabytes > 0 ? $" · 安装包 {release.SizeMegabytes:F1} MB" : "";
                 string checksum = string.IsNullOrWhiteSpace(release.ChecksumUrl)
-                    ? "；该版本未提供校验文件，不能自动安装"
+                    ? "；该版本未提供校验文件，不能自动安装，请到发布页手动下载"
                     : "；安装前会强制校验 SHA-256";
-                UpdateNotice.Text = $"发现新版本 v{release.Version}{size}{checksum}。";
+                UpdateNotice.Text = $"发现新版本 v{remote}{size}{checksum}。";
+                DownloadArea.Visibility = Visibility.Visible;
+                UpdateProgress.Value = 0;
+                UpdateProgress.IsIndeterminate = false;
+                DownloadAmount.Text = "尚未开始下载";
+                DownloadSpeed.Text = "";
+                DownloadRemaining.Text = string.IsNullOrWhiteSpace(release.ChecksumUrl)
+                    ? "缺少校验文件，自动更新已禁用。"
+                    : "下载完成后校验 SHA-256，通过才安装。";
                 // 没有校验文件时禁用下载按钮，避免走到原生侧再被拒。
                 DownloadUpdate.IsEnabled = !string.IsNullOrWhiteSpace(release.ChecksumUrl);
             }
@@ -1528,6 +1634,38 @@ public partial class MainWindow : Window
             CheckUpdate.IsEnabled = true;
             CancelUpdate.IsEnabled = false;
         }
+    }
+
+    /// <summary>
+    /// 把 GitHub 的 ISO 时间（2026-11-29T06:36:39Z）转成本地可读日期。
+    /// 解析失败时原样返回，不能让一行时间把整个更新页搞挂。
+    /// </summary>
+    private static string FormatPublishedAt(string iso)
+    {
+        if (string.IsNullOrWhiteSpace(iso)) return "日期未知";
+        return DateTime.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal |
+            System.Globalization.DateTimeStyles.AssumeUniversal, out DateTime utc)
+            ? utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+            : iso;
+    }
+
+    /// <summary>
+    /// 把 GitHub 返回的 Markdown 发行说明压成纯文本行。
+    ///
+    /// 为什么要处理：自动生成的发布说明长这样——
+    /// <c>**Full Changelog**: https://…</c>，
+    /// 原样显示会带一堆 <c>**</c> 和裸链接，看着像没做完的半成品。
+    /// 这里只做最小转换（去粗体星号、把裸 URL 保留原样），不引入 Markdown 渲染库。
+    /// </summary>
+    private static string[] ToPlainTextLines(string notes)
+    {
+        return notes.ReplaceLineEndings("\n")
+            .Split('\n')
+            .Select(line => line.Replace("**", "").TrimEnd())
+            .Where(line => line.Trim().Length > 0)
+            .DefaultIfEmpty("该版本没有提供更新说明。")
+            .ToArray();
     }
 
     private async void DownloadUpdate_Click(object sender, RoutedEventArgs e)

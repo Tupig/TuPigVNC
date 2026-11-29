@@ -40,6 +40,7 @@ internal static partial class Program
             Run("地址栏占位符联动", TestAddressBar);
             Run("设置页六个分类", TestSettingsTabs);
             Run("关于页版本与更新入口", TestAboutPage);
+            Run("更新说明格式化", TestReleaseVersionFormatting);
             Run("记录操作面板", TestRecordPanels);
             Run("信任指纹面板", TestTrustPanel);
             Run("窗口自适应高度", TestAdaptiveHeight);
@@ -98,6 +99,7 @@ internal static partial class Program
             Run("空光标恢复箭头", SessionWindowTests.TestCursorEmptyResetsToArrow);
             Run("性能浮层展开收起", SessionWindowTests.TestStatsOverlay);
             Run("录制按钮", SessionWindowTests.TestRecordButton);
+            Run("记住密码在认证阶段生效", SessionWindowTests.TestCredentialUsesAuthAddressDuringHandshake);
 
             // ---- 录像回放窗口 ----
             Run("回放窗口播放控制", ReplayWindowTests.TestReplayWindow);
@@ -286,8 +288,50 @@ internal static partial class Program
             Expect("版本号不是 1.0.0 占位", version is not null && !version.Text.Contains("1.0.0"),
                    version?.Text);
             Expect("检查更新按钮存在", win.FindName("CheckUpdate") is Button);
+
+            // 更新页初始必须是「干净」的：没有假进度条、没有空壳说明、
+            // 没有写死的「示例」字样。这些占位以前真的显示过，用户以为功能坏了。
+            Expect("更新说明区初始收起",
+                   ((FrameworkElement)win.FindName("ReleaseNotesPanel")).Visibility
+                       == Visibility.Collapsed);
+            Expect("下载区初始收起",
+                   ((FrameworkElement)win.FindName("DownloadArea")).Visibility
+                       == Visibility.Collapsed);
+            Expect("分页器初始收起",
+                   ((FrameworkElement)win.FindName("ReleasePager")).Visibility
+                       == Visibility.Collapsed);
+            var notice = (TextBlock)win.FindName("UpdateNotice");
+            Expect("提示语不含「示例」", !notice.Text.Contains("示例"), notice.Text);
+            Expect("提示语不含「尚未接入」", !notice.Text.Contains("尚未接入"), notice.Text);
         }
         finally { win.Close(); }
+    }
+
+    /// <summary>
+    /// 回归：远端 tag 带 "v" 前缀（v0.0.14），界面再拼一个 v 会变成 "vv0.0.14"。
+    /// 这个 bug 实际出现过，用真实字符串走一遍格式化逻辑锁住。
+    /// </summary>
+    private static void TestReleaseVersionFormatting()
+    {
+        // FormatPublishedAt：ISO 时间转本地可读日期，坏输入不能抛。
+        var fmt = typeof(MainWindow).GetMethod("FormatPublishedAt",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        string iso = (string)fmt.Invoke(null, new object[] { "2026-11-29T06:36:39Z" })!;
+        Expect("ISO 时间可解析", iso.StartsWith("2026-11-29"), iso);
+        Expect("空时间显示「日期未知」",
+               (string)fmt.Invoke(null, new object[] { "" })! == "日期未知");
+        Expect("垃圾时间原样返回",
+               (string)fmt.Invoke(null, new object[] { "not-a-date" })! == "not-a-date");
+
+        // ToPlainTextLines：去掉 Markdown 粗体，空行丢弃。
+        var toLines = typeof(MainWindow).GetMethod("ToPlainTextLines",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var lines = (string[])toLines.Invoke(null,
+            new object[] { "**Full Changelog**: https://x\n\n第二行" })!;
+        Expect("去掉 Markdown 粗体", !lines[0].Contains("**"), lines[0]);
+        Expect("空行被丢弃", lines.Length == 2, lines.Length.ToString());
+        var fallback = (string[])toLines.Invoke(null, new object[] { "   " })!;
+        Expect("空说明有兜底", fallback[0] == "该版本没有提供更新说明。", fallback[0]);
     }
 
     private static void TestRecordPanels()

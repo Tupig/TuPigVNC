@@ -500,7 +500,7 @@ public partial class SessionWindow : Window
     /// <summary>切换录制按钮的视觉：录制中变红 + 红点，否则恢复。</summary>
     private void SetRecordingVisual(bool recording)
     {
-        RecordButtonText.Text = recording ? "停止录制" : "录制";
+        RecordButtonText.Text = recording ? "停止" : "录制";
         RecordDot.Fill = recording
             ? new SolidColorBrush(Color.FromRgb(0xE0, 0x5C, 0x5C))
             : (Brush)FindResource("Text2Brush");
@@ -525,7 +525,11 @@ public partial class SessionWindow : Window
     {
         _statsVisible = !_statsVisible;
         StatsOverlay.Visibility = _statsVisible ? Visibility.Visible : Visibility.Collapsed;
-        StatsButtonText.Text = _statsVisible ? "隐藏性能" : "显示性能";
+        // 按钮文字固定「性能」不跟着变：其他按钮（刷新/全屏/录制）都是
+        // 名词或动作词，只有它变来变去反而不一致；浮层在不在画面上一眼可见。
+        StatsButton.ToolTip = _statsVisible
+            ? "隐藏性能浮层（点浮层本身可展开详细指标）"
+            : "显示性能浮层";
     }
 
     private bool MapPoint(MouseEventArgs e, out int x, out int y)
@@ -796,6 +800,20 @@ public partial class SessionWindow : Window
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => _session.Refresh();
+
+    /// <summary>
+    /// 底部状态条被压成一行，长错误信息会省略。点「查看状态」用消息框看全文。
+    ///
+    /// 为什么不直接给状态条换行：换行会把浮层撑高，越出错越挡画面；
+    /// 单行 + 按需查看是「不挡视线」和「不丢信息」的折中。
+    /// </summary>
+    private void ShowStatusDetail_Click(object sender, RoutedEventArgs e)
+    {
+        string text = StatusText.Text;
+        if (string.IsNullOrWhiteSpace(text)) return;
+        MessageBox.Show(this, text, "会话状态", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
     private void Disconnect_Click(object sender, RoutedEventArgs e) => Close();
     private void Fullscreen_Click(object sender, RoutedEventArgs e)
     {

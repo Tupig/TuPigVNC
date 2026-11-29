@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="TuPigVNC" Icon="/TuPigVNC;component/Assets/TuPigVNC.ico"
-        Width="540" Height="560" MinWidth="540" MinHeight="520" MaxHeight="1600"
+        Width="620" Height="560" MinWidth="620" MinHeight="520" MaxHeight="1600"
         WindowStyle="None" ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen" Background="{StaticResource BgBrush}"
         Foreground="{StaticResource TextBrush}" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13"
@@ -203,7 +203,7 @@
               120 宽是为了让「更新与关于」5 个字加图标不折行。
             -->
             <Grid Grid.Row="2">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="108"/><ColumnDefinition Width="*"/><ColumnDefinition Width="184"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/><ColumnDefinition Width="184"/></Grid.ColumnDefinitions>
                 <Border Background="{StaticResource NavBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,0,1,0" Padding="12,5">
                     <!--
                       窗口再矮也要能访问全部导航项：用 ScrollViewer 兜底，
@@ -410,37 +410,49 @@
                         <StackPanel>
                             <Grid>
                                 <TextBlock Text="版本更新" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
-                                <TextBlock Text="示例发布说明" FontSize="11" Foreground="{StaticResource Text3Brush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                <!-- 右下角标签：检查过更新后才显示发布日期，之前留空，
+                                     不要用「示例发布说明」这种写死的假文字占位。 -->
+                                <TextBlock x:Name="UpdateCheckedAt" FontSize="11" Foreground="{StaticResource Text3Brush}"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center"/>
                             </Grid>
                             <TextBlock x:Name="CurrentVersionText" Foreground="{StaticResource Text2Brush}" FontSize="12" Margin="0,5,0,10"/>
                             <Button x:Name="CheckUpdate" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Click="CheckUpdate_Click"/>
-                            <TextBlock x:Name="UpdateNotice" Text="更新接口尚未接入，不会在后台下载或安装。" TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource Text2Brush}" Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite"/>
-                            <Border BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0">
+                            <TextBlock x:Name="UpdateNotice" Text="点「检查更新」从 GitHub 获取最新版本；不会在后台偷偷下载或安装。" TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource Text2Brush}" Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite"/>
+                            <!--
+                              更新说明：检查到发行版之后才展开。
+                              之前这里是一堆「等待检查」「— / —」的占位，看着像坏了。
+                              用可见性切换，避免空壳文字常驻。
+                            -->
+                            <Border x:Name="ReleaseNotesPanel" Visibility="Collapsed"
+                                    BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0">
                                 <StackPanel>
                                     <TextBlock Text="更新说明" FontWeight="SemiBold" FontSize="13"/>
-                                    <TextBlock x:Name="ReleaseMetadata" Text="版本、发布日期与适用平台：等待检查" Foreground="{StaticResource Text2Brush}" FontSize="12" TextWrapping="Wrap" Margin="0,5,0,0"/>
-                                    <TextBlock x:Name="ReleaseNotes" Text="检查到新版本后，这里显示该版本的正式更新说明。" Foreground="{StaticResource Text2Brush}" FontSize="13" TextWrapping="Wrap" Margin="0,7,0,0"/>
-                                    <WrapPanel Margin="0,8,0,0">
+                                    <TextBlock x:Name="ReleaseMetadata" Foreground="{StaticResource Text2Brush}" FontSize="12" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                                    <TextBlock x:Name="ReleaseNotes" Foreground="{StaticResource Text2Brush}" FontSize="13" TextWrapping="Wrap" Margin="0,7,0,0"/>
+                                    <WrapPanel x:Name="ReleasePager" Margin="0,8,0,0" Visibility="Collapsed">
                                         <Button x:Name="ReleasePrev" Content="上一页" Style="{StaticResource LinkButton}"
-                                                IsEnabled="False" Click="ReleasePrev_Click" ToolTip="查看上一页更新说明"/>
-                                        <TextBlock x:Name="ReleasePageInfo" Text="— / —" Foreground="{StaticResource Text3Brush}"
+                                                Click="ReleasePrev_Click" ToolTip="查看上一页更新说明"/>
+                                        <TextBlock x:Name="ReleasePageInfo" Foreground="{StaticResource Text3Brush}"
                                                    FontSize="12" VerticalAlignment="Center" Margin="10,0"/>
                                         <Button x:Name="ReleaseNext" Content="下一页" Style="{StaticResource LinkButton}"
-                                                IsEnabled="False" Click="ReleaseNext_Click" ToolTip="查看下一页更新说明"/>
+                                                Click="ReleaseNext_Click" ToolTip="查看下一页更新说明"/>
                                     </WrapPanel>
                                 </StackPanel>
                             </Border>
-                            <ProgressBar x:Name="UpdateProgress" Minimum="0" Maximum="100" Value="0" Height="10" Margin="0,12,0,8" Foreground="{StaticResource InfoBrush}" Background="{StaticResource InputBrush}" BorderThickness="0" AutomationProperties.Name="更新下载进度"/>
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="DownloadAmount" Text="已下载 — / —" Foreground="{StaticResource Text2Brush}" FontSize="12"/>
-                                <TextBlock x:Name="DownloadSpeed" Grid.Column="1" Text="速度 —" Foreground="{StaticResource Text2Brush}" FontSize="12"/>
-                            </Grid>
-                            <TextBlock x:Name="DownloadRemaining" Text="剩余时间 — · 文件校验未开始" Foreground="{StaticResource Text3Brush}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"/>
-                            <WrapPanel Margin="0,10,0,0">
-                                <Button x:Name="DownloadUpdate" Content="下载更新" Style="{StaticResource AccentButton}" Height="30" IsEnabled="False" Click="DownloadUpdate_Click" ToolTip="发现新版本且提供校验文件后可用"/>
-                                <Button x:Name="CancelUpdate" Content="取消下载" Style="{StaticResource GhostButton}" IsEnabled="False" Margin="7,0,0,0" Click="CancelUpdate_Click"/>
-                            </WrapPanel>
+                            <!-- 下载区：只在确实有新版本可下载时出现，平时不摆假进度条。 -->
+                            <StackPanel x:Name="DownloadArea" Visibility="Collapsed" Margin="0,12,0,0">
+                                <ProgressBar x:Name="UpdateProgress" Minimum="0" Maximum="100" Value="0" Height="10" Margin="0,0,0,8" Foreground="{StaticResource InfoBrush}" Background="{StaticResource InputBrush}" BorderThickness="0" AutomationProperties.Name="更新下载进度"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="DownloadAmount" Text="已下载 —" Foreground="{StaticResource Text2Brush}" FontSize="12"/>
+                                    <TextBlock x:Name="DownloadSpeed" Grid.Column="1" Foreground="{StaticResource Text2Brush}" FontSize="12"/>
+                                </Grid>
+                                <TextBlock x:Name="DownloadRemaining" Foreground="{StaticResource Text3Brush}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                <WrapPanel Margin="0,10,0,0">
+                                    <Button x:Name="DownloadUpdate" Content="下载更新" Style="{StaticResource AccentButton}" Height="30" Click="DownloadUpdate_Click" ToolTip="下载后校验 SHA-256，通过才安装"/>
+                                    <Button x:Name="CancelUpdate" Content="取消下载" Style="{StaticResource GhostButton}" IsEnabled="False" Margin="7,0,0,0" Click="CancelUpdate_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </StackPanel>

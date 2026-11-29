@@ -189,6 +189,19 @@ internal static class VncInterop
     public static extern void vnc_send_clipboard(IntPtr s,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
 
+    // ---- 富格式剪贴板 ----
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern UIntPtr vnc_get_clipboard_data(IntPtr s, int format,
+        byte[]? buf, UIntPtr capacity);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint vnc_get_clipboard_formats(IntPtr s);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int vnc_send_clipboard_data(IntPtr s, int format,
+        byte[] data, UIntPtr len);
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_set_encoding(IntPtr s, int encoding);
 
@@ -678,6 +691,68 @@ internal sealed class VncSession : IDisposable
     {
         if (_handle != IntPtr.Zero)
             VncInterop.vnc_announce_clipboard(_handle, available ? 1 : 0);
+    }
+
+    // ---- 富格式剪贴板 ----
+
+    /// <summary>剪贴板格式位，和原生 <c>VNC_CLIPBOARD_*</c> 一致。</summary>
+    public const int ClipboardUtf8 = 1 << 0;
+    public const int ClipboardRtf = 1 << 1;
+    public const int ClipboardHtml = 1 << 2;
+    public const int ClipboardDib = 1 << 3;
+    public const int ClipboardFiles = 1 << 4;
+
+    /// <summary>远端剪贴板支持的格式位掩码。0 表示只有纯文本（旧协议）。</summary>
+    public uint GetClipboardFormats()
+    {
+        if (_handle == IntPtr.Zero) return 0;
+        try { return VncInterop.vnc_get_clipboard_formats(_handle); }
+        catch (EntryPointNotFoundException) { return 0; }
+        catch (DllNotFoundException) { return 0; }
+    }
+
+    /// <summary>
+    /// 取远端指定格式的剪贴板数据。format 是 <see cref="ClipboardUtf8"/> 等之一。
+    /// 没有数据返回 null（不是空数组——空数组是「格式存在但内容为空」）。
+    /// </summary>
+    public byte[]? GetClipboardData(int format)
+    {
+        if (_handle == IntPtr.Zero) return null;
+        try
+        {
+            // 先问长度，再分配——避免大剪贴板（图片动辄几 MB）反复试错。
+            UIntPtr size = VncInterop.vnc_get_clipboard_data(_handle, format, null, UIntPtr.Zero);
+            long length = (long)size;
+            if (length <= 0 || length > 64 * 1024 * 1024) return null;   // 64MB 上限
+
+            var buffer = new byte[length];
+            UIntPtr copied = VncInterop.vnc_get_clipboard_data(_handle, format, buffer,
+                (UIntPtr)buffer.Length);
+            long actual = (long)copied;
+            if (actual <= 0) return null;
+            if (actual < length) Array.Resize(ref buffer, (int)actual);
+            return buffer;
+        }
+        catch (EntryPointNotFoundException) { return null; }
+        catch (DllNotFoundException) { return null; }
+    }
+
+    /// <summary>
+    /// 发送富格式剪贴板。format 是 <see cref="ClipboardUtf8"/> 等之一。
+    /// 返回 false 表示服务器不支持扩展剪贴板——调用方应回退到
+    /// <see cref="SendClipboard"/> 发纯文本。
+    /// </summary>
+    public bool SendClipboardData(int format, byte[] data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (_handle == IntPtr.Zero || data.Length == 0) return false;
+        try
+        {
+            return VncInterop.vnc_send_clipboard_data(_handle, format, data,
+                (UIntPtr)data.Length) != 0;
+        }
+        catch (EntryPointNotFoundException) { return false; }
+        catch (DllNotFoundException) { return false; }
     }
 
     public void SetEncoding(int encoding)

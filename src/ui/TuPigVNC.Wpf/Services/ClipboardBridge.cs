@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -141,7 +142,56 @@ internal sealed class ClipboardBridge : IDisposable
         if (_lastRemoteHash is { } hash && HashEquals(hash, text))
             return;
 
+        // 富格式优先：远端支持扩展剪贴板时先发 HTML（保留排版/链接），
+        // 发不出去再退回纯文本。RTF 同理。这样从浏览器复制的内容
+        // 到远端还带着格式，而不是被剥成一行行纯文字。
+        if (TryPushRichFormat())
+            return;
+
         _session.SendClipboard(text);
+    }
+
+    /// <summary>
+    /// 尝试把本地剪贴板的富格式发到远端。成功返回 true。
+    /// 不支持扩展剪贴板的服务器会返回 false，调用方回退纯文本。
+    /// </summary>
+    private bool TryPushRichFormat()
+    {
+        try
+        {
+            var data = Clipboard.GetDataObject();
+            if (data is null) return false;
+
+            // HTML 优先（网页复制最常见的富格式）。
+            if (data.GetDataPresent(DataFormats.Html))
+            {
+                // WPF 的 HTML 是 CF_HTML（带版本头），远端能直接识别。
+                if (data.GetData(DataFormats.Html) is string html && html.Length > 0)
+                {
+                    byte[] bytes = Encoding.UTF8.GetBytes(html);
+                    if (_session.SendClipboardData(VncSession.ClipboardHtml, bytes))
+                        return true;
+                }
+            }
+
+            // RTF 次之（Word 等办公软件）。
+            if (data.GetDataPresent(DataFormats.Rtf))
+            {
+                if (data.GetData(DataFormats.Rtf) is string rtf && rtf.Length > 0)
+                {
+                    byte[] bytes = Encoding.ASCII.GetBytes(rtf);
+                    if (_session.SendClipboardData(VncSession.ClipboardRtf, bytes))
+                        return true;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            // 剪贴板被占用或格式读取失败时静默退回纯文本。
+            Debug.WriteLine($"[clipboard] 富格式发送失败：{ex.GetType().Name}");
+        }
+
+        return false;
     }
 
     private void OnRemoteClipboard(string text)

@@ -40,9 +40,7 @@ using namespace winvnc;
 static LogWriter vlog("QueryConnectDialog");
 
 static IntParameter timeout("QueryConnectTimeout",
-                            _("Number of seconds to show the 'Accept "
-                              "connection' dialog before rejecting the "
-                              "connection"),
+                            "弹出「允许连接」确认框后，等待多少秒自动拒绝",
                             10, 0, INT_MAX);
 
 
@@ -92,7 +90,7 @@ void QueryConnectDialog::initDialog() {
   setItemString(IDC_QUERY_HOST, conn->getSock()->getPeerAddress());
   userName = conn->getUserName();
   if (userName[0] == '\0')
-    userName = _("(anonymous)");
+    userName = "（匿名）";
   setItemString(IDC_QUERY_USER, userName);
   setCountdownLabel();
 }

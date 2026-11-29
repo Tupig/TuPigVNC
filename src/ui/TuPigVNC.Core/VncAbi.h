@@ -280,6 +280,34 @@ VNC_API void vnc_request_clipboard(VncSession* s);
 VNC_API void vnc_announce_clipboard(VncSession* s, int available);
 VNC_API void vnc_send_clipboard(VncSession* s, const char* text);
 
+/* ---- 扩展剪贴板：富格式 ---- */
+
+/* 剪贴板格式位（和 rfb::clipboard* 一致）。
+   为什么用 int 不用枚举：C ABI 里枚举大小不确定，
+   用 int 保证跨编译器一致。 */
+#define VNC_CLIPBOARD_UTF8  (1 << 0)
+#define VNC_CLIPBOARD_RTF   (1 << 1)
+#define VNC_CLIPBOARD_HTML  (1 << 2)
+#define VNC_CLIPBOARD_DIB   (1 << 3)
+#define VNC_CLIPBOARD_FILES (1 << 4)
+
+/* 取远端提供的剪贴板里指定格式的数据。
+   format 是上面的 VNC_CLIPBOARD_* 之一。
+   buf 为 NULL 时只返回长度；长度足够时写入并返回写入字节数；
+   返回 0 表示该格式没有数据。调用方负责分配 buf。 */
+VNC_API size_t vnc_get_clipboard_data(VncSession* s, int format,
+                                       uint8_t* buf, size_t capacity);
+
+/* 取远端剪贴板支持的格式位掩码。0 表示只有纯文本（旧协议）。 */
+VNC_API unsigned vnc_get_clipboard_formats(VncSession* s);
+
+/* 发送富格式剪贴板数据。format 是 VNC_CLIPBOARD_* 之一。
+   和 vnc_send_clipboard 的区别：这个走扩展剪贴板的 Provide 动作，
+   服务器支持时保留 RTF/HTML 等富格式；不支持时调用方应回退到
+   vnc_send_clipboard 发纯文本。 */
+VNC_API int vnc_send_clipboard_data(VncSession* s, int format,
+                                     const uint8_t* data, size_t len);
+
 /* ========================================================================
  * 编码 / 画质
  * ====================================================================== */

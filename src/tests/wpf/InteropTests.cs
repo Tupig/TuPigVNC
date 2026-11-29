@@ -64,6 +64,21 @@ internal static partial class Program
                 session.MeasureRtt();
                 Expect("未连接测 RTT 不抛", true);
 
+                // ---- 富格式剪贴板：未连接时的确定行为 ----
+                Expect("未连接无剪贴板格式", session.GetClipboardFormats() == 0,
+                       session.GetClipboardFormats().ToString());
+                Expect("未连接取数据返回 null",
+                       session.GetClipboardData(VncSession.ClipboardHtml) is null);
+                Expect("未连接发数据返回 false",
+                       !session.SendClipboardData(VncSession.ClipboardHtml,
+                                                  new byte[] { 1, 2, 3 }));
+                // 空数据必须拒绝，不能拿去发给服务器。
+                Expect("空数据发送被拒",
+                       !session.SendClipboardData(VncSession.ClipboardUtf8, Array.Empty<byte>()));
+                // 非法格式号必须安全返回，不能越界。
+                Expect("非法格式号返回 null", session.GetClipboardData(99) is null);
+                Expect("负数格式号返回 null", session.GetClipboardData(-1) is null);
+
                 // CopyFrame 未连接应返回 null 而不是抛。
                 var frame = session.CopyFrame(out int w, out int h);
                 Expect("未连接无帧可拷", frame is null, frame is null ? "null" : $"{frame.Length} 字节");

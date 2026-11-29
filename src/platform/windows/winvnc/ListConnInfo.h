@@ -58,18 +58,20 @@ namespace winvnc {
 
     void iGetCharInfo(const char* buf[2]) {
       buf[0] = Ii->c_str();
+      // 状态列直接给中文：这四项和上面按钮上的文字必须对得上，
+      // 用户看列表里的「仅查看」才知道按了哪个按钮。
       switch (*si) {
       case 0:
-        buf[1] = "Full control";
+        buf[1] = "完全控制";
         break;
       case 1:
-        buf[1] = "View only";
+        buf[1] = "仅查看";
         break;
       case 2:
-        buf[1] = "Stop updating";
+        buf[1] = "停止刷新";
         break;
       default:
-        buf[1] = "Unknown";
+        buf[1] = "未知";
       }
     }
 

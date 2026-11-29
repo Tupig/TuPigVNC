@@ -327,7 +327,8 @@ internal static partial class Program
                 Expect("浮层默认可见", overlay.Visibility == Visibility.Visible);
                 Expect("展开区默认收起", expanded.Visibility == Visibility.Collapsed,
                        expanded.Visibility.ToString());
-                Expect("工具栏按钮显示「隐藏性能」", buttonText.Text == "隐藏性能", buttonText.Text);
+                // 工具栏压成一行后，按钮文字用两字短标签。
+                Expect("工具栏按钮显示「性能」", buttonText.Text == "性能", buttonText.Text);
 
                 // 半透明背景：颜色 alpha 必须 < 255，否则是实心块挡住画面。
                 var brush = overlay.Background as SolidColorBrush;
@@ -356,7 +357,8 @@ internal static partial class Program
                 PumpDispatcher();
                 Expect("按钮隐藏浮层", overlay.Visibility == Visibility.Collapsed,
                        overlay.Visibility.ToString());
-                Expect("按钮文字变「显示性能」", buttonText.Text == "显示性能", buttonText.Text);
+                // 按钮文字保持「性能」，只换提示语——避免同一排按钮有的变有的不变。
+                Expect("按钮文字保持「性能」", buttonText.Text == "性能", buttonText.Text);
 
                 // 再点显示回来。
                 InvokePrivate(win, "Stats_Click", win.FindName("StatsButton"),
@@ -389,7 +391,7 @@ internal static partial class Program
 
                 // 视觉切换：直接验证 SetRecordingVisual 的两个方向。
                 InvokePrivate(win, "SetRecordingVisual", true);
-                Expect("录制中文字变「停止录制」", text.Text == "停止录制", text.Text);
+                Expect("录制中文字变「停止」", text.Text == "停止", text.Text);
                 Expect("录制中红点", (dot.Fill as SolidColorBrush)?.Color.R > 0xC0,
                        (dot.Fill as SolidColorBrush)?.Color.ToString());
 
@@ -401,8 +403,63 @@ internal static partial class Program
         }
 
         // ============================================================
+        // 回归：记住密码必须在认证阶段就能读写
+        // ============================================================
+
+        /// <summary>
+        /// 回归用例：认证回调在握手**过程中**触发，那时 _connectedAddress 还是空串。
+        /// 之前用它去查/存凭据，导致「记住密码」永远读不到、也永远存不上。
+        /// 这里断言认证阶段用的是 _authAddress，且能真正往返。
+        /// </summary>
+        public static void TestCredentialUsesAuthAddressDuringHandshake()
+        {
+            var win = NewMainWindow();
+            try
+            {
+                // 模拟「连接已开始、还没握手成功」：只设 _authAddress。
+                string server = "auth-" + Guid.NewGuid().ToString("N") + ":5900";
+                SetPrivateField(win, "_authAddress", server);
+                SetPrivateField(win, "_connectedAddress", "");
+                SetPrivateField(win, "_credentialRetried", false);
+
+                // 先存一份凭据，等价于上次勾了「记住密码」。
+                Expect("预置凭据成功", CredentialStore.Save(server, "alice", "s3cret") is null);
+
+                // 认证阶段应该能取到（走 _authAddress 分支，不弹表单）。
+                var token = new CancellationTokenSource();
+                try
+                {
+                    var cred = InvokePrivateWithResult(win, "RequestCredentials",
+                        "127.0.0.1", true, true, true, token.Token);
+                    Expect("认证阶段读到记住的凭据", cred is not null, "返回 null");
+                    if (cred is ValueTuple<string, string> pair)
+                    {
+                        Expect("记住的用户名", pair.Item1 == "alice", pair.Item1);
+                        Expect("记住的密码", pair.Item2 == "s3cret", "(已隐藏)");
+                    }
+                }
+                finally { token.Cancel(); }
+
+                // 清理：不能让测试凭据留在用户机器上。
+                CredentialStore.Forget(server);
+                Expect("清理后读不到", CredentialStore.Load(server) is null);
+            }
+            finally { CloseSafely(win); }
+        }
+
+        // ============================================================
         // 工具
         // ============================================================
+
+        private static object? InvokePrivateWithResult(object target, string method,
+            params object[] args)
+        {
+            var m = target.GetType().GetMethod(method,
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Public)!;
+            return m.Invoke(target, args);
+        }
 
         private static void CloseSafely(Window win)
         {

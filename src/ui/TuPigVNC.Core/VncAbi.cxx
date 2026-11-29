@@ -247,6 +247,49 @@ VNC_API void vnc_send_clipboard(VncSession* s, const char* text)
   }
 }
 
+VNC_API size_t vnc_get_clipboard_data(VncSession* s, int format,
+                                       uint8_t* buf, size_t capacity)
+{
+  try {
+    if (s == nullptr || format < 0 || format >= 5)
+      return 0;
+    const std::vector<uint8_t> data = s->getRemoteClipboard(format);
+    if (data.empty())
+      return 0;
+    /* buf 为 NULL 只查长度。 */
+    if (buf == nullptr)
+      return data.size();
+    const size_t copy = std::min(capacity, data.size());
+    std::memcpy(buf, data.data(), copy);
+    return copy;
+  } catch (...) {
+    return 0;
+  }
+}
+
+VNC_API unsigned vnc_get_clipboard_formats(VncSession* s)
+{
+  try {
+    return s != nullptr ? s->getRemoteClipboardMask() : 0u;
+  } catch (...) {
+    return 0;
+  }
+}
+
+VNC_API int vnc_send_clipboard_data(VncSession* s, int format,
+                                     const uint8_t* data, size_t len)
+{
+  try {
+    if (s == nullptr || data == nullptr || len == 0)
+      return 0;
+    if (format < 0 || format >= 5)
+      return 0;
+    return s->sendExtendedClipboard(format, data, len) ? 1 : 0;
+  } catch (...) {
+    return 0;
+  }
+}
+
 //////////////////////////// 会话选项 ////////////////////////////
 
 /* 监听模式：绑定端口等服务器反向连入。阻塞；超时或失败返回负值，

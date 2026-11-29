@@ -50,6 +50,13 @@ static LogWriter vlog("main");
 
 const char* rfb::win32::AppName = "TuPigVNC Server";
 
+/*
+ * IPC 窗口标题：命令行（-connect / -disconnect）用 FindWindow 靠这个
+ * 字符串找到正在运行的服务端。必须和 STrayIcon.cxx 里 SetWindowText
+ * 设置的完全一致，改一处就得改两处——不一致的后果是命令行控制静默失效。
+ */
+static const char* IPC_WINDOW_TITLE = "TuPigVNC::IPC_Interface";
+
 
 extern bool runAsService;
 static bool runServer = true;
@@ -63,33 +70,33 @@ static bool close_console = false;
 
 static void programInfo() {
   win32::FileVersionInfo inf;
-  printf(_("%s - %s, version %s\n"),
+  printf("%s - %s，版本 %s\n",
     inf.getVerString("ProductName"),
     inf.getVerString("FileDescription"),
     inf.getVerString("FileVersion"));
-  printf("Built on %s\n", BUILD_TIMESTAMP);
+  printf("构建时间：%s\n", BUILD_TIMESTAMP);
   printf("%s\n\n", inf.getVerString("LegalCopyright"));
 }
 
 static void programUsage() {
-  printf(_(
-    "Command-line options:\n"
-    "  -connect [<host[::port]>]            - Connect an existing WinVNC server to a listening viewer.\n"
-    "  -disconnect                          - Disconnect all clients from an existing WinVNC server.\n"
-    "  -register <options...>               - Register WinVNC server as a system service.\n"
-    "  -unregister                          - Remove WinVNC server from the list of system services.\n"
-    "  -start                               - Start the WinVNC server system service.\n"
-    "  -stop                                - Stop the WinVNC server system service.\n"
-    "  -status                              - Query the WinVNC service status.\n"
-    "  -help                                - Provide usage information.\n"
-    "  -noconsole                           - Run without a console (i.e. no stderr/stdout)\n"
-    "  <setting>=<value>                    - Set the named configuration parameter.\n"
-    "    (Parameter values specified on the command-line override those specified by other configuration methods.)\n"));
-  printf("\n%s\n", _("Log names:"));
+  printf(
+    "命令行参数：\n"
+    "  -connect [<主机[::端口]>]            - 让服务端反向连接到正在监听的查看器。\n"
+    "  -disconnect                          - 断开服务端上的所有客户端。\n"
+    "  -register <选项...>                 - 把 VNC 服务端注册成系统服务。\n"
+    "  -unregister                          - 从系统服务列表里移除 VNC 服务端。\n"
+    "  -start                               - 启动 VNC 服务端系统服务。\n"
+    "  -stop                                - 停止 VNC 服务端系统服务。\n"
+    "  -status                              - 查询 VNC 服务当前状态。\n"
+    "  -help                                - 显示这份用法说明。\n"
+    "  -noconsole                           - 无控制台运行（不输出到 stderr/stdout）\n"
+    "  <参数名>=<值>                       - 设置指定的配置项。\n"
+    "    （命令行指定的参数会覆盖其它配置方式设置的值。）\n");
+  printf("\n%s\n", "可用的日志名称：");
   LogWriter::listLogWriters();
-  printf("\n%s\n", _("Log destinations:"));
+  printf("\n%s\n", "日志输出目标：");
   Logger::listLoggers();
-  printf("\n%s\n", _("Available configuration parameters:"));
+  printf("\n%s\n", "可用的配置参数：");
   Configuration::listParams(79, 14);
 }
 
@@ -124,29 +131,29 @@ static void processParams(int argc, char** argv) {
             host = ancd.getHostName();
         }
         if (host != nullptr) {
-          HWND hwnd = FindWindow(nullptr, "winvnc::IPC_Interface");
+          HWND hwnd = FindWindow(nullptr, IPC_WINDOW_TITLE);
           if (!hwnd)
-            throw std::runtime_error(_("Unable to locate existing VNC Server"));
+            throw std::runtime_error("找不到正在运行的 VNC 服务端");
           COPYDATASTRUCT copyData;
           copyData.dwData = 1; // *** AddNewClient
           copyData.cbData = strlen(host);
           copyData.lpData = (void*)host;
           printf(_("Sending connect request to VNC Server...\n"));
           if (!SendMessage(hwnd, WM_COPYDATA, 0, (LPARAM)&copyData))
-            MsgBoxOrLog(_("Connection failed."), true);
+            MsgBoxOrLog("连接失败。", true);
         }
       } else if (strcasecmp(argv[i], "-disconnect") == 0) {
         runServer = false;
-        HWND hwnd = FindWindow(nullptr, "winvnc::IPC_Interface");
+        HWND hwnd = FindWindow(nullptr, IPC_WINDOW_TITLE);
         if (!hwnd)
-          throw std::runtime_error(_("Unable to locate existing VNC Server"));
+          throw std::runtime_error("找不到正在运行的 VNC 服务端");
         COPYDATASTRUCT copyData;
         copyData.dwData = 2; // *** DisconnectClients
         copyData.lpData = nullptr;
         copyData.cbData = 0;
         printf(_("Sending disconnect request to VNC Server...\n"));
         if (!SendMessage(hwnd, WM_COPYDATA, 0, (LPARAM)&copyData))
-          MsgBoxOrLog(_("Failed to disconnect clients."), true);
+          MsgBoxOrLog("断开客户端失败。", true);
       } else if (strcasecmp(argv[i], "-start") == 0) {
         printf(_("Attempting to start service...\n"));
         runServer = false;
