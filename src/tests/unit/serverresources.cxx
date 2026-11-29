@@ -279,4 +279,13 @@ TEST(ServerResources, BrandingIsConsistent)
 
   EXPECT_TRUE(contains(exe, "TuPigVNC::IPC_Interface"));
   EXPECT_FALSE(contains(exe, "winvnc::IPC_Interface"));
+
+  /* 嵌入式 manifest 里的程序名：任务管理器、事件查看器、
+     兼容性疑难解答都会读它，显示成别人的品牌很难看。
+     这个坑真踩过：manifest 文件名改了但 RC 里没跟着改，
+     二进制里一直躺着 "TuPigVNC.winvnc4.exe"。 */
+  EXPECT_TRUE(contains(exe, "TuPigVNC.Server"))
+      << "manifest 里的程序名没改过来";
+  EXPECT_FALSE(contains(exe, "winvnc4"))
+      << "二进制里还有 winvnc4 残留（manifest 或别处）";
 }

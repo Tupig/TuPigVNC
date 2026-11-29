@@ -230,9 +230,9 @@ END
 //
 
 #ifdef WIN64
-IDR_MANIFEST            24      DISCARDABLE     "winvnc4.exe.manifest64"
+IDR_MANIFEST            24      DISCARDABLE     "TuPigVNCServer.exe.manifest64"
 #else
-IDR_MANIFEST            24      DISCARDABLE     "winvnc4.exe.manifest"
+IDR_MANIFEST            24      DISCARDABLE     "TuPigVNCServer.exe.manifest"
 #endif
 
 /////////////////////////////////////////////////////////////////////////////

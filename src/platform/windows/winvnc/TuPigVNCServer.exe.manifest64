@@ -3,10 +3,10 @@
 <assemblyIdentity
    version="4.0.0.26"
    processorArchitecture="AMD64"
-   name="TuPigVNC.winvnc4.exe"
+   name="TuPigVNC.Server"
    type="win32"
 />
-<description>.NET control deployment tool</description>
+<description>TuPigVNC 远程桌面服务端</description>
 <dependency>
    <dependentAssembly>
      <assemblyIdentity

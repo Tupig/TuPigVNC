@@ -19,6 +19,13 @@ add_executable(TuPigVNCServer WIN32
 # 否则 TuPigVNC 找不到被控端，共享功能直接不可用。
 set_target_properties(TuPigVNCServer PROPERTIES OUTPUT_NAME "TuPigVNCServer")
 
+# manifest 是 RC 的附属文件，ninja/MSBuild 只跟踪 .rc 本身，
+# 改了 manifest 内容不会触发重编——增量构建会留下旧品牌名。
+# 显式声明依赖，保证改了清单文件就重编资源。
+set_source_files_properties(winvnc.rc PROPERTIES
+  OBJECT_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/TuPigVNCServer.exe.manifest;${CMAKE_CURRENT_SOURCE_DIR}/TuPigVNCServer.exe.manifest64")
+
 # 只有被控端需要「窄字符串按 GBK 编码」。
 #
 # 为什么：它的界面文字最终交给 Win32 的 A 版 API（ListView_InsertColumn、
