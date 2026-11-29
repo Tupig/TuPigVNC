@@ -34,6 +34,10 @@
 
 #include <windows.h>
 
+/* 共享的 IPC 窗口标题常量。用相对路径 include，测试目录不在 winvnc 的
+   include 搜索路径里。 */
+#include "../../platform/windows/winvnc/IpcWindowTitle.h"
+
 #include <algorithm>
 #include <fstream>
 #include <string>
@@ -294,14 +298,17 @@ TEST(ServerResources, BrandingIsConsistent)
   auto exe = readFile(TUPIGVNC_SERVER_EXE);
   ASSERT_FALSE(exe.empty());
 
-  /* 这个字符串必须出现至少两次：STrayIcon.cxx 的 SetWindowText 一处、
-     winvnc.cxx 的 IPC_WINDOW_TITLE 一处。只要改一处不改另一处，
-     FindWindow 就找不到窗口，-connect/-disconnect 静默失效。
-     只断言「存在」抓不到这个 bug，必须数出现次数。 */
-  EXPECT_GE(countOccurrences(exe, "TuPigVNC::IPC_Interface"), 2)
-      << "IPC 窗口标题两处不一致：SetWindowText 和 IPC_WINDOW_TITLE "
-         "必须都是 \"TuPigVNC::IPC_Interface\"，否则命令行控制失效";
-  EXPECT_EQ(countOccurrences(exe, "winvnc::IPC_Interface"), 0);
+  /* IPC 窗口标题是 IpcWindowTitle.h 里的单一定义（kIpcWindowTitle），
+     winvnc.cxx 的 FindWindow 和 STrayIcon.cxx 的 SetWindowText 共享它。
+     直接测常量本身的值——这是编译期契约，可移植，不依赖二进制里
+     字符串被合并几次（MinGW 存 2 份、MSVC 合并成 1 份，数次数必然假失败）。
+
+     为什么要单独测这个常量：两个 TU 曾各写一份字面量，改一处漏一处，
+     FindWindow 就找不到窗口。现在共用一个 constexpr，从架构上不可能
+     不一致；这条断言确保这个常量本身带对品牌、不是空串或残留旧名。 */
+  EXPECT_STREQ(winvnc::kIpcWindowTitle, "TuPigVNC::IPC_Interface");
+  EXPECT_EQ(countOccurrences(exe, "winvnc::IPC_Interface"), 0)
+      << "二进制里还有旧 IPC 标题 winvnc::IPC_Interface";
 
   /* 嵌入式 manifest 里的程序名：任务管理器、事件查看器、
      兼容性疑难解答都会读它，显示成别人的品牌很难看。

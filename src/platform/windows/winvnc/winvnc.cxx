@@ -27,6 +27,7 @@
 #include "VNCServerWin32.h"
 #include "VNCServerService.h"
 #include "AddNewClientDialog.h"
+#include "IpcWindowTitle.h"
 
 #include <core/Logger_file.h>
 #include <core/Logger_stdio.h>
@@ -49,13 +50,6 @@ using namespace win32;
 static LogWriter vlog("main");
 
 const char* rfb::win32::AppName = "TuPigVNC Server";
-
-/*
- * IPC 窗口标题：命令行（-connect / -disconnect）用 FindWindow 靠这个
- * 字符串找到正在运行的服务端。必须和 STrayIcon.cxx 里 SetWindowText
- * 设置的完全一致，改一处就得改两处——不一致的后果是命令行控制静默失效。
- */
-static const char* IPC_WINDOW_TITLE = "TuPigVNC::IPC_Interface";
 
 
 extern bool runAsService;
@@ -131,7 +125,7 @@ static void processParams(int argc, char** argv) {
             host = ancd.getHostName();
         }
         if (host != nullptr) {
-          HWND hwnd = FindWindow(nullptr, IPC_WINDOW_TITLE);
+          HWND hwnd = FindWindow(nullptr, kIpcWindowTitle);
           if (!hwnd)
             throw std::runtime_error("找不到正在运行的 VNC 服务端");
           COPYDATASTRUCT copyData;
@@ -144,7 +138,7 @@ static void processParams(int argc, char** argv) {
         }
       } else if (strcasecmp(argv[i], "-disconnect") == 0) {
         runServer = false;
-        HWND hwnd = FindWindow(nullptr, IPC_WINDOW_TITLE);
+        HWND hwnd = FindWindow(nullptr, kIpcWindowTitle);
         if (!hwnd)
           throw std::runtime_error("找不到正在运行的 VNC 服务端");
         COPYDATASTRUCT copyData;

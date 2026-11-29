@@ -25,6 +25,7 @@
 #include "STrayIcon.h"
 #include "VNCServerService.h"
 #include "resource.h"
+#include "IpcWindowTitle.h"
 
 #include <core/Configuration.h>
 #include <core/LogWriter.h>
@@ -80,10 +81,10 @@ public:
     vncConfig("vncconfig.exe", isServiceProcess() ? "-noconsole -service" : "-noconsole"),
     vncConnect("TuPigVNCServer.exe", "-noconsole -connect"), thread(t) {
 
-    // IPC 窗口标题：这是进程间通信用 FindWindow 找的标识，
-    // 带品牌名，别处找这个窗口时必须用同一个字符串
-    // （见 winvnc.cxx 的 IPC_WINDOW_TITLE）。
-    SetWindowText(getHandle(), "TuPigVNC::IPC_Interface");
+    // IPC 窗口标题：这是进程间通信用 FindWindow 找的标识。
+    // 用共享常量（IpcWindowTitle.h），和 winvnc.cxx 的 FindWindow 一处定义，
+    // 物理上不可能不一致。
+    SetWindowText(getHandle(), kIpcWindowTitle);
 
     SetTimer(getHandle(), 1, 3000, nullptr);
     PostMessage(getHandle(), WM_TIMER, 1, 0);
