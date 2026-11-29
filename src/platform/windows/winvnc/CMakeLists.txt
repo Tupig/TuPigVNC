@@ -19,12 +19,40 @@ add_executable(TuPigVNCServer WIN32
 # 否则 TuPigVNC 找不到被控端，共享功能直接不可用。
 set_target_properties(TuPigVNCServer PROPERTIES OUTPUT_NAME "TuPigVNCServer")
 
-# manifest 是 RC 的附属文件，ninja/MSBuild 只跟踪 .rc 本身，
-# 改了 manifest 内容不会触发重编——增量构建会留下旧品牌名。
-# 显式声明依赖，保证改了清单文件就重编资源。
-set_source_files_properties(winvnc.rc PROPERTIES
-  OBJECT_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/TuPigVNCServer.exe.manifest;${CMAKE_CURRENT_SOURCE_DIR}/TuPigVNCServer.exe.manifest64")
+# manifest 改动的增量构建：让 .rc 自己 include 一个依赖声明头。
+#
+# 为什么绕这么一圈：manifest 是 RC 的附属文件，构建系统不会因为
+# 它变了就重编 .rc，增量构建会留下旧品牌名（实测：改了
+# name="TuPigVNC.Server" 后 ninja 报 "no work to do"）。
+#
+# 为什么不用 OBJECT_DEPENDS：官方文档说 Visual Studio 生成器和
+# Xcode「cannot implement such compilation dependencies」。CI 正是
+# 用 MSVC/VS 生成器，那条属性在 CI 上完全无效。
+#
+# 完整链路：
+#   改 manifest → CMAKE_CONFIGURE_DEPENDS 触发重配
+#   → 重新算内容哈希 → 生成的头文件变了
+#   → RC 的 #include 依赖发现头文件更新 → 重编资源
+# 两种生成器（Ninja / VS）都走这条链路。
+set(_manifest_files
+  "${CMAKE_CURRENT_SOURCE_DIR}/TuPigVNCServer.exe.manifest"
+  "${CMAKE_CURRENT_SOURCE_DIR}/TuPigVNCServer.exe.manifest64")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_manifest_files})
+
+# 把两个 manifest 的内容各算一个哈希，写进生成的头文件。
+# 只要 manifest 改了，哈希就变，头文件就变，RC 就重编。
+set(_manifest_digest "")
+foreach(_m IN LISTS _manifest_files)
+  file(READ "${_m}" _content)
+  string(SHA256 _hash "${_content}")
+  string(APPEND _manifest_digest "${_hash};")
+endforeach()
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/manifest-deps.h.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/manifest-deps.h"
+  @ONLY)
+unset(_manifest_digest)
+unset(_manifest_files)
 
 # 只有被控端需要「窄字符串按 GBK 编码」。
 #
@@ -48,6 +76,8 @@ endif()
 
 target_include_directories(TuPigVNCServer PUBLIC ${CMAKE_BINARY_DIR}/src/platform/windows)
 target_include_directories(TuPigVNCServer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# manifest-deps.h 生成在构建目录，windres 要能找到它。
+target_include_directories(TuPigVNCServer PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(TuPigVNCServer PRIVATE rfbserver rfb rfb_win32 network rdr)
 target_link_libraries(TuPigVNCServer PRIVATE ws2_32)
 

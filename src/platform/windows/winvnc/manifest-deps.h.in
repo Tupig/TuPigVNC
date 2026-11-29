@@ -1,0 +1,11 @@
+/*
+ * 自动生成的依赖声明，不要手改。
+ *
+ * 存在意义：让构建系统知道「改了 manifest 就得重编 .rc」。
+ * winvnc.rc 会 #include 本文件；下面的哈希由 CMakeLists 按
+ * TuPigVNCServer.exe.manifest{,64} 的内容算出，manifest 一变
+ * 哈希就变，本文件就变，RC 就会重编。两种生成器都认这套。
+ *
+ * 对应 manifest 内容哈希（两个文件用分号隔开）：
+ * @_manifest_digest@
+ */

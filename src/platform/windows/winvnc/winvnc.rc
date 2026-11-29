@@ -3,6 +3,14 @@
 #include "resource.h"
 #include "resdefs.h"
 
+/*
+ * 依赖声明：让构建系统知道改了 manifest 就要重编本资源。
+ * 内容由 CMakeLists 按 manifest 的哈希生成，见 manifest-deps.h.in。
+ * 不放这里的话，增量构建不会因为 manifest 变化而重编，
+ * 装出来的程序还带着旧品牌名（这个坑真踩过）。
+ */
+#include "manifest-deps.h"
+
 #define APSTUDIO_READONLY_SYMBOLS
 /////////////////////////////////////////////////////////////////////////////
 //
