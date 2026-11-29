@@ -153,13 +153,16 @@ public:
   /* ---- 富格式剪贴板 ---- */
 
   /* 取某个格式的数据副本（线程安全）。没有数据返回空。
-     formatIndex 0..4 对应 UTF8/RTF/HTML/DIB/Files。 */
-  std::vector<uint8_t> getRemoteClipboard(int formatIndex) const;
+     formatFlag 是位标志 VNC_CLIPBOARD_*（1<<0..4，和 rfb 一致），
+     内部再换算成下标访问数组。 */
+  std::vector<uint8_t> getRemoteClipboard(int formatFlag) const;
   uint32_t getRemoteClipboardMask() const;
 
   /* 用扩展剪贴板的 Provide 动作发送指定格式数据。
-     返回 false 表示服务器不支持（应回退纯文本）。 */
-  bool sendExtendedClipboard(int formatIndex, const uint8_t* data, size_t len);
+     formatFlag 是单个格式位（1<<0..4）。写操作投到事件循环线程执行，
+     避免和键鼠/帧请求交错破坏协议流。返回 false 表示服务器不支持
+     （应回退纯文本）或参数非法。 */
+  bool sendExtendedClipboard(int formatFlag, const uint8_t* data, size_t len);
 
 private:
   /* ===== 事件循环 ===== */

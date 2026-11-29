@@ -251,7 +251,10 @@ VNC_API size_t vnc_get_clipboard_data(VncSession* s, int format,
                                        uint8_t* buf, size_t capacity)
 {
   try {
-    if (s == nullptr || format < 0 || format >= 5)
+    /* format 是位标志（VNC_CLIPBOARD_* = 1<<0..4），不是下标。
+       校验范围是 1..16；具体是否是单个 2 的幂由 getRemoteClipboard
+       内部再判。 */
+    if (s == nullptr || format <= 0 || format > (1 << 4))
       return 0;
     const std::vector<uint8_t> data = s->getRemoteClipboard(format);
     if (data.empty())
@@ -282,7 +285,8 @@ VNC_API int vnc_send_clipboard_data(VncSession* s, int format,
   try {
     if (s == nullptr || data == nullptr || len == 0)
       return 0;
-    if (format < 0 || format >= 5)
+    /* format 是位标志（1<<0..4），不是下标。 */
+    if (format <= 0 || format > (1 << 4))
       return 0;
     return s->sendExtendedClipboard(format, data, len) ? 1 : 0;
   } catch (...) {

@@ -209,12 +209,15 @@
         · 左边一行状态（含握手/错误提示），右边缩放模式和常用开关
         · 不参与布局，画面永远顶满整个窗口
         · 全屏时同样在，退出全屏也是这一条
-     内层 StackPanel 不拦截鼠标，点画面照样能操作远程；
-     只有文字链接式的按钮可点。
+     浮层有非空背景，会命中测试，所以它自己会吞掉底边的鼠标事件。
+     为让远端任务栏/托盘仍可操作，这里把鼠标事件转发给画面的处理器
+     （见 StatusOverlay_*），只有「查看状态」按钮例外。
    -->
    <Border x:Name="StatusOverlay" VerticalAlignment="Bottom" HorizontalAlignment="Stretch"
            Background="#C0101010" BorderBrush="#2EFFFFFF" BorderThickness="0,1,0,0"
-           Padding="10,4" TextOptions.TextFormattingMode="Display">
+           Padding="10,4" TextOptions.TextFormattingMode="Display"
+           MouseMove="StatusOverlay_MouseMove" MouseDown="StatusOverlay_MouseDown"
+           MouseUp="StatusOverlay_MouseUp" MouseWheel="StatusOverlay_MouseWheel">
     <Grid>
      <Grid.ColumnDefinitions>
       <ColumnDefinition Width="*"/>

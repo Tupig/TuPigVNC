@@ -142,25 +142,28 @@ internal sealed class ClipboardBridge : IDisposable
         if (_lastRemoteHash is { } hash && HashEquals(hash, text))
             return;
 
-        // 富格式优先：远端支持扩展剪贴板时先发 HTML（保留排版/链接），
-        // 发不出去再退回纯文本。RTF 同理。这样从浏览器复制的内容
-        // 到远端还带着格式，而不是被剥成一行行纯文字。
-        if (TryPushRichFormat())
-            return;
-
+        // 先发纯文本：这是任何对端都能消费的兜底。
+        // 为什么不能只发富格式：标准 TigerVNC 服务端的 clipboardProvide
+        // 开头就 `if (!(flags & clipboardUTF8)) return;`——只带 HTML/RTF
+        // 位的 Provide 会被整条丢弃，连纯文本都进不了对端剪贴板，
+        // 往 Notepad 粘贴是空的。所以文本必须单独发，富格式只当增强。
         _session.SendClipboard(text);
+
+        // 再尝试富格式：对不支持的对端是无害 no-op（不覆盖已发的文本）。
+        TryPushRichFormat();
     }
 
     /// <summary>
-    /// 尝试把本地剪贴板的富格式发到远端。成功返回 true。
-    /// 不支持扩展剪贴板的服务器会返回 false，调用方回退纯文本。
+    /// 尝试把本地剪贴板的富格式发到远端。
+    /// 注意：标准 TigerVNC 服务端只消费 UTF8 段，富格式段会被忽略；
+    /// 这里只对能识别富格式的对端有意义，纯文本已在调用方单独发过。
     /// </summary>
-    private bool TryPushRichFormat()
+    private void TryPushRichFormat()
     {
         try
         {
             var data = Clipboard.GetDataObject();
-            if (data is null) return false;
+            if (data is null) return;
 
             // HTML 优先（网页复制最常见的富格式）。
             if (data.GetDataPresent(DataFormats.Html))
@@ -169,29 +172,28 @@ internal sealed class ClipboardBridge : IDisposable
                 if (data.GetData(DataFormats.Html) is string html && html.Length > 0)
                 {
                     byte[] bytes = Encoding.UTF8.GetBytes(html);
-                    if (_session.SendClipboardData(VncSession.ClipboardHtml, bytes))
-                        return true;
+                    _session.SendClipboardData(VncSession.ClipboardHtml, bytes);
                 }
             }
 
             // RTF 次之（Word 等办公软件）。
+            // 为什么用 Latin1 而不是 ASCII：RTF 里可能有原始高位字节
+            // （é、带重音的拉丁字母等），ASCII 会把它们全压成 '?'，
+            // 远端拿到损坏的 RTF。Latin1 原样保留 0..255。
             if (data.GetDataPresent(DataFormats.Rtf))
             {
                 if (data.GetData(DataFormats.Rtf) is string rtf && rtf.Length > 0)
                 {
-                    byte[] bytes = Encoding.ASCII.GetBytes(rtf);
-                    if (_session.SendClipboardData(VncSession.ClipboardRtf, bytes))
-                        return true;
+                    byte[] bytes = Encoding.Latin1.GetBytes(rtf);
+                    _session.SendClipboardData(VncSession.ClipboardRtf, bytes);
                 }
             }
         }
         catch (Exception ex)
         {
-            // 剪贴板被占用或格式读取失败时静默退回纯文本。
+            // 剪贴板被占用或格式读取失败时静默跳过（纯文本已发过）。
             Debug.WriteLine($"[clipboard] 富格式发送失败：{ex.GetType().Name}");
         }
-
-        return false;
     }
 
     private void OnRemoteClipboard(string text)

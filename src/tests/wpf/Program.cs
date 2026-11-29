@@ -314,10 +314,17 @@ internal static partial class Program
     private static void TestReleaseVersionFormatting()
     {
         // FormatPublishedAt：ISO 时间转本地可读日期，坏输入不能抛。
+        // 断言必须按本地时区算：实现用了 ToLocalTime()，直接比 "2026-11-29"
+        // 会在 UTC-7 以西的机器上假失败（那个时刻在当地已是 11-28）。
         var fmt = typeof(MainWindow).GetMethod("FormatPublishedAt",
             System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
         string iso = (string)fmt.Invoke(null, new object[] { "2026-11-29T06:36:39Z" })!;
-        Expect("ISO 时间可解析", iso.StartsWith("2026-11-29"), iso);
+        string expectLocal = DateTime.Parse("2026-11-29T06:36:39Z",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal |
+            System.Globalization.DateTimeStyles.AssumeUniversal)
+            .ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+        Expect("ISO 时间可解析（按本地时区）", iso == expectLocal, $"{iso} vs {expectLocal}");
         Expect("空时间显示「日期未知」",
                (string)fmt.Invoke(null, new object[] { "" })! == "日期未知");
         Expect("垃圾时间原样返回",

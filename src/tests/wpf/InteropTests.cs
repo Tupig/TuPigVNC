@@ -79,6 +79,32 @@ internal static partial class Program
                 Expect("非法格式号返回 null", session.GetClipboardData(99) is null);
                 Expect("负数格式号返回 null", session.GetClipboardData(-1) is null);
 
+                // 格式常量必须是「单个 2 的幂且 ≤16」的位标志。
+                // 这是 ABI 契约：原生按位标志（1<<0..4）解释，和 rfb 一致。
+                // 曾出现原生当「数组下标」处理的 bug——传 HTML(4) 被错成
+                // Files 位、RTF(2) 被错成 HTML 位。这里直接锁常量本身。
+                foreach (var (name, value) in new[]
+                {
+                    ("Utf8", VncSession.ClipboardUtf8),
+                    ("Rtf", VncSession.ClipboardRtf),
+                    ("Html", VncSession.ClipboardHtml),
+                    ("Dib", VncSession.ClipboardDib),
+                    ("Files", VncSession.ClipboardFiles),
+                })
+                {
+                    Expect($"{name} 是单个 2 的幂", value > 0 && (value & (value - 1)) == 0,
+                           value.ToString());
+                    Expect($"{name} 不超过 16（5 种格式）", value <= (1 << 4), value.ToString());
+                }
+                // 5 个格式位必须两两不同（不能有重复常量）。
+                var flags = new[]
+                {
+                    VncSession.ClipboardUtf8, VncSession.ClipboardRtf,
+                    VncSession.ClipboardHtml, VncSession.ClipboardDib,
+                    VncSession.ClipboardFiles,
+                };
+                Expect("5 个格式位互不相同", flags.Distinct().Count() == 5);
+
                 // CopyFrame 未连接应返回 null 而不是抛。
                 var frame = session.CopyFrame(out int w, out int h);
                 Expect("未连接无帧可拷", frame is null, frame is null ? "null" : $"{frame.Length} 字节");

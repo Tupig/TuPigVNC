@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -607,6 +608,55 @@ public partial class SessionWindow : Window
         }
         e.Handled = true;
     }
+
+    // ---- 底部状态浮层的鼠标转发 ----
+    //
+    // 浮层有非空背景，会命中测试，盖住画面底边一条。若不转发，点击
+    // 远端任务栏 / 托盘区域就没反应（全屏时尤其明显）。这里把事件
+    // 交给画面处理器，坐标由 MapPoint 自己的 GetPosition(DesktopImage)
+    // 算，和 sender 无关，转发后位置正确。
+    //
+    // 例外：「查看状态」按钮和性能浮层在同一片区域，但它们是独立控件，
+    // 点它们时 OriginalSource 落在按钮子树内，这里跳过，交给按钮自己。
+
+    private static bool IsFromStatusButton(object source)
+    {
+        return source is DependencyObject node && FindAncestor<Button>(node) is not null;
+    }
+
+    private static T? FindAncestor<T>(DependencyObject node) where T : DependencyObject
+    {
+        for (var cur = node; cur is not null; cur = VisualTreeHelper.GetParent(cur))
+            if (cur is T match) return match;
+        return null;
+    }
+
+    private void StatusOverlay_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (IsFromStatusButton(e.OriginalSource)) return;
+        Desktop_MouseMove(sender, e);
+    }
+
+    private void StatusOverlay_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (IsFromStatusButton(e.OriginalSource)) return;
+        // 转发的按下事件要建立鼠标捕获，否则拖动选择、拖拽会断。
+        DesktopImage.CaptureMouse();
+        Desktop_MouseDown(sender, e);
+    }
+
+    private void StatusOverlay_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (IsFromStatusButton(e.OriginalSource)) return;
+        Desktop_MouseUp(sender, e);
+    }
+
+    private void StatusOverlay_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (IsFromStatusButton(e.OriginalSource)) return;
+        Desktop_MouseWheel(sender, e);
+    }
+
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
         if (_closing || _viewOnly || !DesktopImage.IsKeyboardFocused) return;

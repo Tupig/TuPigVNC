@@ -578,6 +578,10 @@ public partial class MainWindow : Window
             AuthPassword.Clear();
             AuthUser.Clear();
             AuthPanel.Visibility = Visibility.Collapsed;
+            // 兜底：任何路径（信任确认后自动登录、服务器不要密码、
+            // 认证失败）收起面板后都把撑高的窗口还原，否则会话期
+            // 一直比正常高一截，下次连接还会继续往上叠。
+            ShrinkAfterOverlay();
             _connectionCancellation = null;
             _connecting = false;
             SetConnectingControls(false);
@@ -699,6 +703,10 @@ public partial class MainWindow : Window
         var response = _trust;
         _trust = null;
         TrustPanel.Visibility = Visibility.Collapsed;
+        // 信任面板收起后可能不再弹认证表单（记住的凭据 / 无密码），
+        // 那样 ConnectAsync 的 finally 之前高度还停在撑高状态。
+        // 这里主动还原一次（幂等：没撑高时是 no-op）。
+        ShrinkAfterOverlay();
         SetStatus("正在使用本次确认的身份", "AccentBrush");
         response.TrySetResult(true);
     }
@@ -1283,10 +1291,16 @@ public partial class MainWindow : Window
             ? string.Join("\n", _releaseLines.Skip(start).Take(count))
             : "该版本没有提供更新说明。";
 
-        // 只有一页时不该显示「1 / 1」这种噪音。
-        ReleasePageInfo.Text = pageCount > 1 ? $"{_releasePage + 1} / {pageCount}" : "—";
-        ReleasePrev.IsEnabled = _releasePage > 0;
-        ReleaseNext.IsEnabled = _releasePage < pageCount - 1;
+        // 只有一页时不该显示「1 / 1」这种噪音，分页器整条收起。
+        // XAML 里默认 Collapsed，这里必须显式切回 Visible，否则多页
+        // 说明永远翻不了页（分页器是死 UI）。
+        if (ReleasePager is not null)
+        {
+            ReleasePager.Visibility = pageCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+            ReleasePageInfo.Text = pageCount > 1 ? $"{_releasePage + 1} / {pageCount}" : "—";
+            ReleasePrev.IsEnabled = _releasePage > 0;
+            ReleaseNext.IsEnabled = _releasePage < pageCount - 1;
+        }
     }
 
     private void ReleasePrev_Click(object sender, RoutedEventArgs e)

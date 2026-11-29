@@ -146,6 +146,23 @@ bool contains(const Bytes& haystack, const char* ascii)
   return contains(haystack, needle);
 }
 
+/* 子串出现次数。用于「两处常量必须一致」这类断言：只查存在性抓不到
+   「改一处漏一处」，数次数才能。 */
+size_t countOccurrences(const Bytes& haystack, const char* ascii)
+{
+  Bytes needle(ascii, ascii + std::char_traits<char>::length(ascii));
+  if (needle.empty())
+    return 0;
+  size_t count = 0;
+  auto it = haystack.begin();
+  while ((it = std::search(it, haystack.end(), needle.begin(), needle.end()))
+         != haystack.end()) {
+    ++count;
+    it += needle.size();
+  }
+  return count;
+}
+
 }  // namespace
 
 /*
@@ -277,8 +294,14 @@ TEST(ServerResources, BrandingIsConsistent)
   auto exe = readFile(TUPIGVNC_SERVER_EXE);
   ASSERT_FALSE(exe.empty());
 
-  EXPECT_TRUE(contains(exe, "TuPigVNC::IPC_Interface"));
-  EXPECT_FALSE(contains(exe, "winvnc::IPC_Interface"));
+  /* 这个字符串必须出现至少两次：STrayIcon.cxx 的 SetWindowText 一处、
+     winvnc.cxx 的 IPC_WINDOW_TITLE 一处。只要改一处不改另一处，
+     FindWindow 就找不到窗口，-connect/-disconnect 静默失效。
+     只断言「存在」抓不到这个 bug，必须数出现次数。 */
+  EXPECT_GE(countOccurrences(exe, "TuPigVNC::IPC_Interface"), 2)
+      << "IPC 窗口标题两处不一致：SetWindowText 和 IPC_WINDOW_TITLE "
+         "必须都是 \"TuPigVNC::IPC_Interface\"，否则命令行控制失效";
+  EXPECT_EQ(countOccurrences(exe, "winvnc::IPC_Interface"), 0);
 
   /* 嵌入式 manifest 里的程序名：任务管理器、事件查看器、
      兼容性疑难解答都会读它，显示成别人的品牌很难看。

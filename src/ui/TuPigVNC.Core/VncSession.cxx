@@ -32,6 +32,7 @@
 #include <rdr/OutStream.h>
 
 #include <rfb/CMsgWriter.h>
+#include <rfb/clipboardTypes.h>
 #include <rfb/Exception.h>
 #include <rfb/PixelBuffer.h>
 #include <rfb/PixelFormat.h>
@@ -1376,12 +1377,36 @@ void VncSession::clipboardProvide(uint32_t flags, const size_t* lengths,
   rfb::CConnection::clipboardProvide(flags, lengths, data);
 }
 
-std::vector<uint8_t> VncSession::getRemoteClipboard(int formatIndex) const
+namespace {
+/* 把 0..4 的格式下标换算成位标志（1<<index）。ABI 对外统一用位标志，
+   和 rfb 协议、C# 常量保持一致；内部数组按下标存，需要时再换算。 */
+constexpr uint32_t clipboardFlagOf(int index) { return 1u << index; }
+
+/* 位标志换算回下标：只接受单个 2 的幂（<= 1<<4），否则返回 -1。
+   为什么要校验：外部的 format 是位标志，传进来可能带多个位或越界，
+   直接 ctz 会把「HTML|RTF」这种当 HTML 处理，语义就错了。 */
+int clipboardIndexFromFlag(int flag)
 {
-  if (formatIndex < 0 || formatIndex >= 5)
+  if (flag <= 0 || flag > (1 << 4))
+    return -1;
+  if ((flag & (flag - 1)) != 0)   // 不是单个 2 的幂
+    return -1;
+  int index = 0;
+  while (!(flag & 1)) {
+    flag >>= 1;
+    ++index;
+  }
+  return index;
+}
+}  // namespace
+
+std::vector<uint8_t> VncSession::getRemoteClipboard(int formatFlag) const
+{
+  const int index = clipboardIndexFromFlag(formatFlag);
+  if (index < 0)
     return {};
   std::lock_guard<std::mutex> guard(remoteClipboard_.lock);
-  return remoteClipboard_.data[formatIndex];
+  return remoteClipboard_.data[index];
 }
 
 uint32_t VncSession::getRemoteClipboardMask() const
@@ -1390,25 +1415,38 @@ uint32_t VncSession::getRemoteClipboardMask() const
   return remoteClipboard_.mask;
 }
 
-bool VncSession::sendExtendedClipboard(int formatIndex, const uint8_t* data,
+bool VncSession::sendExtendedClipboard(int formatFlag, const uint8_t* data,
                                         size_t len)
 {
-  if (formatIndex < 0 || formatIndex >= 5 || data == nullptr || len == 0)
+  const int index = clipboardIndexFromFlag(formatFlag);
+  if (index < 0 || data == nullptr || len == 0)
     return false;
 
-  /* 服务器没协商扩展剪贴板时不能发 Provide——协议上对方不认这个
-     消息类型，会把连接搞乱。clipboardFlags() 非零说明对方支持。
-     调用方应回退到纯文本。 */
-  if (server.clipboardFlags() == 0)
+  /* 服务器没协商「提供」动作时不能发 Provide——协议上对方不认这个
+     消息类型，会把连接搞乱。clipboardProvide 是能力位（1<<28），
+     和格式位（1<<0..4）不是一回事，必须查它。调用方应回退到纯文本。
+     这个预检可以同步做（只读 server 状态）。 */
+  if (!(server.clipboardFlags() & rfb::clipboardProvide))
     return false;
 
-  try {
-    const uint32_t flag = 1u << formatIndex;
-    writer()->writeClipboardProvide(flag, &len, &data);
-    return true;
-  } catch (...) {
-    return false;
-  }
+  /* 真正写 socket 必须投到事件循环线程：CMsgWriter 是单线程设计、
+     无锁。UI 线程（本地剪贴板变化走 WndProc）直接写会和事件循环线程
+     正在发的键鼠/帧请求交错，损坏协议流。和其它出站操作一样走
+     enqueue，并在循环内复查连接状态。 */
+  const uint32_t flag = clipboardFlagOf(index);
+  std::vector<uint8_t> payload(data, data + len);
+  enqueue([this, flag, payload = std::move(payload)]() {
+    if (state() != RFBSTATE_NORMAL)
+      return;
+    const size_t n = payload.size();
+    const uint8_t* p = payload.data();
+    try {
+      writer()->writeClipboardProvide(flag, &n, &p);
+    } catch (...) {
+      // 写失败交给上层断线处理，这里不抛（在事件循环里）
+    }
+  });
+  return true;
 }
 
 /* 扩展剪贴板：服务器请求我们发送本地剪贴板。 */
