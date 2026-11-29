@@ -19,6 +19,26 @@ add_executable(TuPigVNCServer WIN32
 # 否则 TuPigVNC 找不到被控端，共享功能直接不可用。
 set_target_properties(TuPigVNCServer PROPERTIES OUTPUT_NAME "TuPigVNCServer")
 
+# 只有被控端需要「窄字符串按 GBK 编码」。
+#
+# 为什么：它的界面文字最终交给 Win32 的 A 版 API（ListView_InsertColumn、
+# SetWindowTextA 等），这些 API 把 char* 当系统 ANSI 代码页解释，
+# 简体中文 Windows 就是 GBK（CP936）。如果窄字符串是 UTF-8，
+# 中文界面会显示成「鎺у埗闈㈡澘」这种乱码，而且编译期完全看不出来。
+#
+# 为什么不能全局设：TuPigVNC.Core 把中文错误信息通过 LPUTF8Str
+# 传给 C#，全局设 GBK 会让那些信息变成乱码。所以只在本目标开。
+#
+# 两个编译器的写法不同：
+#   · MinGW 用 -fexec-charset=GBK
+#   · MSVC 的 /utf-8 等价于 source+execution 都用 UTF-8（错），
+#     必须拆开，用 /execution-charset:.936（点+代码页是 MSVC 的语法）
+if(MSVC)
+  target_compile_options(TuPigVNCServer PRIVATE /execution-charset:.936)
+else()
+  target_compile_options(TuPigVNCServer PRIVATE -fexec-charset=GBK)
+endif()
+
 target_include_directories(TuPigVNCServer PUBLIC ${CMAKE_BINARY_DIR}/src/platform/windows)
 target_include_directories(TuPigVNCServer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(TuPigVNCServer PRIVATE rfbserver rfb rfb_win32 network rdr)

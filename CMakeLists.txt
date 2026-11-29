@@ -51,29 +51,19 @@ endif()
 
 option(INSTALL_SYSTEMD_UNITS "Install TuPigVNC systemd units" ON)
 
+# 源码编码：源文件全部是 UTF-8（含大量中文注释与字符串），两个编译器
+# 都要按 UTF-8 读，否则 MSVC 会报 C4819、GCC 会乱码。
+#
+# 注意：这里**不设** execution-charset。全局设成 GBK 会误伤
+# TuPigVNC.Core——它把中文错误信息通过 LPUTF8Str（UTF-8）传给 C#，
+# 变成 GBK 就是乱码。GBK 只对被控端的 Win32 A 版 API 需要，
+# 在 winvnc 自己的 CMakeLists 里按目标设置（见该文件）。
 if(MSVC)
   include_directories(BEFORE SYSTEM ${CMAKE_SOURCE_DIR}/src/contrib/msvc/include)
   add_compile_options(/FI msvc_compat.h)
-
-  # 源码全部为 UTF-8（含大量中文注释与字符串）。MSVC 默认使用系统
-  # 代码页（简体中文环境下为 GBK），会把 UTF-8 字节错误解码，轻则
-  # 警告 C4819，重则字符串乱码或编译失败。
-  add_compile_options(/utf-8)
+  add_compile_options(/source-charset:utf-8)
 else()
-  # MinGW/GCC 侧的两件事，必须成对设置：
-  #
-  # 1. -finput-charset=UTF-8：源文件按 UTF-8 读（GCC 默认，写出来是防
-  #    别人改默认值）。
-  # 2. -fexec-charset=GBK：**窄字符串常量**按 GBK 编码生成。
-  #
-  # 为什么是 GBK 而不是 UTF-8：Win32 的 A 版 API（ListView_InsertColumn、
-  # SetWindowTextA、LoadStringA 等）把 char* 当系统 ANSI 代码页解释。
-  # 简体中文 Windows 的 ANSI 就是 GBK（CP936）。如果窄字符串是 UTF-8，
-  # 「控制面板」会变成「鎺у埗闈㈡澘」这种乱码。
-  #
-  # 副作用：代码里若新写中文窄字符串，它会是 GBK 字节——这正是 Win32 API
-  # 想要的。需要 UTF-8 的场景（网络协议、文件）本来就是显式转换的。
-  add_compile_options(-finput-charset=UTF-8 -fexec-charset=GBK)
+  add_compile_options(-finput-charset=UTF-8)
 endif()
 
 if(NOT BUILD_TIMESTAMP)

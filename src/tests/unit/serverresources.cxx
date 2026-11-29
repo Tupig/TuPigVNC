@@ -32,6 +32,8 @@
 
 #include <gtest/gtest.h>
 
+#include <windows.h>
+
 #include <algorithm>
 #include <fstream>
 #include <string>
@@ -39,6 +41,9 @@
 
 #ifndef TUPIGVNC_SERVER_EXE
 #error "TUPIGVNC_SERVER_EXE 必须由 CMake 注入，指向构建出的服务端可执行文件"
+#endif
+#ifndef TUPIGVNC_CORE_DLL
+#error "TUPIGVNC_CORE_DLL 必须由 CMake 注入，指向构建出的 Core DLL"
 #endif
 
 namespace {
@@ -74,46 +79,54 @@ Bytes utf16le(const std::u16string& s)
 }
 
 /*
+ * Unicode 码点 → UTF-8 字节序列（3 字节以内的 BMP 字符）。
+ */
+Bytes utf8(const std::u16string& s)
+{
+  Bytes out;
+  for (char16_t c : s) {
+    if (c < 0x80) {
+      out.push_back((unsigned char)c);
+    } else if (c < 0x800) {
+      out.push_back((unsigned char)(0xC0 | (c >> 6)));
+      out.push_back((unsigned char)(0x80 | (c & 0x3F)));
+    } else {
+      out.push_back((unsigned char)(0xE0 | (c >> 12)));
+      out.push_back((unsigned char)(0x80 | ((c >> 6) & 0x3F)));
+      out.push_back((unsigned char)(0x80 | (c & 0x3F)));
+    }
+  }
+  return out;
+}
+
+/*
  * Unicode 码点 → GBK 字节序列。
  *
- * 为什么硬编码这几个字：测试只需要少数几个汉字，
- * 为此链接 user32 并调用 WideCharToMultiByte 不值当
- * （而且 gtest 目标不该为了一个转换去依赖 Windows SDK 的
- *  locale 行为——CI 上不同系统的 CP936 可能不一致）。
- * 字节值用 Python 的 '中文'.encode('gbk') 算出来核对过。
+ * 用系统 API 而不是硬编码码表：一开始我手抄了一张表，遇到表外的字
+ * 就塞 '?'(0x3F)——结果 Core 测试里 0x3F 必然出现在任何二进制的
+ * 别处，导致「GBK 存在」误报，测试完全失效。
+ * 系统 API 还会自动兜住「码表不全」的情况：转不出来的字返回 0 字节，
+ * 断言自然失败，不会静默通过。
+ *
+ * 936 = 简体中文 GBK 代码页，所有 Windows 都有。
  */
 Bytes gbk(const std::u16string& s)
 {
-  struct Pair { char16_t cp; unsigned char b0, b1; };
-  static const Pair table[] = {
-    { 0x72B6, 0xD7, 0xB4 },  /* 状 */
-    { 0x6001, 0xCC, 0xAC },  /* 态 */
-    { 0x4EC5, 0xBD, 0xF6 },  /* 仅 */
-    { 0x67E5, 0xB2, 0xE9 },  /* 查 */
-    { 0x770B, 0xBF, 0xB4 },  /* 看 */
-    { 0x5B8C, 0xCD, 0xEA },  /* 完 */
-    { 0x5168, 0xC8, 0xAB },  /* 全 */
-    { 0x63A7, 0xBF, 0xD8 },  /* 控 */
-    { 0x5236, 0xD6, 0xC6 },  /* 制 */
-    { 0x505C, 0xCD, 0xA3 },  /* 停 */
-    { 0x6B62, 0xD6, 0xB9 },  /* 止 */
-    { 0x5237, 0xCB, 0xA2 },  /* 刷 */
-    { 0x65B0, 0xD0, 0xC2 },  /* 新 */
-    { 0x672A, 0xCE, 0xB4 },  /* 未 */
-    { 0x77E5, 0xD6, 0xAA },  /* 知 */
-    { 0x5730, 0xB5, 0xD8 },  /* 地 */
-    { 0x5740, 0xD6, 0xB7 },  /* 址 */
-  };
-
   Bytes out;
   for (char16_t c : s) {
-    if (c < 0x80) { out.push_back((unsigned char)c); continue; }
-    bool found = false;
-    for (const auto& p : table) {
-      if (p.cp == c) { out.push_back(p.b0); out.push_back(p.b1); found = true; break; }
+    if (c < 0x80) {
+      out.push_back((unsigned char)c);
+      continue;
     }
-    /* 表里没有的字：留个显眼标记，失败时能看出是「表不全」而非「编码错」。 */
-    if (!found) { out.push_back('?'); }
+    wchar_t w[2] = { (wchar_t)c, 0 };
+    char buf[8] = {0};
+    int n = WideCharToMultiByte(936, 0, w, 1, buf, sizeof(buf), nullptr, nullptr);
+    if (n <= 0) {
+      /* 转不出来：返回空，让断言失败时能看出是「码表问题」。 */
+      return Bytes();
+    }
+    for (int i = 0; i < n; i++)
+      out.push_back((unsigned char)buf[i]);
   }
   return out;
 }
@@ -186,6 +199,41 @@ TEST(ServerResources, StatusStringsAreGbk)
   for (const auto& s : strings) {
     Bytes needle = gbk(s);
     EXPECT_TRUE(contains(exe, needle)) << "GBK 字节未命中，长度 " << needle.size();
+  }
+}
+
+/*
+ * Core DLL 必须保持 UTF-8。
+ *
+ * 为什么单独测这个：Core 的中文错误信息通过 P/Invoke 的
+ * LPUTF8Str 传给 C#，C# 按 UTF-8 解。如果哪天有人把
+ * -fexec-charset=GBK 加到全局（图省事），Core 里的中文就
+ * 变成 GBK，界面上会显示成乱码，但编译和大部分测试都发现不了。
+ *
+ * 这个坑我真踩过：一开始就是全局设 GBK，被 CI 的
+ * StatusStringsAreGbk 挡住之后才发现会误伤 Core。
+ */
+TEST(ServerResources, CoreDllStaysUtf8)
+{
+  auto core = readFile(TUPIGVNC_CORE_DLL);
+  ASSERT_FALSE(core.empty()) << "读不到 Core DLL: " << TUPIGVNC_CORE_DLL;
+
+  const std::u16string strings[] = {
+    u"无法绑定监听端口",
+    u"select 等待连接失败",
+    u"等待反向连接超时",
+  };
+
+  for (const auto& s : strings) {
+    /* UTF-8 必须在 */
+    EXPECT_TRUE(contains(core, utf8(s))) << "Core 里缺少 UTF-8 中文错误信息";
+
+    /* GBK 不能出现 */
+    Bytes gbkBytes = gbk(s);
+    EXPECT_FALSE(gbkBytes.empty()) << "GBK 转换失败（测试自身问题）";
+    EXPECT_FALSE(contains(core, gbkBytes))
+        << "Core 里有 GBK 字节——说明 -fexec-charset=GBK 漏到了全局，"
+           "C# 按 UTF-8 解会乱码";
   }
 }
 

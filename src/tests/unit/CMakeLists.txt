@@ -61,9 +61,10 @@ gtest_discover_tests(emulatemb)
 if(BUILD_WINVNC AND WIN32)
   add_executable(serverresources serverresources.cxx)
   target_link_libraries(serverresources PRIVATE GTest::gtest_main)
-  add_dependencies(serverresources TuPigVNCServer)
+  add_dependencies(serverresources TuPigVNCServer TuPigVNC.Core)
   target_compile_definitions(serverresources PRIVATE
-    TUPIGVNC_SERVER_EXE="$<TARGET_FILE:TuPigVNCServer>")
+    TUPIGVNC_SERVER_EXE="$<TARGET_FILE:TuPigVNCServer>"
+    TUPIGVNC_CORE_DLL="$<TARGET_FILE:TuPigVNC.Core>")
   gtest_discover_tests(serverresources)
 endif()
 
