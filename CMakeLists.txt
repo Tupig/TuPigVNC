@@ -51,19 +51,31 @@ endif()
 
 option(INSTALL_SYSTEMD_UNITS "Install TuPigVNC systemd units" ON)
 
-# 源码编码：源文件全部是 UTF-8（含大量中文注释与字符串），两个编译器
-# 都要按 UTF-8 读，否则 MSVC 会报 C4819、GCC 会乱码。
+# 源码与执行字符集：两个编译器都必须**显式**指定，不能靠默认值。
 #
-# 注意：这里**不设** execution-charset。全局设成 GBK 会误伤
-# TuPigVNC.Core——它把中文错误信息通过 LPUTF8Str（UTF-8）传给 C#，
-# 变成 GBK 就是乱码。GBK 只对被控端的 Win32 A 版 API 需要，
-# 在 winvnc 自己的 CMakeLists 里按目标设置（见该文件）。
+# 为什么必须显式：
+#   · MSVC 默认 source 和 execution 都用「当前用户代码页」
+#     （中文 Windows 是 CP936/GBK，英文 Windows 是 CP1252）。
+#     源文件是 UTF-8，不声明就按 GBK 读，中文直接乱码或报 C4819。
+#     更麻烦的是 execution 默认也是 GBK，编出来的窄字符串
+#     在英文机器上是 '?'、在中文机器上是 GBK——同一份源码
+#     在不同 CI 机器上产出不同字节，问题极难复现。
+#   · MinGW 默认 source 是 UTF-8 但 execution 也是 UTF-8，
+#     同样不能依赖。
+#
+# 所以：全局统一设成 UTF-8（source + execution）。
+#   · 源文件是 UTF-8 ✓
+#   · TuPigVNC.Core 的中文错误信息通过 LPUTF8Str 传给 C#，要 UTF-8 ✓
+#
+# 唯一的例外是被控端 TuPigVNCServer：它的界面文字走 Win32 的 A 版 API
+# （ListView_InsertColumn、SetWindowTextA），那些 API 按系统 ANSI 页
+# 解释 char*，必须是 GBK。它在自己的 CMakeLists 里覆盖（见该文件）。
 if(MSVC)
   include_directories(BEFORE SYSTEM ${CMAKE_SOURCE_DIR}/src/contrib/msvc/include)
   add_compile_options(/FI msvc_compat.h)
-  add_compile_options(/source-charset:utf-8)
+  add_compile_options(/source-charset:utf-8 /execution-charset:utf-8)
 else()
-  add_compile_options(-finput-charset=UTF-8)
+  add_compile_options(-finput-charset=UTF-8 -fexec-charset=UTF-8)
 endif()
 
 if(NOT BUILD_TIMESTAMP)

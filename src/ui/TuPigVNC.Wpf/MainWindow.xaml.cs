@@ -587,18 +587,35 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// 尝试用记住的凭据完成认证。没有可用的返回 null。
+    ///
+    /// 为什么单独抽出来：这是纯逻辑（查存储 + 打标记），不碰界面，
+    /// 可以直接单测。放在 <see cref="RequestCredentials"/> 里的话，
+    /// 测试一旦走到「没有凭据」分支就会卡在弹表单的异步等待上
+    /// ——那个分支要消息泵才推进，测试进程没有，直接死锁。
+    ///
+    /// 地址必须用 <c>_authAddress</c> 而不是 <c>_connectedAddress</c>：
+    /// 后者要等握手成功才有值，而认证正是握手过程中发生的，
+    /// 用它会永远查不到已保存的密码（这个 bug 真出现过）。
+    /// </summary>
+    private (string User, string Password)? TryUseRememberedCredentials()
+    {
+        // 已经试过一次就不再试：服务器拒绝后必须让用户手动改密码，
+        // 否则会拿同一份错密码反复重试。
+        if (_credentialRetried) return null;
+        if (_authAddress is not { Length: > 0 } address) return null;
+        if (CredentialStore.Load(address) is not { } saved) return null;
+
+        _credentialRetried = true;
+        return saved;
+    }
+
     private (string User, string Password)? RequestCredentials(string host, bool secure, bool needsUser, bool needsPassword, CancellationToken token)
     {
         // 先看有没有记住的凭据。有的话直接返回，不打扰用户。
-        // 服务器拒绝时核心会再调一次，那时 _credentialRetried 为 true，改走表单。
-        // 必须用 _authAddress 而不是 _connectedAddress：后者要等握手成功才有值，
-        // 而这里正是握手过程中被调用，用它会永远查不到已保存的密码。
-        if (!_credentialRetried && _authAddress is { Length: > 0 } address
-            && CredentialStore.Load(address) is { } saved)
-        {
-            _credentialRetried = true;
-            return saved;
-        }
+        if (TryUseRememberedCredentials() is { } remembered)
+            return remembered;
 
         var response = new TaskCompletionSource<(string User, string Password)?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Dispatcher.InvokeAsync(() =>

@@ -414,43 +414,54 @@ internal static partial class Program
 
         /// <summary>
         /// 回归用例：认证回调在握手**过程中**触发，那时 _connectedAddress 还是空串。
-        /// 之前用它去查/存凭据，导致「记住密码」永远读不到、也永远存不上。
-        /// 这里断言认证阶段用的是 _authAddress，且能真正往返。
+        /// 之前用它去查凭据，导致「记住密码」永远读不到。
+        ///
+        /// 只测 <c>TryUseRememberedCredentials</c> 这个纯逻辑方法，
+        /// 不测 RequestCredentials——后者在「没有凭据」时会卡在
+        /// 弹表单的异步等待上，测试进程没有消息泵，直接死锁
+        /// （这个坑真踩过：注入 bug 后测试挂死而不是失败，看着像通过）。
         /// </summary>
         public static void TestCredentialUsesAuthAddressDuringHandshake()
         {
             var win = NewMainWindow();
+            string server = "auth-" + Guid.NewGuid().ToString("N") + ":5900";
             try
             {
+                // 先存一份凭据，等价于上次勾了「记住密码」。
+                Expect("预置凭据成功", CredentialStore.Save(server, "alice", "s3cret") is null);
+
                 // 模拟「连接已开始、还没握手成功」：只设 _authAddress。
-                string server = "auth-" + Guid.NewGuid().ToString("N") + ":5900";
                 SetPrivateField(win, "_authAddress", server);
                 SetPrivateField(win, "_connectedAddress", "");
                 SetPrivateField(win, "_credentialRetried", false);
 
-                // 先存一份凭据，等价于上次勾了「记住密码」。
-                Expect("预置凭据成功", CredentialStore.Save(server, "alice", "s3cret") is null);
-
-                // 认证阶段应该能取到（走 _authAddress 分支，不弹表单）。
-                var token = new CancellationTokenSource();
-                try
+                var cred = InvokePrivateWithResult(win, "TryUseRememberedCredentials");
+                Expect("认证阶段读到记住的凭据", cred is not null, "返回 null");
+                if (cred is ValueTuple<string, string> pair)
                 {
-                    var cred = InvokePrivateWithResult(win, "RequestCredentials",
-                        "127.0.0.1", true, true, true, token.Token);
-                    Expect("认证阶段读到记住的凭据", cred is not null, "返回 null");
-                    if (cred is ValueTuple<string, string> pair)
-                    {
-                        Expect("记住的用户名", pair.Item1 == "alice", pair.Item1);
-                        Expect("记住的密码", pair.Item2 == "s3cret", "(已隐藏)");
-                    }
+                    Expect("记住的用户名", pair.Item1 == "alice", pair.Item1);
+                    Expect("记住的密码", pair.Item2 == "s3cret", "(已隐藏)");
                 }
-                finally { token.Cancel(); }
 
-                // 清理：不能让测试凭据留在用户机器上。
+                // 已经用过一次：再调必须返回 null（不能拿同一份错密码反复重试）。
+                Expect("第二次不再自动使用",
+                       InvokePrivateWithResult(win, "TryUseRememberedCredentials") is null);
+
+                // ---- 关键的反向断言：如果实现改成用 _connectedAddress，这里必须失败 ----
+                // 模拟「_authAddress 有值但 _connectedAddress 为空」——正是握手阶段的状态。
+                SetPrivateField(win, "_credentialRetried", false);
+                SetPrivateField(win, "_authAddress", server);
+                SetPrivateField(win, "_connectedAddress", "");
+                Expect("空 _connectedAddress 不影响取凭据",
+                       InvokePrivateWithResult(win, "TryUseRememberedCredentials") is not null,
+                       "说明实现依赖了 _connectedAddress");
+            }
+            finally
+            {
                 CredentialStore.Forget(server);
                 Expect("清理后读不到", CredentialStore.Load(server) is null);
+                CloseSafely(win);
             }
-            finally { CloseSafely(win); }
         }
 
         // ============================================================
