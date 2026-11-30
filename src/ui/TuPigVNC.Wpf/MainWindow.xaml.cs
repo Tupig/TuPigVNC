@@ -1271,9 +1271,21 @@ public partial class MainWindow : Window
         // 主区永远 * 填满窗口：导航栏和内容页共享这一行，保证导航完整。
         _mainRow.Height = new GridLength(1, GridUnitType.Star);
 
-        // 统一默认高度。内容页超高时靠各自的 ScrollViewer 滚动。
         MinHeight = RecordsMinHeight;
         Height = DefaultWindowHeight;
+
+        // 设置页改成单列（复选框/字段都整行）后，内容比固定高度高。
+        // 不用滚动条（暗色界面里很丑），改成按内容撑高窗口——
+        // 先测量设置页想要的高度，再给窗口留出标题栏/地址栏/状态栏的余量。
+        if (page == "settings" && SettingsPage is not null)
+        {
+            SettingsPage.Measure(new Size(ActualWidth, double.PositiveInfinity));
+            double wanted = SettingsPage.DesiredSize.Height
+                            + (Height - SettingsPage.ActualHeight)   // 非内容区高度
+                            + 8;                                     // 一点余量
+            double maxHeight = SystemParameters.WorkArea.Height - 40;
+            Height = Math.Clamp(wanted, DefaultWindowHeight, Math.Min(maxHeight, MaxHeight));
+        }
     }
     private void Search_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -1963,6 +1975,11 @@ public partial class MainWindow : Window
         if (_release is null) { UpdateNotice.Text = "请先检查更新。"; return; }
         var release = _release;
         DownloadUpdate.IsEnabled = false;
+        // 下载期间「检查更新」按钮也要禁用：否则用户还能再点一次，
+        // 触发的检查会和当前下载抢 _updateCancellation。同时改文案，
+        // 让人一眼看出正在下载，而不是停在「检查更新」看着像没反应。
+        CheckUpdate.IsEnabled = false;
+        SetButton(CheckUpdate, "下载中…", "refresh");
         CancelUpdate.IsEnabled = true;
         var cancellation = new CancellationTokenSource();
         _updateCancellation = cancellation;
@@ -2031,6 +2048,10 @@ public partial class MainWindow : Window
             if (ReferenceEquals(_updateCancellation, cancellation)) _updateCancellation = null;
             cancellation.Dispose();
             CancelUpdate.IsEnabled = false;
+            // 下载结束（成功/取消/失败）都恢复「检查更新」按钮，
+            // 让用户能重新检查（比如换镜像源重试）。
+            CheckUpdate.IsEnabled = true;
+            SetButton(CheckUpdate, "检查更新", "refresh");
             DownloadUpdate.IsEnabled = _release is not null;
         }
     }
@@ -2193,7 +2214,9 @@ public partial class MainWindow : Window
             var info = typeof(UiSettings).GetProperty(property)!;
             var check = new CheckBox
             {
-                Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, MaxWidth = 150 },
+                // 标签不换行：两列布局里长标签会被压窄换行，还压住控件。
+                // 复选框一律独占整行，标签自然排一行。
+                Content = new TextBlock { Text = label, TextWrapping = TextWrapping.NoWrap },
                 Style = (Style)FindResource("DarkCheckBox"),
                 IsChecked = (bool)info.GetValue(_draft)!,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -2208,7 +2231,8 @@ public partial class MainWindow : Window
                 SettingsNotice.Text = "有尚未确认的界面修改；还没有应用到连接。";
             };
             _settingControls[property] = check;
-            Add(check);
+            // 整行独占：窗口固定 560 宽，两列放不下长标签。
+            Add(check, span: true);
         }
         void Field(string label, string property, string[]? choices = null, bool number = false)
         {
@@ -2261,7 +2285,9 @@ public partial class MainWindow : Window
                 panel.Children.Add(pathRow);
             }
             else panel.Children.Add(control);
-            Add(panel);
+            // 字段整行独占：标签 + 控件竖排，一列放不下时不会
+            // 出现「标签换行压住控件」的重叠（560 宽窗口两列太挤）。
+            Add(panel, span: true);
         }
         switch (_category)
         {
@@ -2288,10 +2314,13 @@ public partial class MainWindow : Window
             case "输入":
                 Check("仅查看，不发送鼠标和键盘", nameof(UiSettings.ViewOnly));
                 Heading("鼠标");
-                Check("同时按左右键模拟中键", nameof(UiSettings.EmulateMiddle)); Check("服务器未提供光标时显示本地光标", nameof(UiSettings.AlwaysCursor));
+                Check("同时按左右键模拟中键", nameof(UiSettings.EmulateMiddle));
+                Check("服务器未提供光标时显示本地光标", nameof(UiSettings.AlwaysCursor));
                 Field("本地光标类型", nameof(UiSettings.Cursor), new[] { "圆点", "系统" });
                 Heading("键盘"); Check("全屏时发送系统组合键", nameof(UiSettings.SystemKeys));
-                Heading("剪贴板"); Check("接受服务器剪贴板", nameof(UiSettings.AcceptClipboard)); Check("向服务器发送剪贴板", nameof(UiSettings.SendClipboard));
+                Heading("剪贴板");
+                Check("接受服务器剪贴板", nameof(UiSettings.AcceptClipboard));
+                Check("向服务器发送剪贴板", nameof(UiSettings.SendClipboard));
                 break;
             case "快捷键":
                 Note("触发本地会话快捷操作的修饰键：");

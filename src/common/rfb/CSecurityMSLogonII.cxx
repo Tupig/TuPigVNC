@@ -138,13 +138,17 @@ void CSecurityMSLogonII::writeCredentials()
   // MSLogonII 是 UltraVNC 的 Windows 域登录扩展，协议强制使用 DES-CBC
   // （服务端兼容性要求，客户端无法更换算法），因此这里的 DES 属于协议
   // 实现，而非本客户端可选的弱加密。
-  // codeql[cpp/weak-cryptographic-algorithm]
   struct CBC_CTX(struct des_ctx, DES_BLOCK_SIZE) ctx;
   des_fix_parity(8, reversedKey, reversedKey);
+  // CodeQL 抑制必须紧贴被标记的语句：cpp/weak-cryptographic-algorithm
+  // 误报，见上方说明（MSLogonII 协议规定 DES-CBC，不可替换）。
+  // codeql[cpp/weak-cryptographic-algorithm]
   des_set_key(&ctx.ctx, reversedKey);
   CBC_SET_IV(&ctx, key);
+  // codeql[cpp/weak-cryptographic-algorithm]
   CBC_ENCRYPT(&ctx, des_encrypt, 256, user, user);
   CBC_SET_IV(&ctx, key);
+  // codeql[cpp/weak-cryptographic-algorithm]
   CBC_ENCRYPT(&ctx, des_encrypt, 64, pass, pass);
 
   rdr::OutStream* os = cc->getOutStream();

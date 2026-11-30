@@ -55,10 +55,10 @@ internal static partial class Program
                        stats.BitsPerSecond.ToString());
                 Expect("未连接音频不可用", !session.IsAudioAvailable);
 
-                // 扩展统计：未连接时全零（RTT 没测、帧间隔没算、没丢帧）。
+                // 扩展统计：未连接时全零（RTT 没测、帧间隔没算、没丢帧、不是「不支持」）。
                 var ext = session.GetExtendedStats();
                 Expect("未连接扩展统计全零",
-                       ext == (0u, 0u, 0u), ext.ToString());
+                       ext == (0u, 0u, 0u, false), ext.ToString());
 
                 // 未连接时调 MeasureRtt 必须安全空操作（句柄有效但没 socket）。
                 session.MeasureRtt();

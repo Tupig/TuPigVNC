@@ -402,7 +402,8 @@ VNC_API void vnc_get_stats(VncSession* s, unsigned* updates,
 
 VNC_API void vnc_get_extended_stats(VncSession* s, unsigned* rttMs,
                                     unsigned* lastFrameGapMs,
-                                    unsigned* droppedFrames)
+                                    unsigned* droppedFrames,
+                                    unsigned* rttUnsupported)
 {
   try {
     if (s == nullptr)
@@ -411,6 +412,7 @@ VNC_API void vnc_get_extended_stats(VncSession* s, unsigned* rttMs,
     if (rttMs != nullptr) *rttMs = stats.rttMs;
     if (lastFrameGapMs != nullptr) *lastFrameGapMs = stats.lastFrameGapMs;
     if (droppedFrames != nullptr) *droppedFrames = stats.droppedFrames;
+    if (rttUnsupported != nullptr) *rttUnsupported = stats.rttUnsupported;
   } catch (...) {
   }
 }

@@ -266,10 +266,18 @@ public partial class SessionWindow : Window
             }
 
             // 有矩形越界 = 远程分辨率变了，整帧重建。
+            //
+            // 关键：这里必须用 _bitmap 的真实尺寸校验，不能只看
+            // _frameWidth/_frameHeight。窗口缩放（全屏/拖拽）会让服务器
+            // 改远程分辨率，核心线程随即发来新尺寸的 dirty rect；
+            // 若此时 _bitmap 还是旧尺寸，WritePixels 收到超出位图的矩形
+            // 会在原生层越界写 → 进程直接闪退（WPF 异常处理器抓不到，
+            // 因为栈已经坏了）。用 _bitmap 尺寸兜底，超了就整帧重建。
+            int bmpW = _bitmap.PixelWidth, bmpH = _bitmap.PixelHeight;
             foreach (var r in dirty)
             {
-                if (r.X < 0 || r.Y < 0 ||
-                    r.X + r.Width > _frameWidth || r.Y + r.Height > _frameHeight)
+                if (r.X < 0 || r.Y < 0 || r.Width <= 0 || r.Height <= 0 ||
+                    r.X + r.Width > bmpW || r.Y + r.Height > bmpH)
                 {
                     var full = _session.CopyFrame(out int fw, out int fh);
                     if (full is null) return;
@@ -416,15 +424,19 @@ public partial class SessionWindow : Window
             }
 
             // 收起态：一行，最关键的三项（和截图对齐）。
+            string rttText = ext.RttMs > 0 ? $"{ext.RttMs} ms"
+                : ext.RttUnsupported ? "—" : "…";
             StatsCollapsed.Text =
-                $"{transport} · {fps:0} fps · {mbps:0.0} Mbps · {ext.RttMs} ms";
+                $"{transport} · {fps:0} fps · {mbps:0.0} Mbps · {rttText}";
 
             // 展开态：全部指标。只在展开时拼，省 CPU。
             if (_statsExpanded)
             {
                 StatsFps.Text = $"{fps:0.0} fps";
                 StatsBandwidth.Text = $"{mbps:0.0} Mbps ({transport})";
-                StatsRtt.Text = ext.RttMs > 0 ? $"{ext.RttMs} ms" : "测量中…";
+                StatsRtt.Text = ext.RttMs > 0
+                    ? $"{ext.RttMs} ms"
+                    : ext.RttUnsupported ? "不支持" : "测量中…";
                 StatsFrameGap.Text = ext.FrameGapMs > 0 ? $"{ext.FrameGapMs} ms" : "—";
 
                 // 丢帧率 = 丢帧 / (总帧 + 丢帧)。总数是 0 时显示 0.0%。
@@ -434,6 +446,7 @@ public partial class SessionWindow : Window
                 StatsDropped.Text = $"{lossPct:0.0}% ({ext.DroppedFrames})";
                 StatsResolution.Text = $"{_frameWidth} × {_frameHeight}";
                 StatsTotal.Text = $"{now.Bytes / 1024.0 / 1024.0:0.0} MB · {mps:0.00} Mpx/s";
+                UpdateBandwidthWave(mbps);
             }
         }
         catch (Exception ex)
@@ -443,6 +456,39 @@ public partial class SessionWindow : Window
             _statsTimer.Stop();
             StatsCollapsed.Text = "统计不可用";
         }
+    }
+
+    /* 带宽趋势历史：每秒采一个点，保留最近 60 个（约 1 分钟）。
+       用 Queue 而不是 List.RemoveAt(0)——后者每次 O(n) 移动。 */
+    private readonly Queue<double> _bandwidthHistory = new();
+    private const int BandwidthHistorySize = 60;
+
+    /// <summary>把最新带宽点推进历史，并按比例重画折线（Y 轴自适应峰值）。</summary>
+    private void UpdateBandwidthWave(double mbps)
+    {
+        _bandwidthHistory.Enqueue(mbps);
+        while (_bandwidthHistory.Count > BandwidthHistorySize)
+            _bandwidthHistory.Dequeue();
+
+        // 峰值兜底 1 Mbps，避免全是 0 时除零、或微小波动被放大成满屏锯齿。
+        double peak = 1.0;
+        foreach (double v in _bandwidthHistory)
+            if (v > peak) peak = v;
+
+        const double width = 100.0, height = 100.0;
+        int count = _bandwidthHistory.Count;
+        var points = new PointCollection(count);
+        int i = 0;
+        foreach (double v in _bandwidthHistory)
+        {
+            // X 按顺序铺满；只有 1 个点时放最右，避免除零。
+            double x = count == 1 ? width : i * width / (count - 1);
+            // Y 反转：0 Mbps 在底部，峰值在顶部。
+            double y = height - Math.Clamp(v / peak, 0, 1) * height;
+            points.Add(new Point(x, y));
+            i++;
+        }
+        StatsWave.Points = points;
     }
 
     /// <summary>

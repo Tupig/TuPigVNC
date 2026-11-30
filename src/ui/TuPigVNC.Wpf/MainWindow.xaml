@@ -394,25 +394,23 @@
                 </StackPanel>
                 <!--
                   .workspace：设置页跨两栏，两列表单。
-                  用 ScrollViewer 包裹：设置项多、一屏放不下时在内容区滚动，
-                  绝不撑爆窗口把左侧导航挤掉（导航和内容页同在主区行里）。
+                  不用 ScrollViewer：滚动条在暗色界面里很丑（猪哥明确要求去掉）。
+                  复选框一律独占整行，长标签不再换行；字段用两列紧凑排布，
+                  内容压缩后能塞进固定窗口高度，不需要滚动。
                 -->
-                <ScrollViewer x:Name="SettingsPage" Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="2"
-                              Margin="20,18" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,0,12,0">
-                        <TextBlock Text="连接设置" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,14"/>
-                        <Border BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,9" Margin="0,0,0,13">
-                            <WrapPanel x:Name="SettingsTabs"/>
-                        </Border>
-                        <Grid x:Name="SettingFields"/>
-                        <Border BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,1,0,0" Margin="0,13,0,0" Padding="0,11,0,0">
-                            <WrapPanel><Button x:Name="ApplySettings" Style="{StaticResource AccentButton}" Click="ApplySettings_Click"/><Button x:Name="ResetSettings" Style="{StaticResource GhostButton}" Click="ResetSettings_Click" Margin="7,0,0,0" Height="34" Padding="14,0"/></WrapPanel>
-                        </Border>
-                        <TextBlock x:Name="SettingsNotice" Margin="0,10,0,0" FontSize="13" Foreground="{StaticResource Text2Brush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                        <TextBlock Text="点“应用”后，已经接通的选项会写入当前配置，并在下一次连接时生效；其余选项仍只保留在界面里，不会伪装成已生效。" Foreground="{StaticResource Text3Brush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                    </StackPanel>
-                </ScrollViewer>
+                <StackPanel x:Name="SettingsPage" Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="2"
+                            Margin="20,16" Visibility="Collapsed">
+                    <TextBlock Text="连接设置" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                    <Border BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,8" Margin="0,0,0,10">
+                        <WrapPanel x:Name="SettingsTabs"/>
+                    </Border>
+                    <Grid x:Name="SettingFields"/>
+                    <Border BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,9,0,0">
+                        <WrapPanel><Button x:Name="ApplySettings" Style="{StaticResource AccentButton}" Click="ApplySettings_Click"/><Button x:Name="ResetSettings" Style="{StaticResource GhostButton}" Click="ResetSettings_Click" Margin="7,0,0,0" Height="34" Padding="14,0"/></WrapPanel>
+                    </Border>
+                    <TextBlock x:Name="SettingsNotice" Margin="0,8,0,0" FontSize="12" Foreground="{StaticResource Text2Brush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock Text="点“应用”后，已经接通的选项会写入当前配置，并在下一次连接时生效；其余选项仍只保留在界面里，不会伪装成已生效。" Foreground="{StaticResource Text3Brush}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                </StackPanel>
                 <!--
                   #aboutPage：版本块、文字链接、更新说明。
                   不用 ScrollViewer（滚动条很丑）：更新说明用分页器翻页，

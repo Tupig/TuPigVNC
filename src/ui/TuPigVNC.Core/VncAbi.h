@@ -256,10 +256,13 @@ VNC_API void vnc_get_stats(VncSession* s, unsigned* updates,
                            unsigned long long* bitsPerSecond);
 
 /* 取扩展统计（性能浮层用）：往返延迟、帧间隔、丢帧数。
-   任一输出指针可为 NULL。 */
+   任一输出指针可为 NULL。
+   rttUnsupported 输出 1 表示服务器不回 fence（测不出延迟），
+   UI 应显示「不支持」而不是无限「测量中」。 */
 VNC_API void vnc_get_extended_stats(VncSession* s, unsigned* rttMs,
                                     unsigned* lastFrameGapMs,
-                                    unsigned* droppedFrames);
+                                    unsigned* droppedFrames,
+                                    unsigned* rttUnsupported);
 
 /* 发一个 fence 测量往返延迟。异步——结果写进扩展统计的 rttMs，
    调用方下次 vnc_get_extended_stats 就能看到。 */

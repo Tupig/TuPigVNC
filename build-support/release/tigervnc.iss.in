@@ -109,24 +109,18 @@ begin
   RegDeleteKeyIncludingSubkeys(RootKey, SubKey);
 end;
 
-{ 全新安装时清理旧版本（0.0.1 / 0.0.2）残留的配置 / 日志 / 注册表。
-  升级时（安装目录已有主程序）必须原样保留用户数据。 }
+{ 历史版本：这里曾删过 %APPDATA%\TuPigVNC 和 %LOCALAPPDATA%\TuPigVNC。
+  那是「全新安装清理 0.0.1/0.0.2 残留」的旧逻辑，但它的判断条件
+  （{app}\bin\TuPigVNC.exe 不存在才算全新）在用户从旧版升级、
+  或换目录安装时并不成立，结果把用户辛苦积累的连接历史和
+  记住的密码一起删了。
+
+  用户数据（历史、凭据）永远不能由安装器删——升级就该原样保留。
+  旧版残留在 %APPDATA% 的数据留在那儿无害，用户在设置里清历史即可。
+  所以这里什么都不做，只保留空实现让 CurStepChanged 的调用不报错。 }
 procedure DeleteOldVersionData();
-var
-  Dir: String;
 begin
-  if FileExists(ExpandConstant('{app}\bin\TuPigVNC.exe')) then
-    exit;
-  if FileExists(ExpandConstant('{app}\vncviewer.exe')) then
-    exit;
-
-  Dir := ExpandConstant('{userappdata}\TuPigVNC');
-  if DirExists(Dir) then DelTree(Dir, True, True, True);
-
-  Dir := ExpandConstant('{localappdata}\TuPigVNC');
-  if DirExists(Dir) then DelTree(Dir, True, True, True);
-
-  RegDeleteTree(HKEY_CURRENT_USER, 'Software\TuPigVNC');
+  { 故意留空：不删除任何用户数据。 }
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

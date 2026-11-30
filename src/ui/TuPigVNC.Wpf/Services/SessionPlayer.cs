@@ -24,12 +24,20 @@ internal sealed class SessionPlayer : IDisposable
 {
     private const uint Magic = 0x434E5654; // "TVNC"
     private const int MaxRecordSize = 512 * 1024 * 1024; // 512MB 上限，防损坏文件吃爆内存
+    /// <summary>
+    /// 回放时所有帧像素加起来的内存上限（500MB）。超过就停止加载后续帧记录，
+    /// 只保留时间轴和事件——总比 OutOfMemoryException 把进程整个搞崩强。
+    /// 正常录屏（脏区小）远达不到这个量；只有全屏视频才可能触发。
+    /// </summary>
+    private const long MaxFrameMemory = 500L * 1024 * 1024;
 
     private readonly List<SessionRecord> _records = new();
     private readonly Stopwatch _clock = new();
     private int _next;
     private bool _disposed;
     private bool _playing;
+    /// <summary>已加载帧像素的总字节数（用于 MaxFrameMemory 限额）。</summary>
+    private long _frameBytes;
 
     /// <summary>播放到一块帧变化时触发。像素是 BGRX，w*h*4 字节。</summary>
     public event Action<int, int, int, int, byte[]>? OnFrame;
@@ -187,12 +195,23 @@ internal sealed class SessionPlayer : IDisposable
                     int w = reader.ReadInt32();
                     int h = reader.ReadInt32();
                     int pixelBytes = (int)length - 16;
-                    if (w <= 0 || h <= 0 || (long)w * h * 4 < pixelBytes)
+                    // 尺寸不自洽（数据比声明矩形小）说明记录损坏，跳过。
+                    // 注意：数据比矩形大是合法的（行对齐 padding），不能当错误。
+                    if (w <= 0 || h <= 0 || (long)w * h * 4 > pixelBytes)
+                    {
+                        stream.Seek(pixelBytes, SeekOrigin.Current);
+                        break;
+                    }
+                    // 内存限额：全屏视频每帧十几 MB，几百帧就吃爆内存。
+                    // 超限后只跳过后面的帧记录（时间轴/事件仍完整），
+                    // 总比 OutOfMemory 把回放整个搞挂强。
+                    if (_frameBytes + pixelBytes > MaxFrameMemory)
                     {
                         stream.Seek(pixelBytes, SeekOrigin.Current);
                         break;
                     }
                     var pixels = reader.ReadBytes(pixelBytes);
+                    _frameBytes += pixelBytes;
                     _records.Add(new FrameRecord(timestamp, x, y, w, h, pixels));
                     break;
 

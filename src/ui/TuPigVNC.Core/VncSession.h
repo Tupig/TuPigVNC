@@ -137,6 +137,7 @@ public:
     unsigned rttMs;          /* 往返延迟（毫秒），0 表示还没测到 */
     unsigned lastFrameGapMs; /* 上一帧到这一帧的间隔（毫秒） */
     unsigned droppedFrames;  /* 应用层跳过的帧数（脏矩形过大时的整帧重画不算丢） */
+    unsigned rttUnsupported; /* 1 = 服务器不回 fence，测不出延迟 */
   };
   Stats copyStats() const;
 
@@ -314,6 +315,11 @@ private:
      避免高频调用时互相覆盖。 */
   std::atomic<bool> rttPending_{false};
   std::chrono::steady_clock::time_point rttSentTime_;
+
+  /* 服务器是否支持 Fence 扩展。很多 VNC 服务器（macOS 自带、部分
+     RealVNC 老版本）根本不回 fence，rttMs_ 会永远是 0。发出去超过
+     2 秒没回应就置 true，UI 据此显示「不支持」而不是无限「测量中」。 */
+  std::atomic<bool> rttUnsupported_{false};
   /* 帧间隔的上一帧时间。 */
   std::chrono::steady_clock::time_point lastFrameTime_;
 

@@ -483,7 +483,14 @@ void removeFile(const std::string& path)
 /*
  * 原子写盘：先写同目录下的临时文件，再重命名覆盖目标文件，
  * 避免写到一半断电导致凭据文件损坏。
+ *
+ * 关于 CodeQL 的 cpp/cleartext-storage-file 告警：这是误报。
+ * content 里的密码字段已经过 encryptPassword() 用 DPAPI 加密
+ * （见 credentials::save），落盘的是密文而非明文。用户名是明文，
+ * 但用户名本身不是敏感信息。CodeQL 看不到跨函数的加密数据流，
+ * 只看到 fwrite 就报，故在此抑制。
  */
+// codeql[cpp/cleartext-storage-file]
 bool writeFileAtomic(const std::string& path, const std::string& content)
 {
   std::string tmpPath = path + ".tmp";

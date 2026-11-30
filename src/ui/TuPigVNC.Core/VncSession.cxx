@@ -757,7 +757,10 @@ int VncSession::copyFrameRect(uint8_t* data, size_t capacity, int destStride,
   const int64_t dx = static_cast<int64_t>(destX) + (x0 - rx);
   const int64_t dy = static_cast<int64_t>(destY) + (y0 - ry);
   if (dx < 0 || dy < 0) return -1;
-  if (!data || dx + w > destStride) return -1;
+  /* 行末像素下标 dx+w 换算成字节必须不超过目标跨度。
+     之前写成 dx + w > destStride（像素和字节直接比）是单位错：
+     destStride 是字节数，dx/w 是像素数，混比会放过真正越界的写。 */
+  if (!data || (dx + w) * 4 > destStride) return -1;
   /* 行数 × 跨度用 64 位乘，再和 capacity 比，杜绝 32 位乘法溢出。 */
   if (static_cast<uint64_t>(dy + h) * static_cast<uint64_t>(destStride) > capacity)
     return -1;
@@ -1128,6 +1131,8 @@ void VncSession::fence(uint32_t flags, unsigned len, const uint8_t data[])
     if (elapsedMs >= 0 && elapsedMs < 60000) {
       rttMs_.store(static_cast<unsigned>(elapsedMs), std::memory_order_relaxed);
     }
+    /* 服务器回了 fence，说明支持，清掉「不支持」标记。 */
+    rttUnsupported_.store(false, std::memory_order_relaxed);
     rttPending_.store(false, std::memory_order_relaxed);
   }
 
@@ -1282,6 +1287,7 @@ VncSession::Stats VncSession::copyStats() const
   stats.rttMs = rttMs_.load(std::memory_order_relaxed);
   stats.lastFrameGapMs = frameGapMs_.load(std::memory_order_relaxed);
   stats.droppedFrames = droppedFrames_.load(std::memory_order_relaxed);
+  stats.rttUnsupported = rttUnsupported_.load(std::memory_order_relaxed) ? 1u : 0u;
   return stats;
 }
 
@@ -1289,13 +1295,26 @@ void VncSession::measureRtt()
 {
   /* Fence 是 RFB 的「同步点」：发一条带请求标志的 fence，
      服务器原样回来，收到时算时间差就是 RTT。
-     这是 TigerVNC 标准的测延迟方式，不需要额外协议。 */
+     这是 TigerVNC 标准的测延迟方式，不需要额外协议。
+
+     但不少服务器（macOS 自带、部分 RealVNC/UltraVNC 老版本）压根
+     不回 fence。之前的表现就是 rttMs_ 永远 0、UI 一直「测量中」。
+     这里加超时：发出去 2 秒还没回应，就当不支持，UI 显示「不支持」。 */
   if (sock_ == nullptr) return;
 
   /* 同一时间只允许一条测量在路上：fence 是异步的，
      如果每次都发，服务器没回时又发新的，时间戳就乱了。 */
   bool expected = false;
-  if (!rttPending_.compare_exchange_strong(expected, true)) return;
+  if (!rttPending_.compare_exchange_strong(expected, true)) {
+    /* 已有一条在飞：超过 2 秒还没回应，判定服务器不支持 fence。 */
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - rttSentTime_).count();
+    if (elapsed > 2000) {
+      rttUnsupported_.store(true, std::memory_order_relaxed);
+      rttPending_.store(false, std::memory_order_relaxed);
+    }
+    return;
+  }
 
   rttSentTime_ = std::chrono::steady_clock::now();
   try {
