@@ -415,17 +415,20 @@ jobs:
         run: |
           $vcpkg = $env:VCPKG_INSTALLATION_ROOT
           $env:PATH = "$vcpkg\installed\x64-windows-static\bin;$env:PATH"
+          # 关掉 FLTK viewer：CodeQL 只分析 C++ 安全缺陷（TuPigVNC.Core +
+          # src/common），viewer 是旧版遗留 GUI，对安全扫描没贡献，
+          # 却要编 FLTK/nettle 等一大堆第三方代码，白白拖慢 40+ 分钟。
           cmake `
             -A x64 `
             -DCMAKE_TOOLCHAIN_FILE="$vcpkg/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
-            -DENABLE_NLS=ON `
+            -DENABLE_NLS=OFF `
             -DENABLE_H264=ON `
             -DENABLE_AUDIO=ON `
             -DENABLE_GNUTLS=OFF `
             -DENABLE_NETTLE=ON `
-            -DBUILD_VIEWER=ON `
+            -DBUILD_VIEWER=OFF `
             -S . -B tmp/build/ci-native
 
       - name: Build
