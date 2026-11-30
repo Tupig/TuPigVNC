@@ -155,7 +155,7 @@ jobs:
         run: cmake --build tmp/build/ci-native --config Release
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '11.0.100'
 
