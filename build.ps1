@@ -270,6 +270,7 @@ function Test-PublishOutput {
 
     # 重排后 exe 在 bin\ 下（和 lib\ 平级）。
     $binDir = Join-Path $publishDir 'bin'
+    $libDir = Join-Path $publishDir 'lib'
     $expected = @('TuPigVNC.exe', 'TuPigVNC.dll', 'TuPigVNC.Core.dll')
     foreach ($name in $expected) {
         $path = Join-Path $binDir $name
@@ -279,6 +280,29 @@ function Test-PublishOutput {
         $size = [math]::Round((Get-Item -LiteralPath $path).Length / 1KB, 1)
         Write-Host "  [OK] $name ($size KB)" -ForegroundColor Green
     }
+
+    # 运行时程序集必须真的在 lib\ 里。光看「重排没报错」不够——
+    # 万一 deps.json 路径和实际目录对不上，exe 能启动但一加载 WPF 就崩，
+    # 而构建脚本却「成功」。抽查几个关键托管程序集。
+    $mustInLib = @(
+        'System.Private.Xml.dll',      # 配置/XML 依赖
+        'PresentationFramework.dll',    # WPF 核心
+        'System.Linq.dll'
+    )
+    foreach ($name in $mustInLib) {
+        $path = Join-Path $libDir $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "lib\ 缺少运行时程序集 $name（重排或 deps.json 有问题）"
+        }
+    }
+
+    # deps.json 里的 runtime 路径必须全都指向 ../lib/，否则 host 找不到。
+    $depsPath = Join-Path $binDir 'TuPigVNC.deps.json'
+    $depsText = Get-Content -LiteralPath $depsPath -Raw
+    if ($depsText -notmatch '"\.\./lib/[^"]+\.dll"') {
+        throw 'deps.json 没有 ../lib/ 路径，重排未生效'
+    }
+    Write-Host '  [OK] lib\ 运行时程序集齐全，deps.json 路径已重写' -ForegroundColor Green
 }
 
 # ============================================================
