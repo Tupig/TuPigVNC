@@ -122,7 +122,7 @@ internal static partial class Program
             Run("程序名解析", AppTests.TestGetProgramName);
             Run("控制台输出兜底", AppTests.TestTryWriteConsole);
             Run("暗色标题栏零句柄", AppTests.TestApplyDarkTitleBarNullHandle);
-            Run("日志目录 bin 下取上一级", AppTests.TestPreferredLogDir);
+            Run("应用目录布局解析", AppTests.TestAppPaths);
         }
         catch (Exception ex)
         {

@@ -20,10 +20,8 @@ internal static class NativeFileDialog
             Filter = ConfigFilter,
             DefaultExt = ".tigervnc",
             CheckFileExists = true,
+            InitialDirectory = ResolveInitialDir(initialDir),
         };
-        if (!string.IsNullOrEmpty(initialDir) && Directory.Exists(initialDir))
-            dialog.InitialDirectory = initialDir;
-
         return dialog.ShowDialog() == true ? dialog.FileName : null;
     }
 
@@ -36,10 +34,28 @@ internal static class NativeFileDialog
             DefaultExt = ".tigervnc",
             FileName = suggestedName,
             OverwritePrompt = true, // 系统自己弹「是否替换」
+            InitialDirectory = ResolveInitialDir(initialDir),
         };
-        if (!string.IsNullOrEmpty(initialDir) && Directory.Exists(initialDir))
-            dialog.InitialDirectory = initialDir;
-
         return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
+    /// <summary>
+    /// 对话框初始目录：传进来的目录存在就用它；不存在（比如全新安装
+    /// 还没生成 User\）就先建出来，否则对话框会退回「文档」之类的位置。
+    /// 建失败就交给系统默认，不阻断。
+    /// </summary>
+    private static string ResolveInitialDir(string initialDir)
+    {
+        if (string.IsNullOrEmpty(initialDir)) return "";
+        try
+        {
+            if (!Directory.Exists(initialDir))
+                Directory.CreateDirectory(initialDir);
+            return initialDir;
+        }
+        catch
+        {
+            return "";
+        }
     }
 }

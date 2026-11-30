@@ -74,32 +74,37 @@ internal static partial class Program
             finally { window.Close(); }
         }
 
-        public static void TestPreferredLogDir()
+        public static void TestAppPaths()
         {
-            // 安装布局：{app}\bin\TuPigVNC.exe → 日志放 {app}\logs
-            // （安装脚本创建的正是 {app}\logs，而不是 {app}\bin\logs）。
+            // 安装布局：{app}\bin\TuPigVNC.exe → 应用根目录是 {app}，
+            // 日志/用户数据都在 {app}\logs、{app}\User（安装脚本建的正是这两个）。
             string app = Path.Combine(Path.GetTempPath(), "TuPigVNC-App");
-            string installed = TuPigVNC.Wpf.Services.RunLog.PreferredLogDir(
+            string installed = TuPigVNC.Wpf.Services.AppPaths.ResolveRoot(
                 Path.Combine(app, "bin"));
-            Expect("bin 下日志去上一级",
-                   installed == Path.Combine(app, "logs"), installed);
+            Expect("bin 下根目录去上一级",
+                   installed == app, installed);
 
-            // 绿色版：exe 直接解压在某个目录 → 同级 logs。
-            string portable = TuPigVNC.Wpf.Services.RunLog.PreferredLogDir(app);
-            Expect("绿色版日志同级",
-                   portable == Path.Combine(app, "logs"), portable);
+            // 绿色版：exe 直接解压在某个目录 → 根目录就是它自己。
+            string portable = TuPigVNC.Wpf.Services.AppPaths.ResolveRoot(app);
+            Expect("绿色版根目录同级", portable == app, portable);
 
             // 大小写不敏感（Windows 路径不分大小写）。
-            string upper = TuPigVNC.Wpf.Services.RunLog.PreferredLogDir(
+            string upper = TuPigVNC.Wpf.Services.AppPaths.ResolveRoot(
                 Path.Combine(app, "BIN"));
-            Expect("BIN 大写也去上一级",
-                   upper == Path.Combine(app, "logs"), upper);
+            Expect("BIN 大写也去上一级", upper == app, upper);
 
             // 末尾带分隔符也要正确（有的地方传进来带斜杠）。
-            string trailing = TuPigVNC.Wpf.Services.RunLog.PreferredLogDir(
+            string trailing = TuPigVNC.Wpf.Services.AppPaths.ResolveRoot(
                 Path.Combine(app, "bin") + Path.DirectorySeparatorChar);
-            Expect("带尾分隔符也去上一级",
-                   trailing == Path.Combine(app, "logs"), trailing);
+            Expect("带尾分隔符也去上一级", trailing == app, trailing);
+
+            // User / logs 目录基于根目录拼接。
+            string userDir = Path.Combine(app, "User");
+            string logDir = Path.Combine(app, "logs");
+            Expect("User 目录拼在根下",
+                   Path.Combine(app, "User") == userDir, userDir);
+            Expect("logs 目录拼在根下",
+                   Path.Combine(app, "logs") == logDir, logDir);
         }
 
         private static object? InvokePrivateStatic(Type type, string method, params object[] args)

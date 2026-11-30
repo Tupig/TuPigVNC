@@ -425,15 +425,15 @@ internal sealed class HistoryStore
     }
 
     /// <summary>
-    /// 状态目录：exe\..\User（可写则用），否则 %LOCALAPPDATA%\TuPigVNC。
-    /// 与 core::getvncstatedir() 的 Windows 分支一致。
+    /// 状态目录：应用根目录下的 User\（可写则用），否则 %LOCALAPPDATA%\TuPigVNC。
+    /// 应用根目录由 <see cref="AppPaths"/> 解析——安装后 exe 在 bin\，
+    /// 会正确落到 {app}\User 而不是 bin\User。
     /// </summary>
     private static string ResolveStateDir()
     {
         try
         {
-            string exeDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            string userDir = Path.Combine(exeDir, "User");
+            string userDir = AppPaths.UserDir;
             Directory.CreateDirectory(userDir);
 
             // 探针用唯一名字：多实例同时启动时不会互相删掉对方刚建的文件，

@@ -26,7 +26,9 @@ public partial class MainWindow : Window
     private HistoryEntry? _deleted;
     private string _page = "recent";
     private string _category = "压缩";
-    private string _usedDir = "";
+    /* 载入/保存配置对话框的初始目录：默认安装目录的 User\，
+       用户选过别的目录后就记住那个。 */
+    private string _usedDir = AppPaths.UserDir;
     private bool _refreshing;
     private bool _connecting;
     private bool _closeWhenIdle;

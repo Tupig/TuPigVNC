@@ -28,17 +28,13 @@ internal static class RunLog
             {
                 if (_dir is not null) return _dir;
 
-                // 1) 安装目录下的 logs\。发布布局是 {app}\bin\TuPigVNC.exe，
-                //    安装脚本创建的却是 {app}\logs\，所以 exe 在 bin 下时要往上一级找。
-                string? exeDir = Path.GetDirectoryName(Environment.ProcessPath);
-                if (!string.IsNullOrEmpty(exeDir))
+                // 1) 安装目录下的 logs\。AppPaths 已经处理「exe 在 bin 下
+                //    取上一级」——安装脚本建的是 {app}\logs，和这里对齐。
+                string logDir = AppPaths.LogDir;
+                if (TryCreateWritable(logDir))
                 {
-                    string candidate = PreferredLogDir(exeDir);
-                    if (TryCreateWritable(candidate))
-                    {
-                        _dir = candidate;
-                        return _dir;
-                    }
+                    _dir = logDir;
+                    return _dir;
                 }
 
                 // 2) 回退 %TEMP%\TuPigVNC
@@ -48,25 +44,6 @@ internal static class RunLog
                 return _dir;
             }
         }
-    }
-
-    /// <summary>
-    /// 由 exe 所在目录推出日志目录：exe 在 <c>bin\</c> 下时返回上一级的
-    /// <c>logs\</c>（和安装脚本创建的 {app}\logs 对齐），否则返回同级
-    /// <c>logs\</c>（绿色版解压即用）。
-    /// </summary>
-    internal static string PreferredLogDir(string exeDir)
-    {
-        if (string.Equals(Path.GetFileName(exeDir.TrimEnd(
-                Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
-                "bin", StringComparison.OrdinalIgnoreCase))
-        {
-            string? parent = Path.GetDirectoryName(exeDir.TrimEnd(
-                Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-            if (!string.IsNullOrEmpty(parent))
-                return Path.Combine(parent, "logs");
-        }
-        return Path.Combine(exeDir, "logs");
     }
 
     private static bool TryCreateWritable(string dir)
