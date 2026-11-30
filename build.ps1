@@ -157,7 +157,20 @@ function Restore-BuildEnvironment {
 # ============================================================
 
 function Invoke-NativeConfigure {
-    Write-Host '=== 配置原生构建 ===' -ForegroundColor Cyan
+    # 构建目录已存在就完全跳过手动 configure。
+    #
+    # 为什么：每次 `cmake -S -B` 都会重写 build.ninja，ninja 于是认为
+    # 所有目标都过期 → 全量重编 75 个编译单元（约 30 秒）。
+    # 而 ninja 的 build.ninja 里本来就带 Re-running CMake 规则——
+    # CMakeLists / *.cmake 变了，`cmake --build` 会自己触发重配。
+    # 所以除非是全新构建（没有 CMakeCache.txt），不需要手动跑 configure。
+    $cacheFile = Join-Path $nativeBuildDir 'CMakeCache.txt'
+    if (Test-Path -LiteralPath $cacheFile) {
+        Write-Host '=== 原生构建已配置，跳过 configure（ninja 自动检测变更）===' -ForegroundColor DarkGray
+        return
+    }
+
+    Write-Host '=== 配置原生构建（首次）===' -ForegroundColor Cyan
 
     # CMake 参数值统一转正斜杠，否则反斜杠会被当成转义序列
     $cmakeArgs = @(
@@ -344,20 +357,28 @@ try {
 
     Set-BuildEnvironment
     try {
+        # 分段计时：构建慢时能一眼定位是哪一步。
+        $phase = [Diagnostics.Stopwatch]::StartNew()
+        function Step([string]$name, [scriptblock]$action) {
+            $phase.Restart()
+            & $action
+            Write-Host ("  [{0}] 用时 {1:N1}s" -f $name, $phase.Elapsed.TotalSeconds) -ForegroundColor DarkGray
+        }
+
         if ($Target -eq '' -or $Target -eq 'Core') {
-            Invoke-NativeConfigure
-            Invoke-NativeBuild
+            Step '原生配置' { Invoke-NativeConfigure }
+            Step '原生编译' { Invoke-NativeBuild }
         }
         if ($Target -eq '' -or $Target -eq 'Wpf') {
-            Invoke-WpfPublish
-            Restructure-PublishLayout
-            Test-PublishOutput
+            Step 'WPF 发布' { Invoke-WpfPublish }
+            Step '目录重排' { Restructure-PublishLayout }
+            Step '产物校验' { Test-PublishOutput }
         }
         if ($Test) {
-            Invoke-Tests
+            Step '自动化测试' { Invoke-Tests }
         }
         if ($Installer) {
-            Invoke-Installer
+            Step '生成安装包' { Invoke-Installer }
         }
     } finally {
         Restore-BuildEnvironment
