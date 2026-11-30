@@ -167,8 +167,12 @@ jobs:
             "-p:TupigVncBuildDir=$env:GITHUB_WORKSPACE/tmp/build/ci-native" `
             -o tmp/build/ci-native/publish
           if ($LASTEXITCODE -ne 0) { throw "WPF publish failed" }
+          # 平铺的发布目录重排成 bin\ + lib\（和本地 build.ps1 用同一脚本）。
+          & build-support/restructure-publish.ps1 -PublishDir tmp/build/ci-native/publish
+          if ($LASTEXITCODE -ne 0) { throw "Restructure publish layout failed" }
+          # 重排后主程序在 publish\bin\ 下。
           foreach ($name in @('TuPigVNC.exe', 'TuPigVNC.dll', 'TuPigVNC.Core.dll')) {
-            if (-not (Test-Path "tmp/build/ci-native/publish/$name")) { throw "Missing artifact: $name" }
+            if (-not (Test-Path "tmp/build/ci-native/publish/bin/$name")) { throw "Missing artifact: bin/$name" }
           }
 
       - name: Upload WPF verification build

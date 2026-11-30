@@ -236,15 +236,30 @@ function Invoke-WpfPublish {
 }
 
 # ============================================================
-# 5. 产物校验
+# 5. 产物重排：bin/ + lib/ 分层
+# ============================================================
+
+# 重排逻辑抽到 build-support/restructure-publish.ps1，本地和 CI 共用。
+# 详细说明见该脚本头部注释。
+function Restructure-PublishLayout {
+    Write-Host "=== 重排发布目录（bin/ + lib/）===" -ForegroundColor Cyan
+    $script = Join-Path $root "build-support/restructure-publish.ps1"
+    & $script -PublishDir $publishDir
+    if ($LASTEXITCODE -ne 0) { throw "发布目录重排失败（退出码 $LASTEXITCODE）" }
+}
+
+# ============================================================
+# 6. 产物校验
 # ============================================================
 
 function Test-PublishOutput {
     Write-Host '=== 校验产物 ===' -ForegroundColor Cyan
 
+    # 重排后 exe 在 bin\ 下（和 lib\ 平级）。
+    $binDir = Join-Path $publishDir 'bin'
     $expected = @('TuPigVNC.exe', 'TuPigVNC.dll', 'TuPigVNC.Core.dll')
     foreach ($name in $expected) {
-        $path = Join-Path $publishDir $name
+        $path = Join-Path $binDir $name
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
             throw "发布产物缺少 $name（$path）"
         }
@@ -335,6 +350,7 @@ try {
         }
         if ($Target -eq '' -or $Target -eq 'Wpf') {
             Invoke-WpfPublish
+            Restructure-PublishLayout
             Test-PublishOutput
         }
         if ($Test) {
@@ -357,3 +373,4 @@ try {
     Write-Host "构建失败：$($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }
+

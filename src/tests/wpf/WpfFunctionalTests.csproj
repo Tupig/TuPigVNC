@@ -36,12 +36,14 @@
   -->
   <PropertyGroup>
     <WpfPublishDir Condition="'$(WpfPublishDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\tmp\build\publish</WpfPublishDir>
+    <!-- 发布产物重排后主程序在 publish\bin\ 下（和 lib\ 平级）。 -->
+    <WpfBinDir>$(WpfPublishDir)\bin</WpfBinDir>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- 被测程序集：用构建产出的发布副本，保证测的就是要发出去的东西 -->
     <Reference Include="TuPigVNC">
-      <HintPath>$(WpfPublishDir)\TuPigVNC.dll</HintPath>
+      <HintPath>$(WpfBinDir)\TuPigVNC.dll</HintPath>
       <Private>true</Private>
     </Reference>
   </ItemGroup>
@@ -53,7 +55,7 @@
     本地手动 cp 能过、CI 上就挂——必须显式声明成内容文件。
   -->
   <ItemGroup>
-    <None Include="$(WpfPublishDir)\TuPigVNC.Core.dll"
+    <None Include="$(WpfBinDir)\TuPigVNC.Core.dll"
           Link="TuPigVNC.Core.dll"
           CopyToOutputDirectory="PreserveNewest"
           Visible="false" />

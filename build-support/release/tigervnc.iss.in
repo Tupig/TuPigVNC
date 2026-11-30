@@ -50,11 +50,20 @@ Name: "{app}\User"; Permissions: users-modify; Flags: uninsneveruninstall
 Name: "{app}\logs"; Permissions: users-modify; Flags: uninsneveruninstall
 
 [Files]
-; ---- bin/：主程序 + 托管应用 + .NET / WinAppSDK 运行时 + 原生核心 ----
-; 除 share\ 以外的所有发布文件都归 bin\。
-Source: "@TUPIGVNC_PUBLISH_DIR@\*"; DestDir: "{app}\bin"; Excludes: "\share\*, \doc\*, \locale\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+; ---- bin\：主程序 + host 加载器 + WPF 原生渲染 + 原生核心 ----
+; build-support/restructure-publish.ps1 已经把发布产物分成：
+;   publish\bin\   exe + 22 个必须同目录的 DLL + deps/runtimeconfig
+;                  + 各语言资源子目录（cs/de/es/...）
+;   publish\lib\   229 个托管程序集（deps.json 里指向 ..\lib\）
+; 必须 recursesubdirs：bin\ 下的语言子目录（cs/de/es/...）里是 WPF 框架
+; 的本地化资源，.NET 按 「{exe目录}/{culture}/」 约定找，不递归会丢。
+Source: "@TUPIGVNC_PUBLISH_DIR@\bin\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs
 
-; ---- bin/：被控端（本机共享）----
+; ---- lib\：托管运行时程序集 ----
+; 必须和 bin\ 平级（deps.json 里是 ..\lib\ 相对路径）。
+Source: "@TUPIGVNC_PUBLISH_DIR@\lib\*"; DestDir: "{app}\lib"; Flags: ignoreversion recursesubdirs
+
+; ---- 被控端（本机共享）----
 ; 一个安装包同时装客户端和被控端：「我这台能连别人，别人也能连我这台」。
 ; macOS 靠系统自带的「屏幕共享」当服务端，Windows 没有内置 VNC 服务端，
 ; 所以必须把 TuPigVNCServer.exe 一起装上，否则「一个程序连任意电脑」做不到。
