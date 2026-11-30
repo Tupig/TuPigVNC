@@ -54,15 +54,23 @@ $keepInBin = [System.Collections.Generic.HashSet[string]]::new(
         'TuPigVNC.deps.json','TuPigVNC.runtimeconfig.json','TuPigVNC.pdb'
     ))
 
-# 幂等：已经重排过（bin\ + lib\ 都在）就直接返回。
+# 幂等判断：只有根目录完全没有平铺的 .dll（说明已经重排过）才跳过。
+# 注意不能只看 bin\TuPigVNC.exe 存不存在——dotnet publish 不知道 bin/lib
+# 结构，会往根目录重新平铺一份新 DLL，旧 bin/lib 还在，直接跳过就漏了。
+# 所以判断标准是根目录干净（没有 .dll）。
 $binDir = Join-Path $PublishDir 'bin'
 $libDir = Join-Path $PublishDir 'lib'
-if ((Test-Path -LiteralPath (Join-Path $binDir 'TuPigVNC.exe')) -and
+$rootDlls = @(Get-ChildItem -LiteralPath $PublishDir -File -Filter '*.dll')
+if ($rootDlls.Count -eq 0 -and
+    (Test-Path -LiteralPath (Join-Path $binDir 'TuPigVNC.exe')) -and
     (Test-Path -LiteralPath $libDir)) {
-    Write-Host '发布目录已是 bin\ + lib\ 结构，跳过重排。' -ForegroundColor Yellow
+    Write-Host '发布目录已是干净的 bin\ + lib\ 结构，跳过重排。' -ForegroundColor DarkGray
     return
 }
 
+# 残留的旧结构和根目录平铺文件都要清掉，避免新旧混在一起。
+if (Test-Path -LiteralPath $binDir) { Remove-Item -LiteralPath $binDir -Recurse -Force }
+if (Test-Path -LiteralPath $libDir) { Remove-Item -LiteralPath $libDir -Recurse -Force }
 New-Item -ItemType Directory -Path $binDir -Force | Out-Null
 New-Item -ItemType Directory -Path $libDir -Force | Out-Null
 
