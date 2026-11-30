@@ -74,6 +74,34 @@ internal static partial class Program
             finally { window.Close(); }
         }
 
+        public static void TestPreferredLogDir()
+        {
+            // 安装布局：{app}\bin\TuPigVNC.exe → 日志放 {app}\logs
+            // （安装脚本创建的正是 {app}\logs，而不是 {app}\bin\logs）。
+            string app = Path.Combine(Path.GetTempPath(), "TuPigVNC-App");
+            string installed = TuPigVNC.Wpf.Services.RunLog.PreferredLogDir(
+                Path.Combine(app, "bin"));
+            Expect("bin 下日志去上一级",
+                   installed == Path.Combine(app, "logs"), installed);
+
+            // 绿色版：exe 直接解压在某个目录 → 同级 logs。
+            string portable = TuPigVNC.Wpf.Services.RunLog.PreferredLogDir(app);
+            Expect("绿色版日志同级",
+                   portable == Path.Combine(app, "logs"), portable);
+
+            // 大小写不敏感（Windows 路径不分大小写）。
+            string upper = TuPigVNC.Wpf.Services.RunLog.PreferredLogDir(
+                Path.Combine(app, "BIN"));
+            Expect("BIN 大写也去上一级",
+                   upper == Path.Combine(app, "logs"), upper);
+
+            // 末尾带分隔符也要正确（有的地方传进来带斜杠）。
+            string trailing = TuPigVNC.Wpf.Services.RunLog.PreferredLogDir(
+                Path.Combine(app, "bin") + Path.DirectorySeparatorChar);
+            Expect("带尾分隔符也去上一级",
+                   trailing == Path.Combine(app, "logs"), trailing);
+        }
+
         private static object? InvokePrivateStatic(Type type, string method, params object[] args)
         {
             var m = type.GetMethod(method,

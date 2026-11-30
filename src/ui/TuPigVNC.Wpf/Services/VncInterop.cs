@@ -179,6 +179,19 @@ internal static class VncInterop
         [MarshalAs(UnmanagedType.LPUTF8Str)] string? version,
         [Out] byte[]? err, UIntPtr errLen);
 
+    /* 下载进度回调：downloaded 已下载字节，total 总字节（0=未知），phase 0下载/1校验/2安装。 */
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void DownloadProgressFn(ulong downloaded, ulong total, int phase, IntPtr userdata);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int vnc_download_and_install_ex(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string url,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? checksumUrl,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? version,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? mirrorPrefix,
+        DownloadProgressFn? progress, IntPtr userdata,
+        [Out] byte[]? err, UIntPtr errLen);
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_request_clipboard(IntPtr s);
 

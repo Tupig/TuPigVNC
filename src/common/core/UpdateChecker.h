@@ -19,6 +19,7 @@
 #ifndef __CORE_UPDATECHECKER_H__
 #define __CORE_UPDATECHECKER_H__
 
+#include <functional>
 #include <string>
 
 namespace core
@@ -66,6 +67,12 @@ public:
   /* 判断当前版本是否有可用更新。 */
   static bool isNewer(const std::string& remote, const std::string& current);
 
+  /* 下载进度回调：downloaded 已下载字节，total 总字节（未知 0），
+     phase 0=下载 1=校验 2=安装。在下载线程里被调用。 */
+  using ProgressFn =
+      std::function<void(unsigned long long downloaded,
+                         unsigned long long total, int phase)>;
+
   /* 下载文件到指定路径。
    *
    * 成功返回 true；失败返回 false 并填充 error。
@@ -83,6 +90,18 @@ public:
   static bool downloadAndInstall(const std::string& url,
                                  const std::string& checksumUrl,
                                  const std::string& version,
+                                 std::string* error);
+
+  /* 带进度回调 + 镜像前缀的下载安装。
+   *
+   * mirrorPrefix 非空时，安装包和校验文件都从「镜像前缀 + 原 GitHub URL」
+   * 下载（国内加速），但 SHA-256 校验仍强制，安全不降级。
+   * progress 为空时等价于 downloadAndInstall。 */
+  static bool downloadAndInstall(const std::string& url,
+                                 const std::string& checksumUrl,
+                                 const std::string& version,
+                                 const std::string& mirrorPrefix,
+                                 const ProgressFn& progress,
                                  std::string* error);
 
   /* 计算文件的 SHA-256 十六进制摘要。 */

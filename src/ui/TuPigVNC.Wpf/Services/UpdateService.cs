@@ -60,18 +60,47 @@ internal static class UpdateService
 
     /// <summary>下载、校验并静默安装。失败抛异常，错误信息可直接展示。</summary>
     public static void DownloadAndInstall(ReleaseInfo release)
+        => DownloadAndInstall(release, null, "");
+
+    /// <summary>
+    /// 带进度的下载安装。
+    /// downloadMirror：可选的下载镜像前缀（如 "https://ghproxy.com/"），
+    /// 为空表示直连 GitHub；镜像只加速下载，SHA-256 仍用官方校验文件。
+    /// progress：进度回调（在下载线程调用，UI 侧需自己切 Dispatcher）。
+    /// </summary>
+    public static void DownloadAndInstall(ReleaseInfo release,
+                                          Action<DownloadProgress>? progress,
+                                          string downloadMirror)
     {
         ArgumentNullException.ThrowIfNull(release);
         // 原生侧也会拒绝空 checksumUrl；这里提前拦一次，给出更清楚的中文说明。
         if (string.IsNullOrWhiteSpace(release.ChecksumUrl))
             throw new UpdateException("该版本未提供 SHA-256 校验文件，为安全起见不自动安装；请前往发布页手动下载。");
 
+        // 进度回调委托必须保活到原生调用返回，否则被 GC 回收后回调野指针。
+        VncInterop.DownloadProgressFn? cb = null;
+        if (progress is not null)
+        {
+            cb = (downloaded, total, phase, _) =>
+                progress(new DownloadProgress(downloaded, total, phase));
+        }
+
         var error = new byte[1024];
-        int rc = VncInterop.vnc_download_and_install(
+        int rc = VncInterop.vnc_download_and_install_ex(
             release.DownloadUrl, release.ChecksumUrl, release.Version,
+            string.IsNullOrWhiteSpace(downloadMirror) ? null : downloadMirror,
+            cb, IntPtr.Zero,
             error, (UIntPtr)error.Length);
+        GC.KeepAlive(cb);
         if (rc != 0)
             throw new UpdateException(DecodeError(error));
+    }
+
+    /// <summary>下载进度快照。Phase：0=下载 1=校验 2=安装。Total=0 表示服务器未给总大小。</summary>
+    public readonly record struct DownloadProgress(ulong Downloaded, ulong Total, int Phase)
+    {
+        /// <summary>百分比（0-100）；总大小未知时返回 -1（UI 显示不确定进度）。</summary>
+        public int Percent => Total == 0 ? -1 : (int)Math.Clamp(Downloaded * 100 / Total, 0, 100);
     }
 
     /// <summary>语义化版本比较：a&lt;b 返回 -1，相等 0，a&gt;b 返回 1。</summary>

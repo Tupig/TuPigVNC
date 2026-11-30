@@ -225,11 +225,12 @@ public partial class SessionWindow : Window
         try
         {
             int stride = _frameWidth * 4;
-            var region = new byte[w * h * 4];
+            var region = new byte[(long)w * h * 4];
             for (int row = 0; row < h; row++)
             {
-                int srcOffset = (y + row) * stride + x * 4;
-                Buffer.BlockCopy(_frameBuffer, srcOffset, region, row * w * 4, w * 4);
+                // srcOffset 用 long 算：大分辨率下 (y+row)*stride 会溢出 int。
+                long srcOffset = (long)(y + row) * stride + (long)x * 4;
+                Buffer.BlockCopy(_frameBuffer, (int)srcOffset, region, row * w * 4, w * 4);
             }
             _recorder.RecordFrame(x, y, w, h, region);
         }
@@ -303,7 +304,18 @@ public partial class SessionWindow : Window
                 if (!_session.CopyFrameRect(_frameBuffer!, _frameWidth, _frameHeight,
                         r.X, r.Y, r.Width, r.Height))
                     continue;
-                _bitmap.WritePixels(r, _frameBuffer!, stride, r.Y * stride + r.X * 4);
+                // offset 用 long 算再校验：超大分辨率（8K / 多屏拼接）下
+                // r.Y * stride 会溢出 int 变负数，WritePixels 收到负偏移
+                // 直接越界崩溃。先算 long，超出 int 范围就整帧重画兜底。
+                long offset = (long)r.Y * stride + (long)r.X * 4;
+                if (offset < 0 || offset > int.MaxValue)
+                {
+                    var full = _session.CopyFrame(out int fw, out int fh);
+                    if (full is null) return;
+                    InitializeBitmap(full, fw, fh);
+                    return;
+                }
+                _bitmap.WritePixels(r, _frameBuffer!, stride, (int)offset);
                 RecordRegion(r.X, r.Y, r.Width, r.Height);
             }
         }

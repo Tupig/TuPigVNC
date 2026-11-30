@@ -31,6 +31,11 @@ public partial class App : Application
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
 
+        // 启动时记一条，方便用户「给日志」时至少有启动记录和版本信息。
+        TuPigVNC.Wpf.Services.RunLog.Info(
+            $"==== TuPigVNC {typeof(App).Assembly.GetName().Version} 启动 " +
+            $"({Environment.OSVersion}) 日志目录: {TuPigVNC.Wpf.Services.RunLog.Directory} ====");
+
         base.OnStartup(e);
 
         // 命令行：-h / -v 直接输出到控制台并退出，不建窗口。
@@ -94,12 +99,12 @@ public partial class App : Application
             WriteCrashLog("Domain", ex);
     }
 
-    /// <summary>把异常写到 %TEMP%\TuPigVNC\crash-*.log，返回路径。</summary>
+    /// <summary>把异常写到 logs\crash-*.log（和运行日志同目录），返回路径。</summary>
     private static string WriteCrashLog(string source, Exception ex)
     {
         try
         {
-            string dir = Path.Combine(Path.GetTempPath(), "TuPigVNC");
+            string dir = TuPigVNC.Wpf.Services.RunLog.Directory;
             Directory.CreateDirectory(dir);
             string file = Path.Combine(dir, $"crash-{DateTime.Now:yyyyMMdd-HHmmss}-{source}.log");
             File.WriteAllText(file,

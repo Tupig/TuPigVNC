@@ -381,6 +381,25 @@ VNC_API int vnc_download_and_install(const char* url, const char* checksumUrl,
                                      const char* version,
                                      char* err, size_t errLen);
 
+/* 下载进度回调。在原生下载线程里被反复调用（不保证在 UI 线程）。
+   downloaded：已下载字节数；total：总字节数（服务器没给 Content-Length 时为 0）；
+   phase：0=下载中，1=校验中，2=安装启动中。返回值不关心。 */
+typedef void (*VncDownloadProgressFn)(unsigned long long downloaded,
+                                      unsigned long long total, int phase,
+                                      void* userdata);
+
+/* 带进度的下载 → 校验 → 静默安装。其余行为和
+   vnc_download_and_install 一致（同样拒绝不可信域名 / 空校验文件）。
+   progress 为 NULL 时等价于 vnc_download_and_install。
+   mirrorPrefix：可选的下载镜像前缀（如 "https://ghproxy.com/"），
+   为空表示直连。镜像只用于加速下载，SHA-256 校验仍强制。 */
+VNC_API int vnc_download_and_install_ex(const char* url, const char* checksumUrl,
+                                        const char* version,
+                                        const char* mirrorPrefix,
+                                        VncDownloadProgressFn progress,
+                                        void* userdata,
+                                        char* err, size_t errLen);
+
 #ifdef __cplusplus
 }  /* extern "C" */
 #endif

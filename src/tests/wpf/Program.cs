@@ -42,6 +42,7 @@ internal static partial class Program
             Run("关于页版本与更新入口", TestAboutPage);
             Run("更新说明格式化", TestReleaseVersionFormatting);
             Run("记录操作面板", TestRecordPanels);
+            Run("认证面板两列布局", TestAuthPanelLayout);
             Run("信任指纹面板", TestTrustPanel);
             Run("窗口自适应高度", TestAdaptiveHeight);
 
@@ -121,6 +122,7 @@ internal static partial class Program
             Run("程序名解析", AppTests.TestGetProgramName);
             Run("控制台输出兜底", AppTests.TestTryWriteConsole);
             Run("暗色标题栏零句柄", AppTests.TestApplyDarkTitleBarNullHandle);
+            Run("日志目录 bin 下取上一级", AppTests.TestPreferredLogDir);
         }
         catch (Exception ex)
         {
@@ -358,6 +360,25 @@ internal static partial class Program
         var fallback = fallbackObj.Cast<object>().ToList();
         Expect("空说明有兜底", fallback.Count == 1 && TextOf(fallback[0]) == "该版本没有提供更新说明。",
                TextOf(fallback[0]));
+    }
+
+    private static void TestAuthPanelLayout()
+    {
+        var win = NewMainWindow();
+        try
+        {
+            // 用户名/密码应该左右两列排列（同一 Grid 行、不同列），
+            // 不是竖排拉满整个宽度。之前竖排输入框拉得老长，用户反馈要左右。
+            var user = (FrameworkElement)win.FindName("AuthUserField");
+            var pass = (FrameworkElement)win.FindName("AuthPasswordField");
+            Expect("用户名字段存在", user is not null);
+            Expect("密码字段存在", pass is not null);
+            Expect("用户名在 Grid 第 0 列", System.Windows.Controls.Grid.GetColumn(user!) == 0,
+                   System.Windows.Controls.Grid.GetColumn(user!).ToString());
+            Expect("密码在 Grid 第 2 列", System.Windows.Controls.Grid.GetColumn(pass!) == 2,
+                   System.Windows.Controls.Grid.GetColumn(pass!).ToString());
+        }
+        finally { win.Close(); }
     }
 
     private static void TestRecordPanels()

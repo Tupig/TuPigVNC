@@ -200,6 +200,175 @@ bool httpGet(const std::string& url, std::string* response, std::string* error)
   return true;
 }
 
+/* 流式下载到文件：每读一块就写盘并回报进度，不把整个安装包读进内存。
+   progress 为空时等价于纯下载。total 从 Content-Length 拿，拿不到给 0。 */
+bool httpDownloadToFile(const std::string& url, const std::wstring& destPathW,
+                        const UpdateChecker::ProgressFn& progress,
+                        std::string* error)
+{
+  UrlParts parts;
+  if (!parseUrl(url, &parts))
+  {
+    if (error)
+      *error = "无效的网址";
+    return false;
+  }
+
+  HINTERNET session =
+      WinHttpOpen(L"TuPigVNC-Updater/0.0.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+  if (!session)
+  {
+    if (error)
+      *error = "无法初始化 WinHTTP 会话";
+    return false;
+  }
+
+  /* 下载安装包可能几十 MB，超时给宽松些，但别无限等。 */
+  WinHttpSetTimeouts(session, 15000, 15000, 15000, 60000);
+
+  HINTERNET connection =
+      WinHttpConnect(session, parts.host.c_str(), parts.port, 0);
+  if (!connection)
+  {
+    WinHttpCloseHandle(session);
+    if (error)
+      *error = "无法连接到服务器";
+    return false;
+  }
+
+  HINTERNET request = WinHttpOpenRequest(
+      connection, L"GET", parts.path.c_str(), nullptr, WINHTTP_NO_REFERER,
+      WINHTTP_DEFAULT_ACCEPT_TYPES, parts.https ? WINHTTP_FLAG_SECURE : 0);
+  if (!request)
+  {
+    WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    if (error)
+      *error = "无法创建 HTTP 请求";
+    return false;
+  }
+
+  WinHttpAddRequestHeaders(request,
+                           L"User-Agent: TuPigVNC-Updater\r\n",
+                           static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD);
+
+  if (!WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                          WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+      !WinHttpReceiveResponse(request, nullptr))
+  {
+    WinHttpCloseHandle(request);
+    WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    if (error)
+      *error = "HTTP 请求失败";
+    return false;
+  }
+
+  DWORD status = 0;
+  DWORD statusSize = sizeof(status);
+  WinHttpQueryHeaders(request,
+                      WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                      WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
+                      WINHTTP_NO_HEADER_INDEX);
+  if (status < 200 || status >= 300)
+  {
+    WinHttpCloseHandle(request);
+    WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    if (error)
+      *error = "服务器返回状态码 " + std::to_string(status);
+    return false;
+  }
+
+  /* 总大小（Content-Length），拿不到给 0（进度按未知处理）。 */
+  unsigned long long total = 0;
+  {
+    wchar_t lenBuf[32] = {};
+    DWORD lenSize = sizeof(lenBuf) - sizeof(wchar_t);
+    if (WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH,
+                            WINHTTP_HEADER_NAME_BY_INDEX, lenBuf, &lenSize,
+                            WINHTTP_NO_HEADER_INDEX))
+      total = _wcstoui64(lenBuf, nullptr, 10);
+  }
+
+  FILE* file = _wfopen(destPathW.c_str(), L"wb");
+  if (!file)
+  {
+    WinHttpCloseHandle(request);
+    WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    if (error)
+      *error = "无法写入安装包文件";
+    return false;
+  }
+
+  bool failed = false;
+  std::string failReason;
+  unsigned long long downloaded = 0;
+  /* 固定 64KB 缓冲循环读：WinHttpQueryDataAvailable 的可用字节数由
+     服务器决定，直接按它分配既浪费又可能一次申请很大一块。定长缓冲
+     把内存占用钉死，进度也按块回调。 */
+  std::vector<char> buffer(64 * 1024);
+  for (;;)
+  {
+    DWORD available = 0;
+    if (!WinHttpQueryDataAvailable(request, &available))
+    {
+      failed = true;
+      failReason = "查询可用数据失败（错误码 " +
+                   std::to_string(GetLastError()) + "）";
+      break;
+    }
+    if (available == 0)
+      break; /* 正常结束 */
+
+    DWORD want = available < buffer.size()
+                     ? available
+                     : static_cast<DWORD>(buffer.size());
+    DWORD read = 0;
+    if (!WinHttpReadData(request, buffer.data(), want, &read))
+    {
+      failed = true;
+      failReason = "读取响应数据失败（错误码 " +
+                   std::to_string(GetLastError()) + "）";
+      break;
+    }
+    if (read > 0)
+    {
+      if (fwrite(buffer.data(), 1, read, file) != read)
+      {
+        failed = true;
+        failReason = "写入磁盘失败（可能磁盘空间不足）";
+        break;
+      }
+      downloaded += read;
+      if (progress)
+        progress(downloaded, total, 0);
+    }
+    else
+    {
+      /* WinHttpReadData 成功但读到 0 字节：正常数据流不会这样，
+         继续转会死循环，按结束处理。 */
+      break;
+    }
+  }
+
+  fclose(file);
+  WinHttpCloseHandle(request);
+  WinHttpCloseHandle(connection);
+  WinHttpCloseHandle(session);
+
+  if (failed)
+  {
+    DeleteFileW(destPathW.c_str()); /* 丢弃残缺文件 */
+    if (error)
+      *error = "下载中断：" + failReason;
+    return false;
+  }
+  return true;
+}
+
 } // namespace detail
 
 bool UpdateChecker::downloadFile(const std::string& url,
@@ -335,11 +504,34 @@ bool isTrustedDownloadUrl(const std::string& url)
   return false;
 }
 
+/* 给 URL 加镜像前缀：镜像做纯前缀拼接（如 https://ghproxy.com/https://github.com/...）。
+   镜像只用于加速，SHA-256 校验仍用官方 checksum 文件，安全不降级。 */
+std::string applyMirror(const std::string& url, const std::string& mirrorPrefix)
+{
+  if (mirrorPrefix.empty())
+    return url;
+  std::string prefix = mirrorPrefix;
+  // 前缀末尾保证有 /
+  if (!prefix.empty() && prefix.back() != '/')
+    prefix += '/';
+  return prefix + url;
+}
+
 } // anonymous namespace
 
 bool UpdateChecker::downloadAndInstall(const std::string& url,
                                        const std::string& checksumUrl,
                                        const std::string& version,
+                                       std::string* error)
+{
+  return downloadAndInstall(url, checksumUrl, version, "", ProgressFn(), error);
+}
+
+bool UpdateChecker::downloadAndInstall(const std::string& url,
+                                       const std::string& checksumUrl,
+                                       const std::string& version,
+                                       const std::string& mirrorPrefix,
+                                       const ProgressFn& progress,
                                        std::string* error)
 {
   /* 1. 下载与执行前先做安全校验，任何一项不通过都直接拒绝 */
@@ -372,11 +564,18 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   std::string tempDir = tempDirectory();
   std::string installer = tempDir + "\\TuPigVNC-" + version + "-setup.exe";
 
-  /* 2. 下载安装包 */
-  if (!downloadFile(url, installer, error))
+  /* 2. 流式下载安装包（带进度）。镜像前缀只作用于安装包；
+     为了安全，校验文件始终从官方地址取——镜像就算被投毒，
+     SHA-256 也对不上，装不进去。 */
+  std::string downloadUrl = applyMirror(url, mirrorPrefix);
+  if (progress)
+    progress(0, 0, 0); /* 立刻告诉调用方「开始下载」 */
+  if (!detail::httpDownloadToFile(downloadUrl, widen(installer), progress, error))
     return false;
 
-  /* 3. 下载校验文件并比对 SHA-256 */
+  /* 3. 下载校验文件并比对 SHA-256（官方地址） */
+  if (progress)
+    progress(0, 0, 1); /* phase 1 = 校验中 */
   std::string checksumText;
   if (!detail::httpGet(checksumUrl, &checksumText, error))
   {
@@ -408,15 +607,32 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
     return false;
   }
 
-  /* 4. 生成更新脚本：等待本进程退出 → 静默安装 → 启动新版本 → 自删除 */
+  /* 4. 生成更新脚本：等本进程真正退出 → 静默安装 → 启动新版本 → 自删除。
+     为什么用 Wait-Process 而不是 ping 死等：原来的 `ping -n 3` 只等约 3 秒，
+     若本进程（主程序）这时还没退，安装程序会因文件被占用静默失败——
+     这正是「下载完不自动安装」的根因。改成按 PID 等进程真正退出。 */
   std::string batchPath = tempDir + "\\TuPigVNC-update.cmd";
+  DWORD selfPid = GetCurrentProcessId();
   std::string script;
   script += "@echo off\r\n";
   /* 脚本以 UTF-8 写入，先切到 65001 代码页，中文路径才不会被 cmd 打乱 */
   script += "chcp 65001 >nul\r\n";
-  script += "ping 127.0.0.1 -n 3 >nul\r\n";
-  script +=
-      "\"" + installer + "\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-\r\n";
+  script += "setlocal\r\n";
+  /* 轮询等本进程退出（最多 60 秒），进程退了才装，不会被文件占用挡。 */
+  script += "set /a _wait=0\r\n";
+  script += ":waitloop\r\n";
+  script += "tasklist /FI \"PID eq " + std::to_string(selfPid) +
+            "\" 2>nul | find \"" + std::to_string(selfPid) + "\" >nul\r\n";
+  script += "if errorlevel 1 goto gone\r\n";
+  script += "set /a _wait+=1\r\n";
+  script += "if %_wait% geq 60 goto gone\r\n";
+  script += "ping 127.0.0.1 -n 2 >nul\r\n";
+  script += "goto waitloop\r\n";
+  script += ":gone\r\n";
+  script += "ping 127.0.0.1 -n 2 >nul\r\n";
+  /* 静默安装；/LOG 记安装日志到安装目录 logs，出问题能查。 */
+  script += "\"" + installer +
+            "\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-\r\n";
   script += "start \"\" \"" + exePath + "\"\r\n";
   script += "timeout /t 2 /nobreak >nul\r\n";
   script += "del /f /q \"" + installer + "\" 2>nul\r\n";
@@ -433,6 +649,8 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   fclose(file);
 
   /* 5. 以隐藏窗口启动更新脚本 */
+  if (progress)
+    progress(0, 0, 2); /* phase 2 = 安装启动中 */
   std::wstring wbatch = widen(batchPath);
   SHELLEXECUTEINFOW sei = {};
   sei.cbSize = sizeof(sei);

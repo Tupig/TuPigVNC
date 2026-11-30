@@ -92,6 +92,24 @@ public partial class MainWindow : Window
         CurrentVersionText.Text = $"当前版本 v{CurrentVersion} · 尚未获取远端发布说明";
         SetButton(TrustAccept, "仅本次继续", "check");
         SetButton(TrustReject, "停止连接", "cancel");
+        // 下载源：GitHub 直连慢时可选国内镜像加速。镜像只加速下载，
+        // SHA-256 仍强制校验，安全不降级。
+        if (DownloadSourceCombo is not null)
+        {
+            DownloadSourceCombo.ItemsSource = new[]
+            {
+                new DownloadSourceOption("GitHub 直连（官方）", ""),
+                new DownloadSourceOption("国内镜像加速（ghproxy）", "https://ghproxy.com/"),
+            };
+            string savedMirror = _configuration.Get("DownloadMirror") ?? "";
+            DownloadSourceCombo.SelectedIndex = savedMirror.Length > 0 ? 1 : 0;
+            DownloadSourceCombo.SelectionChanged += (_, _) =>
+            {
+                // 只记在内存配置里，下次连接/保存配置时随其它选项一起落盘。
+                if (DownloadSourceCombo.SelectedItem is DownloadSourceOption opt)
+                    _configuration.Set("DownloadMirror", opt.Prefix);
+            };
+        }
         _history.Load();
         ReadMonitors();
         BuildSettingsTabs();
@@ -385,6 +403,7 @@ public partial class MainWindow : Window
         _connectionCancellation = cancellation;
         SetConnectingControls(true);
         SetStatus("正在连接…", "AccentBrush");
+        RunLog.Info($"开始连接: {server}");
         try
         {
             var connected = await Task.Run(() =>
@@ -532,6 +551,7 @@ public partial class MainWindow : Window
             _selected = _history.Entries.FirstOrDefault(entry => HistoryStore.SameServer(entry.Host, server));
             RefreshHistory();
             SetStatus("已连接 · 等待远程画面", "OkBrush");
+            RunLog.Info($"连接成功: {server}");
             ShowInfo(saved ? "远程会话已建立；收到画面后自动收起工作台。" : "远程会话已建立，但连接记录保存失败。");
         }
         catch (OperationCanceledException)
@@ -565,6 +585,7 @@ public partial class MainWindow : Window
                 message.Contains("hostkey", StringComparison.OrdinalIgnoreCase) ||
                 message.Contains("fingerprint", StringComparison.OrdinalIgnoreCase) || message.Contains("证书"))
                 message += "\n证书 / 主机指纹确认已按拒绝处理。请通过可信渠道核对服务器身份后重试；不会自动接受未知证书。";
+            RunLog.Error($"连接失败: {server} -> {ex.GetType().Name}: {ex.Message}");
             ShowError(message);
             SetStatus("连接失败", "ErrBrush");
         }
@@ -1443,8 +1464,15 @@ public partial class MainWindow : Window
             TextDecorations = TextDecorations.Underline,
             ToolTip = url,
             Cursor = Cursors.Hand,
+            // 只读 RichTextBox 要 IsDocumentEnabled=True 才响应链接；
+            // 配 NavigateUri + RequestNavigate 是标准做法（Click 在只读框里不触发）。
+            NavigateUri = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri : null,
         };
-        link.Click += (_, _) => OpenUrlSafe(url);
+        link.RequestNavigate += (_, e) =>
+        {
+            e.Handled = true;   // 阻止默认导航（RichTextBox 没有浏览器，会报错）
+            OpenUrlSafe(e.Uri.AbsoluteUri);
+        };
         return link;
     }
 
@@ -1937,28 +1965,50 @@ public partial class MainWindow : Window
         var cancellation = new CancellationTokenSource();
         _updateCancellation = cancellation;
 
-        // 原生下载是整体读写、不暴露逐字节进度，所以这里只做「进行中」的
-        // 不确定进度条（IsIndeterminate），不画假的百分比。
+        // 原生流式下载会通过回调报告进度。回调在下载线程触发，
+        // 这里只把最新进度存进字段，由 Dispatcher 定时器节流刷新 UI
+        // （每块都 Dispatcher.Invoke 会把 UI 线程冲垮）。
         UpdateProgress.Value = 0;
         UpdateProgress.IsIndeterminate = true;
         string size = release.SizeMegabytes > 0 ? $"（{release.SizeMegabytes:F1} MB）" : "";
-        DownloadAmount.Text = $"正在下载{size}";
+        DownloadAmount.Text = $"正在准备下载{size}";
         DownloadSpeed.Text = "";
-        DownloadRemaining.Text = "正在校验 SHA-256，通过后自动安装…";
+        DownloadRemaining.Text = "正在连接服务器…";
         UpdateNotice.Text = $"正在下载 v{release.Version}，校验通过后会自动安装…";
 
-        var elapsed = Stopwatch.StartNew();
+        _downloadProgress = new UpdateService.DownloadProgress(0, 0, 0);
+        _downloadStartTicks = Stopwatch.GetTimestamp();
+        _lastSpeedTicks = _downloadStartTicks;
+        _lastSpeedBytes = 0;
+        var uiTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background,
+            (_, _) => RefreshDownloadProgress(), Dispatcher);
+        uiTimer.Start();
+
         try
         {
-            await Task.Run(() => UpdateService.DownloadAndInstall(release), cancellation.Token);
+            var progress = new Progress<UpdateService.DownloadProgress>(p => _downloadProgress = p);
+            await Task.Run(() =>
+                UpdateService.DownloadAndInstall(release,
+                    p => ((IProgress<UpdateService.DownloadProgress>)progress).Report(p),
+                    DownloadMirrorPrefix), cancellation.Token);
+
+            uiTimer.Stop();
             UpdateProgress.IsIndeterminate = false;
             UpdateProgress.Value = 100;
             DownloadAmount.Text = $"下载完成{size}";
-            DownloadRemaining.Text = $"耗时 {elapsed.Elapsed.TotalSeconds:F1} 秒 · 校验通过 · 正在启动新版本…";
-            UpdateNotice.Text = "更新已安装，正在启动新版本…";
+            double secs = (Stopwatch.GetTimestamp() - _downloadStartTicks) / (double)Stopwatch.Frequency;
+            DownloadRemaining.Text = $"耗时 {secs:F1} 秒 · 校验通过 · 正在退出并安装新版本…";
+            UpdateNotice.Text = "更新已下载并校验通过，即将关闭当前程序以完成安装…";
+
+            // 关键：安装脚本在等本进程（PID）退出才继续。这里必须真的退出，
+            // 否则安装被动静默跳过（这正是「下载完不自动安装」的根因）。
+            // 给 UI 一点时间把提示刷出来，再退出。
+            await Task.Delay(800);
+            Application.Current.Shutdown();
         }
         catch (OperationCanceledException)
         {
+            uiTimer.Stop();
             UpdateProgress.IsIndeterminate = false;
             UpdateProgress.Value = 0;
             DownloadAmount.Text = "已取消";
@@ -1967,6 +2017,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            uiTimer.Stop();
             UpdateProgress.IsIndeterminate = false;
             UpdateProgress.Value = 0;
             DownloadAmount.Text = "下载失败";
@@ -1979,6 +2030,66 @@ public partial class MainWindow : Window
             cancellation.Dispose();
             CancelUpdate.IsEnabled = false;
             DownloadUpdate.IsEnabled = _release is not null;
+        }
+    }
+
+    /* 下载进度相关字段：回调写 _downloadProgress，定时器读它刷新 UI。 */
+    private UpdateService.DownloadProgress _downloadProgress;
+    private long _downloadStartTicks;
+    private long _lastSpeedTicks;
+    private ulong _lastSpeedBytes;
+
+    /// <summary>可选的下载镜像前缀（国内加速）。空 = 直连 GitHub。</summary>
+    private string DownloadMirrorPrefix => _configuration.Get("DownloadMirror") ?? "";
+
+    /// <summary>节流刷新：百分比进度条 + 已下载/总大小 + 实时速度 + 剩余时间。</summary>
+    private void RefreshDownloadProgress()
+    {
+        var p = _downloadProgress;
+        if (p.Phase != 0)
+        {
+            // 校验 / 安装阶段：进度条走满，只更新文字。
+            UpdateProgress.IsIndeterminate = false;
+            UpdateProgress.Value = 100;
+            DownloadAmount.Text = p.Phase == 1 ? "下载完成 · 正在校验 SHA-256…" : "校验通过 · 正在启动安装…";
+            DownloadSpeed.Text = "";
+            return;
+        }
+
+        int percent = p.Percent;
+        if (percent < 0)
+        {
+            // 总大小未知：不确定进度。
+            UpdateProgress.IsIndeterminate = true;
+            DownloadAmount.Text = $"已下载 {p.Downloaded / 1024.0 / 1024.0:F1} MB";
+            DownloadSpeed.Text = "";
+            return;
+        }
+
+        UpdateProgress.IsIndeterminate = false;
+        UpdateProgress.Value = percent;
+        DownloadAmount.Text = $"{p.Downloaded / 1024.0 / 1024.0:F1} / {p.Total / 1024.0 / 1024.0:F1} MB（{percent}%）";
+
+        // 实时速度：用距上次刷新的字节差 / 时间差。
+        long now = Stopwatch.GetTimestamp();
+        double dt = (now - _lastSpeedTicks) / (double)Stopwatch.Frequency;
+        if (dt > 0.2 && p.Downloaded >= _lastSpeedBytes)
+        {
+            double bytesPerSec = (p.Downloaded - _lastSpeedBytes) / dt;
+            _lastSpeedBytes = p.Downloaded;
+            _lastSpeedTicks = now;
+            DownloadSpeed.Text = bytesPerSec >= 1024 * 1024
+                ? $"{bytesPerSec / 1024 / 1024:F2} MB/s"
+                : $"{bytesPerSec / 1024:F0} KB/s";
+
+            // 剩余时间 = 剩余字节 / 速度。
+            if (bytesPerSec > 1)
+            {
+                double remainSec = (p.Total - p.Downloaded) / bytesPerSec;
+                DownloadRemaining.Text = remainSec >= 1
+                    ? $"预计剩余 {TimeSpan.FromSeconds(remainSec):m\\:ss}"
+                    : "即将完成…";
+            }
         }
     }
 
@@ -2417,6 +2528,12 @@ public partial class MainWindow : Window
     }
 
     private sealed record MonitorInfo(string Device, int X, int Y, int Width, int Height);
+
+    /// <summary>下载源选项：显示名 + 镜像前缀（空=直连 GitHub）。</summary>
+    private sealed record DownloadSourceOption(string Label, string Prefix)
+    {
+        public override string ToString() => Label;
+    }
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct NativeMonitorInfo
     { public int Size; public NativeRect Monitor; public NativeRect Work; public uint Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device; }

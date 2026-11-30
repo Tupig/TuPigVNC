@@ -292,7 +292,7 @@ internal static class RemoteDeployService
 
         string wmicCommand = commandLine.ToString().Replace("\"", "\\\"");
 
-        var result = RunTool("wmic.exe",
+        var result = RunTool(ResolveTool("wmic.exe"),
             new[] { $"/node:\"{host}\"", "process", "call", "create",
                     $"commandline=\"{wmicCommand}\"" },
             new Dictionary<string, string>(),
@@ -361,7 +361,7 @@ internal static class RemoteDeployService
             }
             """;
 
-        var result = RunTool("powershell.exe",
+        var result = RunTool(ResolveTool("powershell.exe"),
             new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                     "-Command", script },
             new Dictionary<string, string> { ["TUPIGVNC_HOST"] = host },
@@ -384,7 +384,7 @@ internal static class RemoteDeployService
     /// <summary>wmic 兜底探测（PowerShell 不可用时）。</summary>
     private static RemoteSystemInfo ProbeViaWmic(string host, TimeSpan limit)
     {
-        var result = RunTool("wmic.exe",
+        var result = RunTool(ResolveTool("wmic.exe"),
             new[] { $"/node:\"{host}\"", "os", "get",
                     "Caption,Version,OSArchitecture,ProductType", "/format:list" },
             new Dictionary<string, string>(),
@@ -480,6 +480,32 @@ internal static class RemoteDeployService
 
     private readonly record struct ToolResult(string Stdout, string Stderr, bool Timeout,
                                               string? LaunchError);
+
+    /// <summary>
+    /// 把系统工具名解析成绝对路径。
+    ///
+    /// 为什么不直接 Process.Start("powershell.exe")：那是靠 PATH 找的。
+    /// 一旦 PATH 被裁剪（比如 build.ps1 为了复现性只留仓库内工具、
+    /// 或者某些安装器改坏了 PATH），进程起不来，探测直接报
+    /// 「PowerShell 不可用」——其实是环境问题，不是对方机器连不上。
+    /// 先按 System32 / SysWOW64 的固定位置找，找不到再退回裸名。
+    /// </summary>
+    private static string ResolveTool(string exeName)
+    {
+        // wmic 在 System32\wbem 下，powershell 在 System32\WindowsPowerShell\v1.0 下。
+        string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        string[] candidates =
+        {
+            Path.Combine(system, exeName),
+            Path.Combine(system, "wbem", exeName),
+            Path.Combine(system, "WindowsPowerShell", "v1.0", exeName),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                         "SysWOW64", exeName),
+        };
+        foreach (string candidate in candidates)
+            if (File.Exists(candidate)) return candidate;
+        return exeName;   // 兜底：交给 PATH
+    }
 
     /// <summary>跑一个外部工具，带超时和异步读（避免管道写满死锁）。</summary>
     private static ToolResult RunTool(string fileName, string[] args,

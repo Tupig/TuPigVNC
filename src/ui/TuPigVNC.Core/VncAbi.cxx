@@ -608,4 +608,47 @@ VNC_API int vnc_download_and_install(const char* url, const char* checksumUrl,
   }
 }
 
+VNC_API int vnc_download_and_install_ex(const char* url,
+                                        const char* checksumUrl,
+                                        const char* version,
+                                        const char* mirrorPrefix,
+                                        VncDownloadProgressFn progress,
+                                        void* userdata, char* err,
+                                        size_t errLen)
+{
+  if (url == nullptr || *url == '\0') {
+    copyError(err, errLen, "download url is empty");
+    return -1;
+  }
+
+  try {
+    std::string error;
+    core::UpdateChecker::ProgressFn cb;
+    if (progress != nullptr) {
+      cb = [progress, userdata](unsigned long long downloaded,
+                                unsigned long long total, int phase) {
+        /* 回调在下载线程里调用，异常绝不能穿回原生下载循环。 */
+        try {
+          progress(downloaded, total, phase, userdata);
+        } catch (...) {
+        }
+      };
+    }
+    if (!core::UpdateChecker::downloadAndInstall(
+            url, checksumUrl != nullptr ? checksumUrl : "",
+            version != nullptr ? version : "",
+            mirrorPrefix != nullptr ? mirrorPrefix : "", cb, &error)) {
+      copyError(err, errLen, error.empty() ? "update failed" : error);
+      return -2;
+    }
+    return 0;
+  } catch (const std::exception& e) {
+    copyError(err, errLen, e.what());
+    return -5;
+  } catch (...) {
+    copyError(err, errLen, "unknown error while installing update");
+    return -5;
+  }
+}
+
 }  // extern "C"
