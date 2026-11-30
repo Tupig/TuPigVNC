@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -87,7 +88,7 @@ public partial class MainWindow : Window
         SetButton(ResetSettings, "恢复默认", "refresh");
         SetButton(CheckUpdate, "检查更新", "refresh");
         // 版本号只认程序集，不在 XAML 里硬编码，避免和实际构建不一致。
-        AboutVersionText.Text = $"v{CurrentVersion} · Windows x64 · 基于 TigerVNC";
+        AboutVersionText.Text = $"v{CurrentVersion} · Windows 64 位 · 基于 TigerVNC";
         CurrentVersionText.Text = $"当前版本 v{CurrentVersion} · 尚未获取远端发布说明";
         SetButton(TrustAccept, "仅本次继续", "check");
         SetButton(TrustReject, "停止连接", "cancel");
@@ -1167,6 +1168,8 @@ public partial class MainWindow : Window
 
     /* 记录页默认高度；设置/关于页按内容撑高。 */
     private const double DefaultWindowHeight = 560;
+    /* 记录页的最小高度（列表要留够空间）。 */
+    private const double RecordsMinHeight = 520;
 
     /// <summary>
     /// 认证 / 信任面板弹出时把窗口撑高。
@@ -1224,53 +1227,30 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 按当前页内容调整窗口高度：需要多高就长多高，一屏看完不滚动。
+    /// 切页时调整窗口高度。
     ///
-    /// 做法是把窗口切到 SizeToContent=Height（内容决定高度），
-    /// 主区第 3 行是 Height="*"，在 SizeToContent 下会塌成内容高度，
-    /// 于是窗口刚好包住内容。记录页恢复固定高度，避免列表项
-    /// 多少把窗口拉得忽高忽低。
+    /// 布局约束（务必理解，改这里前先看）：
+    ///   整个窗口是一个 5 行 Grid，主区是第 2 行；左侧导航栏和内容页
+    ///   **都在主区这一行里**（导航是第 0 列、内容页跨第 1~2 列）。
+    ///   所以主区高度一旦不够，左侧导航底部的「设置/更新与关于」就会被
+    ///   裁掉——这是之前踩过的坑。
+    ///
+    /// 现在所有内容页（关于/设置/共享）都套了 ScrollViewer，内容再多
+    /// 也在页面内滚动，不会撑爆窗口。所以窗口统一用默认高度：主区 `*`
+    /// 填满窗口，导航永远完整，内容在各自页面滚动。
+    /// 不再「按内容撑高」——那个做法在内容动态变化（检查更新后更新说明
+    /// + 下载区展开）时算不准，会把按钮顶出窗口。
     /// </summary>
     private void AdaptWindowHeight(string page)
     {
         if (!IsLoaded || _mainRow is null) return;
 
-        // 设置页字段多、关于页有更新说明、共享页有说明文字，
-        // 这几种都要按内容撑高，别把内容挤到看不见。
-        bool fitsContent = page is "settings" or "about" or "share";
+        // 主区永远 * 填满窗口：导航栏和内容页共享这一行，保证导航完整。
+        _mainRow.Height = new GridLength(1, GridUnitType.Star);
 
-        // 记录页：主区吃满窗口（Height="*"），列表在自己的区域里滚动。
-        // 设置/关于页：主区改成 Auto，让内容决定高度，窗口再跟着长。
-        _mainRow.Height = fitsContent ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
-
-        if (!fitsContent)
-        {
-            Height = DefaultWindowHeight;
-            return;
-        }
-
-        // 等布局跑完再量，否则拿到的还是切换前的尺寸。
-        Dispatcher.BeginInvoke(new Action(() =>
-        {
-            var pageRoot = page switch
-            {
-                "settings" => (FrameworkElement)SettingsPage,
-                "share" => SharePage,
-                _ => AboutPage,
-            };
-            if (pageRoot.ActualHeight <= 0) return;
-
-            double chrome =
-                (TitleBarRow?.ActualHeight ?? 32) +
-                (AddressBarRow?.ActualHeight ?? 0) +
-                (StatusBarRow?.ActualHeight ?? 0);
-
-            double target = pageRoot.ActualHeight + chrome + 4;
-
-            // 上限是屏幕工作区减边距，避免窗口比屏幕还高。
-            double maxAllowed = SystemParameters.WorkArea.Height - 40;
-            Height = Math.Clamp(target, DefaultWindowHeight, Math.Min(maxAllowed, MaxHeight));
-        }), System.Windows.Threading.DispatcherPriority.Loaded);
+        // 统一默认高度。内容页超高时靠各自的 ScrollViewer 滚动。
+        MinHeight = RecordsMinHeight;
+        Height = DefaultWindowHeight;
     }
     private void Search_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -1279,21 +1259,61 @@ public partial class MainWindow : Window
             SearchPlaceholder.Visibility = SearchInput.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (HistoryList is not null) RefreshHistory();
     }
-    /// <summary>渲染当前页的更新说明。页码越界时钳到合法范围。</summary>
+    /// <summary>
+    /// 把当前页的 Markdown 块渲染成富文本（标题/列表/段落 + 行内粗体/链接）。
+    /// 每页固定块数，超出用分页器翻页（不用滚动条）。
+    /// </summary>
     private void RenderReleasePage()
     {
-        int pageCount = Math.Max(1, (_releaseLines.Length + ReleaseLinesPerPage - 1) / ReleaseLinesPerPage);
+        if (ReleaseNotes is null) return;
+
+        IReadOnlyList<MarkdownBlock> all = _releaseBlocks;
+        if (all.Count == 0)
+            all = new[] { new MarkdownBlock(MarkdownBlockKind.Paragraph, "该版本没有提供更新说明。") };
+
+        int pageCount = Math.Max(1, (all.Count + ReleaseBlocksPerPage - 1) / ReleaseBlocksPerPage);
         _releasePage = Math.Clamp(_releasePage, 0, pageCount - 1);
+        int start = _releasePage * ReleaseBlocksPerPage;
+        int count = Math.Min(ReleaseBlocksPerPage, all.Count - start);
 
-        int start = _releasePage * ReleaseLinesPerPage;
-        int count = Math.Min(ReleaseLinesPerPage, _releaseLines.Length - start);
-        ReleaseNotes.Text = count > 0
-            ? string.Join("\n", _releaseLines.Skip(start).Take(count))
-            : "该版本没有提供更新说明。";
+        var doc = new FlowDocument
+        {
+            PagePadding = new Thickness(0),
+            // 让文字的换行宽度跟随控件宽度，而不是固定页宽。
+            FontFamily = ReleaseNotes.FontFamily,
+            FontSize = ReleaseNotes.FontSize,
+            Foreground = ReleaseNotes.Foreground,
+        };
+        // 段落间距由每个 Paragraph 自己的 Margin 控制，不让文档默认值干扰。
+        doc.SetValue(Block.MarginProperty, new Thickness(0));
 
-        // 只有一页时不该显示「1 / 1」这种噪音，分页器整条收起。
-        // XAML 里默认 Collapsed，这里必须显式切回 Visible，否则多页
-        // 说明永远翻不了页（分页器是死 UI）。
+        foreach (MarkdownBlock block in all.Skip(start).Take(count))
+        {
+            var para = new Paragraph { Margin = new Thickness(0, 0, 0, block.Kind == MarkdownBlockKind.Bullet ? 3 : 8) };
+            switch (block.Kind)
+            {
+                case MarkdownBlockKind.Heading:
+                    para.FontWeight = FontWeights.SemiBold;
+                    para.FontSize = 13.5;
+                    para.Margin = new Thickness(0, 6, 0, 5);
+                    AppendInline(para, block.Text);
+                    break;
+                case MarkdownBlockKind.Bullet:
+                    // 用「• 」前缀模拟列表符，不引入 List 控件（嵌套/边距更可控）。
+                    para.TextIndent = -12;
+                    para.Margin = new Thickness(12, 0, 0, 3);
+                    para.Inlines.Add(new Run("• ") { Foreground = (Brush)FindResource("Text3Brush") });
+                    AppendInline(para, block.Text);
+                    break;
+                default:
+                    AppendInline(para, block.Text);
+                    break;
+            }
+            doc.Blocks.Add(para);
+        }
+        ReleaseNotes.Document = doc;
+
+        // 只有一页时不分页器（不显示「1 / 1」噪音）。
         if (ReleasePager is not null)
         {
             ReleasePager.Visibility = pageCount > 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -1312,10 +1332,140 @@ public partial class MainWindow : Window
 
     private void ReleaseNext_Click(object sender, RoutedEventArgs e)
     {
-        int pageCount = Math.Max(1, (_releaseLines.Length + ReleaseLinesPerPage - 1) / ReleaseLinesPerPage);
+        int pageCount = Math.Max(1,
+            (_releaseBlocks.Count + ReleaseBlocksPerPage - 1) / ReleaseBlocksPerPage);
         if (_releasePage >= pageCount - 1) return;
         _releasePage++;
         RenderReleasePage();
+    }
+
+    /// <summary>
+    /// 把一段带行内 Markdown 的文本追加到段落：
+    ///   · <c>**粗体**</c> → 加粗的 Run
+    ///   · <c>[文字](url)</c> → 可点击的 Hyperlink
+    ///   · 裸 http(s) URL → 自动变成可点链接（GitHub 的 compare 链接就是裸的）
+    /// 其余原样作为 Run。逐段扫描，任一标记找不到配对就整段当普通文本，
+    /// 绝不因残缺标记死循环。
+    /// </summary>
+    private void AppendInline(Paragraph para, string text, bool bold = false)
+    {
+        var weight = bold ? FontWeights.SemiBold : FontWeights.Normal;
+        int i = 0;
+        while (i < text.Length)
+        {
+            int boldStart = text.IndexOf("**", i, StringComparison.Ordinal);
+            int linkStart = text.IndexOf('[', i);
+            int urlStart = FindUrlStart(text, i);
+
+            // 取三个候选里最靠前的那个
+            int next = text.Length;
+            if (boldStart >= 0) next = Math.Min(next, boldStart);
+            if (linkStart >= 0) next = Math.Min(next, linkStart);
+            if (urlStart >= 0) next = Math.Min(next, urlStart);
+
+            // 标记前的普通文本
+            if (next > i)
+            {
+                para.Inlines.Add(new Run(text[i..next]) { FontWeight = weight });
+                i = next;
+                continue;
+            }
+
+            // 当前位置命中粗体
+            if (boldStart == i)
+            {
+                int boldEnd = text.IndexOf("**", boldStart + 2, StringComparison.Ordinal);
+                if (boldEnd > boldStart)
+                {
+                    string inner = text[(boldStart + 2)..boldEnd];
+                    // 粗体里若还套了链接（**见 [日志](url)**），必须解析里面的
+                    // 链接，不能整段当纯文字——否则原样显示 "[日志](url)"。
+                    if (inner.Contains('['))
+                        AppendInline(para, inner, bold: true);
+                    else
+                        para.Inlines.Add(new Run(inner) { FontWeight = FontWeights.SemiBold });
+                    i = boldEnd + 2;
+                    continue;
+                }
+            }
+
+            // 当前位置命中 [文字](url)
+            if (linkStart == i)
+            {
+                int textEnd = text.IndexOf(']', linkStart + 1);
+                if (textEnd > linkStart && textEnd + 1 < text.Length && text[textEnd + 1] == '(')
+                {
+                    int urlEnd = text.IndexOf(')', textEnd + 2);
+                    if (urlEnd > textEnd)
+                    {
+                        string label = text[(linkStart + 1)..textEnd];
+                        string url = text[(textEnd + 2)..urlEnd];
+                        para.Inlines.Add(MakeHyperlink(label, url, weight));
+                        i = urlEnd + 1;
+                        continue;
+                    }
+                }
+            }
+
+            // 当前位置命中裸 URL
+            if (urlStart == i)
+            {
+                int urlEnd = i;
+                while (urlEnd < text.Length && !char.IsWhiteSpace(text[urlEnd]) && text[urlEnd] != ')' && text[urlEnd] != ']')
+                    urlEnd++;
+                string url = text[i..urlEnd];
+                para.Inlines.Add(MakeHyperlink(url, url, weight));
+                i = urlEnd;
+                continue;
+            }
+
+            // 兜底：当前字符无法识别，作为一个普通字符跳过，保证前进。
+            para.Inlines.Add(new Run(text[i].ToString()) { FontWeight = weight });
+            i++;
+        }
+    }
+
+    /// <summary>从 from 开始找第一个 http(s) URL 的起点，找不到返回 -1。</summary>
+    private static int FindUrlStart(string text, int from)
+    {
+        int https = text.IndexOf("https://", from, StringComparison.OrdinalIgnoreCase);
+        int http = text.IndexOf("http://", from, StringComparison.OrdinalIgnoreCase);
+        if (https < 0) return http;
+        if (http < 0) return https;
+        return Math.Min(https, http);
+    }
+
+    private Hyperlink MakeHyperlink(string label, string url, FontWeight weight)
+    {
+        var link = new Hyperlink(new Run(label) { FontWeight = weight })
+        {
+            Foreground = (Brush)FindResource("AccentBrush"),
+            TextDecorations = TextDecorations.Underline,
+            ToolTip = url,
+            Cursor = Cursors.Hand,
+        };
+        link.Click += (_, _) => OpenUrlSafe(url);
+        return link;
+    }
+
+    /// <summary>用系统默认浏览器打开 URL，失败时静默（不弹错误框打断阅读）。</summary>
+    private static void OpenUrlSafe(string url)
+    {
+        try
+        {
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri)
+                {
+                    UseShellExecute = true,
+                });
+            }
+        }
+        catch
+        {
+            // 打不开就算了，别让一个链接把应用搞崩。
+        }
     }
 
     private void RefreshHistory()
@@ -1576,9 +1726,10 @@ public partial class MainWindow : Window
         _configuration = saved;
     }
     private ReleaseInfo? _release;
-    /* 更新说明分页：按行切页，每页固定行数，避免长说明把页面撑爆。 */
-    private const int ReleaseLinesPerPage = 12;
-    private string[] _releaseLines = Array.Empty<string>();
+    /* 更新说明的 Markdown 块，由 ParseMarkdownBlocks 解析，RenderReleasePage 渲染成富文本。 */
+    private IReadOnlyList<MarkdownBlock> _releaseBlocks = Array.Empty<MarkdownBlock>();
+    /* 每页显示多少块（分页器翻页，不用滚动条）。 */
+    private const int ReleaseBlocksPerPage = 6;
     private int _releasePage;
     private CancellationTokenSource? _updateCancellation;
 
@@ -1618,9 +1769,9 @@ public partial class MainWindow : Window
                 {
                     "v" + remote,
                     FormatPublishedAt(release.PublishedAt),
-                    "Windows x64",
+                    "Windows 64 位",
                 });
-                _releaseLines = ToPlainTextLines(release.Notes);
+                _releaseBlocks = ParseMarkdownBlocks(release.Notes);
                 _releasePage = 0;
                 RenderReleasePage();
             }
@@ -1664,6 +1815,13 @@ public partial class MainWindow : Window
             cancellation.Dispose();
             CheckUpdate.IsEnabled = true;
             CancelUpdate.IsEnabled = false;
+
+            // 检查更新后更新说明/下载区从折叠变可见，页面变高了。
+            // 不重新撑高窗口，长说明就被挤出窗口底部、看不到（这正是
+            // 「更新界面不是自适应」的根因）。切到 about 页时已撑过一次，
+            // 这里内容高度变了要再撑一次。
+            if (_page == "about")
+                AdaptWindowHeight("about");
         }
     }
 
@@ -1681,22 +1839,93 @@ public partial class MainWindow : Window
             : iso;
     }
 
+    /// <summary>更新说明里的一个结构化块：标题 / 列表项 / 段落。</summary>
+    private enum MarkdownBlockKind { Heading, Bullet, Paragraph }
+
+    /// <summary>一个已解析的 Markdown 块。Text 是去掉标记后的纯文本。</summary>
+    private readonly record struct MarkdownBlock(MarkdownBlockKind Kind, string Text);
+
     /// <summary>
-    /// 把 GitHub 返回的 Markdown 发行说明压成纯文本行。
+    /// 把 GitHub 返回的 Markdown 发行说明解析成结构化块，供富文本渲染。
     ///
-    /// 为什么要处理：自动生成的发布说明长这样——
-    /// <c>**Full Changelog**: https://…</c>，
-    /// 原样显示会带一堆 <c>**</c> 和裸链接，看着像没做完的半成品。
-    /// 这里只做最小转换（去粗体星号、把裸 URL 保留原样），不引入 Markdown 渲染库。
+    /// 为什么不再拍平成纯文本：自动生成的发布说明是 Markdown
+    /// （<c>## 版本更新</c>、<c>- 修复 xxx</c>、<c>**Full Changelog**</c>），
+    /// 拍平后 <c>#</c> <c>-</c> <c>**</c> 全暴露、裸 URL 直接显示，
+    /// 看着像没做完的半成品。这里按行识别标题/列表/段落，交给渲染层
+    /// 用真正的段落样式和可点链接显示。
+    ///
+    /// 只做识别，不做嵌套（GitHub release notes 极少嵌套列表）；
+    /// 行内标记（粗体、链接）由 <see cref="AppendInline"/> 处理。
     /// </summary>
-    private static string[] ToPlainTextLines(string notes)
+    private static IReadOnlyList<MarkdownBlock> ParseMarkdownBlocks(string notes)
     {
-        return notes.ReplaceLineEndings("\n")
-            .Split('\n')
-            .Select(line => line.Replace("**", "").TrimEnd())
-            .Where(line => line.Trim().Length > 0)
-            .DefaultIfEmpty("该版本没有提供更新说明。")
-            .ToArray();
+        var blocks = new List<MarkdownBlock>();
+        if (string.IsNullOrWhiteSpace(notes))
+        {
+            blocks.Add(new MarkdownBlock(MarkdownBlockKind.Paragraph, "该版本没有提供更新说明。"));
+            return blocks;
+        }
+
+        foreach (string raw in notes.ReplaceLineEndings("\n").Split('\n'))
+        {
+            string line = raw.TrimEnd();
+            string trimmed = line.Trim();
+            if (trimmed.Length == 0)
+                continue;
+
+            // GitHub 自动生成的发布说明末尾常有：
+            //   **Full Changelog**: https://github.com/.../compare/v1...v2
+            // 这是模板英文，直接显示「不正式」。翻译成中文标签 + 可点链接，
+            // 裸 URL 也不再裸露。
+            if (trimmed.Contains("Full Changelog", StringComparison.OrdinalIgnoreCase))
+            {
+                string? url = ExtractFirstUrl(trimmed);
+                // 用链接语法，不要外面再包 **：链接本身已是强调色，
+                // 且 ** 包住 [label](url) 会让 AppendInline 把整段当粗体文字，
+                // 里面的链接语法不会被解析，原样显示 "[label](url)"。
+                blocks.Add(new MarkdownBlock(MarkdownBlockKind.Paragraph,
+                    url is null ? "完整更新日志请见项目发布页。" : $"[完整更新日志]({url})"));
+                continue;
+            }
+
+            // 标题：#、##、### 开头。去掉 # 和后面空格。
+            if (trimmed.StartsWith('#'))
+            {
+                int i = 0;
+                while (i < trimmed.Length && trimmed[i] == '#') i++;
+                string heading = trimmed[i..].Trim();
+                if (heading.Length > 0)
+                    blocks.Add(new MarkdownBlock(MarkdownBlockKind.Heading, heading));
+                continue;
+            }
+
+            // 列表项：- 、* 、+ 开头（后面跟空格）。
+            if (trimmed.Length >= 2 && (trimmed[0] == '-' || trimmed[0] == '*' || trimmed[0] == '+')
+                && char.IsWhiteSpace(trimmed[1]))
+            {
+                blocks.Add(new MarkdownBlock(MarkdownBlockKind.Bullet, trimmed[2..].Trim()));
+                continue;
+            }
+
+            // 有序列表 1. 2. 也当正文段落处理（去掉序号前的缩进即可）。
+            blocks.Add(new MarkdownBlock(MarkdownBlockKind.Paragraph, trimmed));
+        }
+
+        if (blocks.Count == 0)
+            blocks.Add(new MarkdownBlock(MarkdownBlockKind.Paragraph, "该版本没有提供更新说明。"));
+        return blocks;
+    }
+
+    /// <summary>从一行文本里取出第一个 http(s) URL，找不到返回 null。</summary>
+    private static string? ExtractFirstUrl(string text)
+    {
+        int start = text.IndexOf("https://", StringComparison.OrdinalIgnoreCase);
+        if (start < 0) start = text.IndexOf("http://", StringComparison.OrdinalIgnoreCase);
+        if (start < 0) return null;
+        int end = start;
+        while (end < text.Length && !char.IsWhiteSpace(text[end]) && text[end] != ')' && text[end] != ']')
+            end++;
+        return text[start..end];
     }
 
     private async void DownloadUpdate_Click(object sender, RoutedEventArgs e)

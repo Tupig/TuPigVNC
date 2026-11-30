@@ -262,16 +262,92 @@ jobs:
           git push origin main
           git push origin "v${{ steps.version.outputs.next }}"
 
+      # 用提交历史生成正式的中文更新说明，而不是 GitHub 默认的英文
+      # 「Full Changelog」模板。按提交类型（feat/fix/perf/...）分组，
+      # 读起来像正规发布会记录。写进文件，下一歩作为 release body。
+      - name: Generate release notes
+        if: steps.version.outputs.release == 'true'
+        id: notes
+        shell: pwsh
+        run: |
+          # 提交信息含中文，强制 UTF-8 输出，否则按系统代码页读会乱码。
+          $OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8
+
+          # 变更区间起点用「当前版本」的 tag（即上一个已发布的版本）。
+          # 注意：此时 HEAD 刚被打了新 tag（v$next），不能用 describe HEAD，
+          # 否则区间是空的。用 v$current 明确指向上一版。
+          $prev = "v${{ steps.version.outputs.current }}"
+          $hasPrev = [bool](git rev-parse -q --verify "refs/tags/$prev" 2>$null)
+          if ($hasPrev) {
+            $range = "$prev..HEAD"
+          } else {
+            # 上一版 tag 不存在（首次发布）时取最近 50 条提交
+            $range = "--max-count=50"
+          }
+          $commits = git -c core.quotepath=false log $range --no-merges --pretty=format:"%s" 2>$null
+
+          # 按提交类型分组。key 是中文小标题，value 是条目列表。
+          $groups = [ordered]@{
+            "新增" = @()
+            "修复" = @()
+            "优化" = @()
+            "其他" = @()
+          }
+          foreach ($msg in $commits) {
+            if ([string]::IsNullOrWhiteSpace($msg)) { continue }
+            # 跳过自动发版的提交
+            if ($msg -match '\[skip ci\]' -or $msg -like 'chore: 自动发布*') { continue }
+            # 解析 "type(scope): 说明"
+            $body = $msg
+            $type = ""
+            if ($msg -match '^([a-zA-Z]+)(\([^)]*\))?:\s*(.*)$') {
+              $type = $matches[1].ToLower()
+              $body = $matches[3]
+            }
+            $group = switch ($type) {
+              { $_ -in 'feat', 'feature' } { '新增' }
+              { $_ -in 'fix', 'bugfix' } { '修复' }
+              { $_ -in 'perf', 'refactor', 'style' } { '优化' }
+              default { '其他' }
+            }
+            $groups[$group] += "- $body"
+          }
+
+          $sb = [System.Text.StringBuilder]::new()
+          [void]$sb.AppendLine("## 版本说明")
+          [void]$sb.AppendLine()
+          foreach ($key in $groups.Keys) {
+            if ($groups[$key].Count -eq 0) { continue }
+            [void]$sb.AppendLine("### $key")
+            [void]$sb.AppendLine()
+            foreach ($item in $groups[$key]) { [void]$sb.AppendLine($item) }
+            [void]$sb.AppendLine()
+          }
+
+          # 完整变更对比链接（上一版 tag 存在时才给，否则链接 404）
+          if ($hasPrev) {
+            $compare = "https://github.com/${{ github.repository }}/compare/$prev...v${{ steps.version.outputs.next }}"
+            [void]$sb.AppendLine("---")
+            [void]$sb.AppendLine()
+            [void]$sb.AppendLine("[完整更新日志]($compare)")
+          }
+
+          $body = $sb.ToString().TrimEnd()
+          # 写到文件，避免多行内容经 GITHUB_OUTPUT 转义出问题
+          $body | Out-File -Encoding UTF8 "release-notes.md"
+          Write-Host "生成的更新说明："
+          Write-Host $body
+
       - name: Create Release
         if: steps.version.outputs.release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.next }}
           name: TuPigVNC v${{ steps.version.outputs.next }}
+          body_path: release-notes.md
           files: |
             tmp/build/ci-native/release/*.exe
             tmp/build/ci-native/release/*.sha256
-          generate_release_notes: true
           draft: false
           prerelease: false
 

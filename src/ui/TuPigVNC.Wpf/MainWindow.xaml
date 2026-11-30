@@ -204,7 +204,7 @@
             -->
             <Grid Grid.Row="2">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/><ColumnDefinition Width="184"/></Grid.ColumnDefinitions>
-                <Border Background="{StaticResource NavBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,0,1,0" Padding="12,5">
+                <Border x:Name="NavColumn" Background="{StaticResource NavBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,0,1,0" Padding="12,5">
                     <!--
                       窗口再矮也要能访问全部导航项：用 ScrollViewer 兜底，
                       内容放得下时不出现滚动条（Auto），放不下时才出。
@@ -383,29 +383,42 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
-                <!-- .workspace：设置页跨两栏，两列表单。 -->
-                <StackPanel x:Name="SettingsPage" Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="2" Margin="20,18" Visibility="Collapsed">
-                    <TextBlock Text="连接设置" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,14"/>
-                    <Border BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,9" Margin="0,0,0,13">
-                        <WrapPanel x:Name="SettingsTabs"/>
-                    </Border>
-                    <Grid x:Name="SettingFields"/>
-                    <Border BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,1,0,0" Margin="0,13,0,0" Padding="0,11,0,0">
-                        <WrapPanel><Button x:Name="ApplySettings" Style="{StaticResource AccentButton}" Click="ApplySettings_Click"/><Button x:Name="ResetSettings" Style="{StaticResource GhostButton}" Click="ResetSettings_Click" Margin="7,0,0,0" Height="34" Padding="14,0"/></WrapPanel>
-                    </Border>
-                    <TextBlock x:Name="SettingsNotice" Margin="0,10,0,0" FontSize="13" Foreground="{StaticResource Text2Brush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                    <TextBlock Text="点“应用”后，已经接通的选项会写入当前配置，并在下一次连接时生效；其余选项仍只保留在界面里，不会伪装成已生效。" Foreground="{StaticResource Text3Brush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                </StackPanel>
-                <!-- #aboutPage：版本块、文字链接、更新说明。 -->
-                <StackPanel x:Name="AboutPage" Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="2" Margin="20,16,20,14" Visibility="Collapsed">
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12"><Image Source="/TuPigVNC;component/Assets/Brand.png" Width="34" Height="34" Stretch="Uniform" Margin="0,0,12,0"/><StackPanel VerticalAlignment="Center"><TextBlock Text="TuPigVNC" FontSize="14" FontWeight="SemiBold"/><TextBlock x:Name="AboutVersionText" Text="Windows x64 · 基于 TigerVNC" Foreground="{StaticResource Text2Brush}" FontSize="12" Margin="0,4,0,0"/></StackPanel></StackPanel>
+                <!--
+                  .workspace：设置页跨两栏，两列表单。
+                  用 ScrollViewer 包裹：设置项多、一屏放不下时在内容区滚动，
+                  绝不撑爆窗口把左侧导航挤掉（导航和内容页同在主区行里）。
+                -->
+                <ScrollViewer x:Name="SettingsPage" Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="2"
+                              Margin="20,18" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,12,0">
+                        <TextBlock Text="连接设置" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,14"/>
+                        <Border BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,9" Margin="0,0,0,13">
+                            <WrapPanel x:Name="SettingsTabs"/>
+                        </Border>
+                        <Grid x:Name="SettingFields"/>
+                        <Border BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,1,0,0" Margin="0,13,0,0" Padding="0,11,0,0">
+                            <WrapPanel><Button x:Name="ApplySettings" Style="{StaticResource AccentButton}" Click="ApplySettings_Click"/><Button x:Name="ResetSettings" Style="{StaticResource GhostButton}" Click="ResetSettings_Click" Margin="7,0,0,0" Height="34" Padding="14,0"/></WrapPanel>
+                        </Border>
+                        <TextBlock x:Name="SettingsNotice" Margin="0,10,0,0" FontSize="13" Foreground="{StaticResource Text2Brush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                        <TextBlock Text="点“应用”后，已经接通的选项会写入当前配置，并在下一次连接时生效；其余选项仍只保留在界面里，不会伪装成已生效。" Foreground="{StaticResource Text3Brush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </ScrollViewer>
+                <!--
+                  #aboutPage：版本块、文字链接、更新说明。
+                  不用 ScrollViewer（滚动条很丑）：更新说明用分页器翻页，
+                  每页固定块数，窗口按内容自适应。下载区跟随说明。
+                -->
+                <StackPanel x:Name="AboutPage" Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="2"
+                            Margin="20,16,20,14" Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12"><Image Source="/TuPigVNC;component/Assets/Brand.png" Width="34" Height="34" Stretch="Uniform" Margin="0,0,12,0"/><StackPanel VerticalAlignment="Center"><TextBlock Text="TuPigVNC" FontSize="14" FontWeight="SemiBold"/><TextBlock x:Name="AboutVersionText" Text="Windows 64 位 · 基于 TigerVNC" Foreground="{StaticResource Text2Brush}" FontSize="12" Margin="0,4,0,0"/></StackPanel></StackPanel>
                     <WrapPanel Margin="0,0,0,16">
                         <Button Content="项目主页" Tag="https://github.com/TuPig/TuPigVNC" Style="{StaticResource LinkButton}" Click="OpenLink_Click" Margin="0,0,15,0"/>
                         <Button Content="问题反馈" Tag="https://github.com/TuPig/TuPigVNC/issues" Style="{StaticResource LinkButton}" Click="OpenLink_Click" Margin="0,0,15,0"/>
                         <Button Content="版本发布" Tag="https://github.com/TuPig/TuPigVNC/releases" Style="{StaticResource LinkButton}" Click="OpenLink_Click" Margin="0,0,15,0"/>
                         <Button Content="许可证" Tag="https://github.com/TuPig/TuPigVNC/blob/main/LICENCE.TXT" Style="{StaticResource LinkButton}" Click="OpenLink_Click"/>
                     </WrapPanel>
-                    <TextBlock Text="Windows VNC 远程桌面客户端" FontSize="13" Foreground="{StaticResource Text2Brush}"/>
+                    <TextBlock Text="Windows 远程桌面客户端" FontSize="13" Foreground="{StaticResource Text2Brush}"/>
                     <Border BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,1,0,0" Margin="0,13,0,0" Padding="0,12,0,0">
                         <StackPanel>
                             <Grid>
@@ -428,8 +441,20 @@
                                 <StackPanel>
                                     <TextBlock Text="更新说明" FontWeight="SemiBold" FontSize="13"/>
                                     <TextBlock x:Name="ReleaseMetadata" Foreground="{StaticResource Text2Brush}" FontSize="12" TextWrapping="Wrap" Margin="0,5,0,0"/>
-                                    <TextBlock x:Name="ReleaseNotes" Foreground="{StaticResource Text2Brush}" FontSize="13" TextWrapping="Wrap" Margin="0,7,0,0"/>
-                                    <WrapPanel x:Name="ReleasePager" Margin="0,8,0,0" Visibility="Collapsed">
+                                    <!--
+                                      更新说明用只读 RichTextBox 渲染 Markdown（标题/列表/粗体/
+                                      可点链接），固定高度、无滚动条——超出部分用下面的分页器翻页。
+                                    -->
+                                    <RichTextBox x:Name="ReleaseNotes" Margin="0,7,0,0"
+                                                 IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                                                 Background="Transparent" BorderThickness="0"
+                                                 Padding="0" Height="150"
+                                                 VerticalScrollBarVisibility="Disabled"
+                                                 HorizontalScrollBarVisibility="Disabled"
+                                                 TextOptions.TextFormattingMode="Ideal"
+                                                 FontSize="13" Foreground="{StaticResource Text2Brush}"/>
+                                    <!-- 分页器：更新说明超过一页时出现，翻页看完整内容。 -->
+                                    <WrapPanel x:Name="ReleasePager" Margin="0,8,0,0" Visibility="Collapsed" HorizontalAlignment="Right">
                                         <Button x:Name="ReleasePrev" Content="上一页" Style="{StaticResource LinkButton}"
                                                 Click="ReleasePrev_Click" ToolTip="查看上一页更新说明"/>
                                         <TextBlock x:Name="ReleasePageInfo" Foreground="{StaticResource Text3Brush}"

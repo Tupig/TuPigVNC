@@ -330,15 +330,34 @@ internal static partial class Program
         Expect("垃圾时间原样返回",
                (string)fmt.Invoke(null, new object[] { "not-a-date" })! == "not-a-date");
 
-        // ToPlainTextLines：去掉 Markdown 粗体，空行丢弃。
-        var toLines = typeof(MainWindow).GetMethod("ToPlainTextLines",
+        // ParseMarkdownBlocks：识别标题/列表/段落，空行丢弃，空说明有兜底。
+        // 返回 IReadOnlyList<MarkdownBlock>（私有 record struct），用反射取 Kind/Text。
+        var parse = typeof(MainWindow).GetMethod("ParseMarkdownBlocks",
             System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-        var lines = (string[])toLines.Invoke(null,
-            new object[] { "**Full Changelog**: https://x\n\n第二行" })!;
-        Expect("去掉 Markdown 粗体", !lines[0].Contains("**"), lines[0]);
-        Expect("空行被丢弃", lines.Length == 2, lines.Length.ToString());
-        var fallback = (string[])toLines.Invoke(null, new object[] { "   " })!;
-        Expect("空说明有兜底", fallback[0] == "该版本没有提供更新说明。", fallback[0]);
+        Expect("ParseMarkdownBlocks 方法存在", parse is not null,
+               string.Join(",", typeof(MainWindow).GetMethods(
+                   System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+                   .Select(m => m.Name).Where(n => n.Contains("Markdown") || n.Contains("Release"))));
+        var blocksObj = parse.Invoke(null,
+            new object[] { "# 版本更新\n\n- 修复剪贴板\n- 修复自适应\n\n**完整日志**: https://x" })!;
+        var blockList = (System.Collections.IEnumerable)blocksObj;
+        var blockItems = blockList.Cast<object>().ToList();
+        // 标题 + 2 个列表项 + 1 个段落 = 4 块（空行被丢弃）。
+        Expect("识别出 4 个块", blockItems.Count == 4, blockItems.Count.ToString());
+
+        string KindOf(object b) => b.GetType().GetProperty("Kind")!.GetValue(b)!.ToString()!;
+        string TextOf(object b) => (string)b.GetType().GetProperty("Text")!.GetValue(b)!;
+        Expect("第一块是标题", KindOf(blockItems[0]) == "Heading", KindOf(blockItems[0]));
+        Expect("标题去掉了 #", TextOf(blockItems[0]) == "版本更新", TextOf(blockItems[0]));
+        Expect("第二块是列表项", KindOf(blockItems[1]) == "Bullet", KindOf(blockItems[1]));
+        Expect("列表项去掉了 -", TextOf(blockItems[1]) == "修复剪贴板", TextOf(blockItems[1]));
+        Expect("第三块是列表项", KindOf(blockItems[2]) == "Bullet", KindOf(blockItems[2]));
+        Expect("最后一块是段落", KindOf(blockItems[3]) == "Paragraph", KindOf(blockItems[3]));
+
+        var fallbackObj = (System.Collections.IEnumerable)parse.Invoke(null, new object[] { "   " })!;
+        var fallback = fallbackObj.Cast<object>().ToList();
+        Expect("空说明有兜底", fallback.Count == 1 && TextOf(fallback[0]) == "该版本没有提供更新说明。",
+               TextOf(fallback[0]));
     }
 
     private static void TestRecordPanels()
