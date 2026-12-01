@@ -174,15 +174,25 @@ internal sealed class SessionPlayer : IDisposable
 
         ulong lastTimestamp = 0;
 
+        // 记录体长度上限：超过这个值要么是损坏，要么是畸形文件，
+        // 不能当成真实长度去分配/读取。
+        const uint MaxRecordSize = 512 * 1024 * 1024;
+
         while (stream.Position < stream.Length)
         {
+            // 记录头 13 字节（type 1 + timestamp 8 + length 4）。
+            // 录制中途被打断（程序崩溃、强制关窗）时，文件尾部只剩半个头，
+            // 读下去会抛 EndOfStreamException。这种情况必须停下并保留
+            // 已经完整解析的记录——整个录像不能因为尾部缺几字节就作废。
+            if (stream.Length - stream.Position < 13) break;
+
             var type = (SessionRecorder.RecordType)reader.ReadByte();
             ulong timestamp = reader.ReadUInt64();
             uint length = reader.ReadUInt32();
 
-            // 损坏文件保护：长度不能超过剩余字节，也不能大得离谱。
-            if (length > MaxRecordSize || length > stream.Length - stream.Position)
-                throw new InvalidDataException($"记录长度异常：{length} 字节");
+            // 声明长度超出剩余字节：尾部被截断。同样停止解析、保留已有记录，
+            // 不能抛异常让整个文件打不开。
+            if (length > MaxRecordSize || length > stream.Length - stream.Position) break;
 
             lastTimestamp = Math.Max(lastTimestamp, timestamp);
 

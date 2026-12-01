@@ -436,6 +436,11 @@ internal sealed class HistoryStore
             string userDir = AppPaths.UserDir;
             Directory.CreateDirectory(userDir);
 
+            // 旧版本曾把数据写到 {app}\bin\User（AppPaths 修复前）。
+            // 升级后要把它并回 {app}\User，否则用户的连接历史「丢了」——
+            // 其实只是还在旧位置。只搬历史文件，不覆盖已有数据。
+            MigrateLegacyBinUser(userDir);
+
             // 探针用唯一名字：多实例同时启动时不会互相删掉对方刚建的文件，
             // 否则其中一个会误判「目录不可写」而把历史写到另一个位置。
             string probe = Path.Combine(userDir, ".write_probe_" + Guid.NewGuid().ToString("N"));
@@ -456,6 +461,35 @@ internal sealed class HistoryStore
 
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         return Path.Combine(local, "TuPigVNC");
+    }
+
+    /// <summary>
+    /// 把旧版本误写到 <c>{app}\bin\User</c> 的历史并回 <c>{app}\User</c>。
+    /// 只搬 <c>history.json</c>，目标已存在就不动（以新位置为准），
+    /// 迁移失败静默——迁移是锦上添花，不能挡住程序启动。
+    /// </summary>
+    private static void MigrateLegacyBinUser(string userDir)
+    {
+        try
+        {
+            string? root = Path.GetDirectoryName(userDir);
+            if (string.IsNullOrEmpty(root)) return;
+            string legacyDir = Path.Combine(root, "bin", "User");
+            if (string.Equals(
+                    Path.GetFullPath(legacyDir).TrimEnd(Path.DirectorySeparatorChar),
+                    Path.GetFullPath(userDir).TrimEnd(Path.DirectorySeparatorChar),
+                    StringComparison.OrdinalIgnoreCase))
+                return; // 绿色版 exe 就在根下，没有 bin 层级
+
+            string legacyHistory = Path.Combine(legacyDir, "history.json");
+            string targetHistory = Path.Combine(userDir, "history.json");
+            if (File.Exists(legacyHistory) && !File.Exists(targetHistory))
+                File.Move(legacyHistory, targetHistory);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[history] 旧路径迁移失败：{ex.Message}");
+        }
     }
 
     /// <summary>

@@ -163,6 +163,7 @@ internal static partial class Program
             Run("控制台输出兜底", AppTests.TestTryWriteConsole);
             Run("暗色标题栏零句柄", AppTests.TestApplyDarkTitleBarNullHandle);
             Run("应用目录布局解析", AppTests.TestAppPaths);
+            Run("旧 bin\\User 历史迁移", AppTests.TestMigrateLegacyBinUser);
     }
 
     // ============================================================

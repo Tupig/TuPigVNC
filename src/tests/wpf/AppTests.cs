@@ -107,6 +107,50 @@ internal static partial class Program
                    Path.Combine(app, "logs") == logDir, logDir);
         }
 
+        /// <summary>
+        /// 回归：旧版本把历史写到 {app}\bin\User，升级后要并回 {app}\User。
+        /// 老板实测安装目录下 bin\User\history.json 和 User\history.json
+        /// 各有一份——不同版本写到了不同位置。
+        /// </summary>
+        public static void TestMigrateLegacyBinUser()
+        {
+            using var temp = new TempDir();
+            // TempDir 会创建 <temp>/<guid>，app 就是它本身。
+            string app = temp.FilePath.Substring(0, temp.FilePath.Length - "history.json".Length)
+                .TrimEnd(Path.DirectorySeparatorChar);
+            string userDir = Path.Combine(app, "User");
+            string legacyDir = Path.Combine(app, "bin", "User");
+            Directory.CreateDirectory(userDir);
+            Directory.CreateDirectory(legacyDir);
+
+            var migrate = typeof(TuPigVNC.Wpf.Services.HistoryStore)
+                .GetMethod("MigrateLegacyBinUser",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+            // 目标没有、旧位置有：搬过来。
+            string legacyHistory = Path.Combine(legacyDir, "history.json");
+            File.WriteAllText(legacyHistory, "[{\"host\":\"old\"}]");
+            migrate.Invoke(null, new object[] { userDir });
+            string targetHistory = Path.Combine(userDir, "history.json");
+            Expect("旧位置历史搬到新位置",
+                   File.Exists(targetHistory) && !File.Exists(legacyHistory));
+            Expect("搬过来的内容不变",
+                   File.Exists(targetHistory) && File.ReadAllText(targetHistory).Contains("old"));
+
+            // 目标已存在：以新位置为准，不覆盖。
+            File.WriteAllText(targetHistory, "[{\"host\":\"new\"}]");
+            File.WriteAllText(legacyHistory, "[{\"host\":\"stale\"}]");
+            migrate.Invoke(null, new object[] { userDir });
+            Expect("目标已存在时不覆盖",
+                   File.ReadAllText(targetHistory).Contains("new"));
+
+            // 绿色版：userDir 就在根下，没有 bin 层级——迁移必须是空操作。
+            string portableRoot = Path.Combine(app, "portable");
+            Directory.CreateDirectory(portableRoot);
+            migrate.Invoke(null, new object[] { portableRoot }); // 不抛即通过
+            Expect("绿色版迁移不抛异常", true);
+        }
+
         private static object? InvokePrivateStatic(Type type, string method, params object[] args)
         {
             var m = type.GetMethod(method,

@@ -970,6 +970,45 @@ internal static partial class Program
             Expect("不存在文件抛异常",
                    Throws<FileNotFoundException>(() =>
                        new SessionPlayer(Path.Combine(dir, "nope.tvnc"))));
+
+            // ---- 录制中途截断：程序崩溃/强制关闭最常见 ----
+            // 正常录一段，然后把文件从中间截断，模拟没写完就断。
+            // 必须能打开已录的部分，不能整个文件作废。
+            string truncated = Path.Combine(dir, "truncated.tvnc");
+            using (var recorder = new SessionRecorder(truncated, 64, 48))
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    var px = new byte[4 * 4 * 4];
+                    Array.Fill(px, (byte)(i * 40));
+                    recorder.RecordFrame(i * 4, 0, 4, 4, px);
+                }
+                recorder.RecordPointer(1, 2, 0);
+            }
+            // 截掉文件末尾，让最后一条记录只剩半个头（13 字节头都读不全）。
+            // 这是程序崩溃/强制关窗时最常见的损坏形态。
+            // 头部 18 字节 + 一条完整帧（13 + 16 + 64 = 93 字节）之后
+            // 再留几个字节，下一轮的记录头就残缺了。
+            long full = new FileInfo(truncated).Length;
+            using (var fs = new FileStream(truncated, FileMode.Open, FileAccess.Write))
+                fs.SetLength(Math.Max(18, full - 40));
+
+            // 截断的录像必须还能打开（读已完整的前几条），
+            // 不能因为尾部缺字节就整个报「不是有效的录制文件」。
+            bool opened = true;
+            int recovered = 0;
+            try
+            {
+                using var player = new SessionPlayer(truncated);
+                recovered = player.RecordCount;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
+            {
+                opened = false;
+                Console.WriteLine($"  [DEBUG] 截断录像打开失败：{ex.GetType().Name}: {ex.Message}");
+            }
+            Expect("截断的录像仍能打开", opened);
+            Expect("截断的录像保留已完整记录", recovered > 0, $"{recovered} 条");
         }
 
         private static bool Throws<T>(Action action) where T : Exception
