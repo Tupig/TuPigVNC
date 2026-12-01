@@ -108,47 +108,81 @@ internal static partial class Program
         }
 
         /// <summary>
-        /// 回归：旧版本把历史写到 {app}\bin\User，升级后要并回 {app}\User。
-        /// 老板实测安装目录下 bin\User\history.json 和 User\history.json
-        /// 各有一份——不同版本写到了不同位置。
+        /// 回归：旧版本把数据写到 {app}\bin\User，升级后整个目录要并回
+        /// {app}\User。老板实测安装目录下 bin\User 和 User 各有一份。
         /// </summary>
         public static void TestMigrateLegacyBinUser()
         {
-            using var temp = new TempDir();
-            // TempDir 会创建 <temp>/<guid>，app 就是它本身。
-            string app = temp.FilePath.Substring(0, temp.FilePath.Length - "history.json".Length)
-                .TrimEnd(Path.DirectorySeparatorChar);
-            string userDir = Path.Combine(app, "User");
-            string legacyDir = Path.Combine(app, "bin", "User");
-            Directory.CreateDirectory(userDir);
-            Directory.CreateDirectory(legacyDir);
-
             var migrate = typeof(TuPigVNC.Wpf.Services.HistoryStore)
                 .GetMethod("MigrateLegacyBinUser",
                     System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
 
-            // 目标没有、旧位置有：搬过来。
-            string legacyHistory = Path.Combine(legacyDir, "history.json");
-            File.WriteAllText(legacyHistory, "[{\"host\":\"old\"}]");
-            migrate.Invoke(null, new object[] { userDir });
-            string targetHistory = Path.Combine(userDir, "history.json");
-            Expect("旧位置历史搬到新位置",
-                   File.Exists(targetHistory) && !File.Exists(legacyHistory));
-            Expect("搬过来的内容不变",
-                   File.Exists(targetHistory) && File.ReadAllText(targetHistory).Contains("old"));
+            string MakeApp(TempDir temp)
+            {
+                // TempDir 会创建 <temp>/<guid>，app 就是它本身。
+                string app = temp.FilePath[..^"history.json".Length].TrimEnd(Path.DirectorySeparatorChar);
+                Directory.CreateDirectory(Path.Combine(app, "User"));
+                Directory.CreateDirectory(Path.Combine(app, "bin", "User"));
+                return app;
+            }
 
-            // 目标已存在：以新位置为准，不覆盖。
-            File.WriteAllText(targetHistory, "[{\"host\":\"new\"}]");
-            File.WriteAllText(legacyHistory, "[{\"host\":\"stale\"}]");
-            migrate.Invoke(null, new object[] { userDir });
-            Expect("目标已存在时不覆盖",
-                   File.ReadAllText(targetHistory).Contains("new"));
+            // ---- 场景 1：目标没有、旧位置有多个文件 + 子目录 ----
+            using (var temp1 = new TempDir())
+            {
+                string app = MakeApp(temp1);
+                string userDir = Path.Combine(app, "User");
+                string legacyDir = Path.Combine(app, "bin", "User");
+                File.WriteAllText(Path.Combine(legacyDir, "history.json"), "old-history");
+                File.WriteAllText(Path.Combine(legacyDir, "settings.vnc"), "old-settings");
+                string sub = Path.Combine(legacyDir, "sub");
+                Directory.CreateDirectory(sub);
+                File.WriteAllText(Path.Combine(sub, "deep.txt"), "deep");
 
-            // 绿色版：userDir 就在根下，没有 bin 层级——迁移必须是空操作。
-            string portableRoot = Path.Combine(app, "portable");
-            Directory.CreateDirectory(portableRoot);
-            migrate.Invoke(null, new object[] { portableRoot }); // 不抛即通过
-            Expect("绿色版迁移不抛异常", true);
+                migrate.Invoke(null, new object[] { userDir });
+
+                Expect("历史搬到新位置",
+                       File.ReadAllText(Path.Combine(userDir, "history.json")) == "old-history");
+                Expect("配置也一起搬", File.Exists(Path.Combine(userDir, "settings.vnc")));
+                Expect("子目录文件一起搬", File.Exists(Path.Combine(userDir, "sub", "deep.txt")));
+                Expect("旧目录整个删掉", !Directory.Exists(legacyDir), legacyDir);
+            }
+
+            // ---- 场景 2：同名冲突，以新位置为准 ----
+            using (var temp2 = new TempDir())
+            {
+                string app = MakeApp(temp2);
+                string userDir = Path.Combine(app, "User");
+                string legacyDir = Path.Combine(app, "bin", "User");
+                File.WriteAllText(Path.Combine(userDir, "history.json"), "new-history");
+                File.WriteAllText(Path.Combine(legacyDir, "history.json"), "stale-history");
+                File.WriteAllText(Path.Combine(legacyDir, "only-old.txt"), "unique");
+
+                migrate.Invoke(null, new object[] { userDir });
+
+                Expect("同名以新位置为准",
+                       File.ReadAllText(Path.Combine(userDir, "history.json")) == "new-history");
+                Expect("旧位置独有的文件也搬过来",
+                       File.Exists(Path.Combine(userDir, "only-old.txt")));
+                Expect("旧目录整个删掉", !Directory.Exists(legacyDir), legacyDir);
+            }
+
+            // ---- 场景 3：没有旧目录（正常安装），不能抛 ----
+            using (var temp3 = new TempDir())
+            {
+                string app = temp3.FilePath[..^"history.json".Length].TrimEnd(Path.DirectorySeparatorChar);
+                string userDir = Path.Combine(app, "User");
+                Directory.CreateDirectory(userDir);
+                migrate.Invoke(null, new object[] { userDir }); // 不抛即通过
+                Expect("没有旧目录时静默", true);
+            }
+
+            // ---- 场景 4：绿色版 userDir 就在根下，没有 bin 层级 ----
+            using (var temp4 = new TempDir())
+            {
+                string app = temp4.FilePath[..^"history.json".Length].TrimEnd(Path.DirectorySeparatorChar);
+                migrate.Invoke(null, new object[] { app }); // 不抛即通过
+                Expect("绿色版迁移空操作", true);
+            }
         }
 
         private static object? InvokePrivateStatic(Type type, string method, params object[] args)

@@ -464,9 +464,17 @@ internal sealed class HistoryStore
     }
 
     /// <summary>
-    /// 把旧版本误写到 <c>{app}\bin\User</c> 的历史并回 <c>{app}\User</c>。
-    /// 只搬 <c>history.json</c>，目标已存在就不动（以新位置为准），
-    /// 迁移失败静默——迁移是锦上添花，不能挡住程序启动。
+    /// 把旧版本误写到 <c>{app}\bin\User</c> 的整个目录并回 <c>{app}\User</c>。
+    ///
+    /// 为什么整目录搬而不是只认 history.json：<c>User</c> 里除了历史，
+    /// 还可能有配置文件等其它东西。只搬历史会让它们永远留在旧位置，
+    /// 用户以为数据丢了。
+    ///
+    /// 冲突策略：同名文件两边都有时，**新位置为准**（旧文件删掉）——
+    /// 新位置是程序当前在用的，旧位置只是历史遗留，不能反过来覆盖。
+    /// 全部搬完后删掉整个旧目录。
+    ///
+    /// 迁移失败静默——锦上添花，不能挡住程序启动。
     /// </summary>
     private static void MigrateLegacyBinUser(string userDir)
     {
@@ -480,11 +488,28 @@ internal sealed class HistoryStore
                     Path.GetFullPath(userDir).TrimEnd(Path.DirectorySeparatorChar),
                     StringComparison.OrdinalIgnoreCase))
                 return; // 绿色版 exe 就在根下，没有 bin 层级
+            if (!Directory.Exists(legacyDir)) return;
 
-            string legacyHistory = Path.Combine(legacyDir, "history.json");
-            string targetHistory = Path.Combine(userDir, "history.json");
-            if (File.Exists(legacyHistory) && !File.Exists(targetHistory))
-                File.Move(legacyHistory, targetHistory);
+            // 递归搬所有文件；同名以新位置为准，删掉旧份。
+            foreach (string legacyFile in Directory.GetFiles(legacyDir, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(legacyDir, legacyFile);
+                string targetFile = Path.Combine(userDir, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(targetFile)!);
+                if (File.Exists(targetFile))
+                {
+                    // 新位置已有：以它为准，旧份是历史遗留，删掉。
+                    File.Delete(legacyFile);
+                }
+                else
+                {
+                    File.Move(legacyFile, targetFile);
+                }
+            }
+
+            // 搬空后整个旧目录删掉（老板实机看到 bin\User 还留着）。
+            // 递归删：搬完剩下的只可能是空子目录。
+            Directory.Delete(legacyDir, recursive: true);
         }
         catch (Exception ex)
         {
