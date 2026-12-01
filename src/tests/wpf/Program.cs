@@ -119,6 +119,7 @@ internal static partial class Program
             Run("脏矩形拷贝边界", InteropTests.TestCopyFrameRectBoundaries);
             Run("不支持 SetDesktopSize 时不断连", InteropTests.TestResizeIgnoredWhenUnsupported);
             Run("RTT fence 用请求位", InteropTests.TestRttFenceFlags);
+            Run("measureRtt 走事件循环队列", InteropTests.TestMeasureRttQueuesFence);
             Run("远程光标 CUR 格式", InteropTests.TestRemoteCursorImage);
             Run("远程光标边界", InteropTests.TestRemoteCursorImageBoundaries);
             Run("发行版信息与版本比较", InteropTests.TestReleaseInfo);

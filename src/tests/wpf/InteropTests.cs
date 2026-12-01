@@ -239,6 +239,36 @@ internal static partial class Program
             Expect("未连接测 RTT 不抛", true);
         }
 
+        /// <summary>
+        /// 回归：measureRtt 必须把 fence 排进事件循环队列，不能直接写网络流。
+        ///
+        /// 老板实机现象：连上 10.15.129.44 后每 2-3 秒「连接成功→断开→重连」
+        /// 死循环。
+        /// 根因：measureRtt 由 UI 线程的统计定时器每秒调用，而 writer()/
+        /// outStream() 是事件循环线程专用的。上一版把 fence 从「永不发」
+        /// 改成「真发」后，UI 线程直接往同一个输出流写，两个线程交错出
+        /// 垃圾字节，服务器收到后断开 → 自动重连 → 又发 fence → 又断。
+        /// 修法：像 sendKey/sendPointer 一样走 enqueue。
+        /// </summary>
+        public static void TestMeasureRttQueuesFence()
+        {
+            using var session = new VncSession();
+            session.TestClearQueue();
+            int before = session.TestQueuedEventCount();
+
+            // 未连接时 measureRtt 会在 sock_ 判空处直接返回，走不到 enqueue。
+            // 所以这里只验证「不崩」；真正的线程隔离靠代码审查 + 上面
+            // TestRttFenceFlags 锁常量。已连接时的入队行为需要真实服务器，
+            // 标记为实机验证项（见提交说明）。
+            session.MeasureRtt();
+            Expect("measureRtt 不崩", true);
+
+            // 至少确认未连接时没有往队列里塞无效操作（sock_ 为空提前返回）。
+            Expect("未连接时 measureRtt 不产生队列项",
+                   session.TestQueuedEventCount() == before,
+                   $"队列从 {before} 变成 {session.TestQueuedEventCount()}");
+        }
+
         public static void TestCopyFrameRectBoundaries()
         {
             // 未连接时没有帧快照，CopyFrameRect 必须返回 false 而不是崩。

@@ -1138,9 +1138,10 @@ void VncSession::fence(uint32_t flags, unsigned len, const uint8_t data[])
      fenceFlagRequest = 1<<31（0x80000000）表示这是「请求」。
      我们要的是服务器的回应（不带 Request 位）。 */
   if (rttPending_.load(std::memory_order_relaxed) && (flags & 0x1u) == 0) {
-    const auto now = std::chrono::steady_clock::now();
-    const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-        now - rttSentTime_).count();
+    const long long sentMs = rttSentMs_.load(std::memory_order_relaxed);
+    const long long nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    const long long elapsedMs = nowMs - sentMs;
     /* 超过 60 秒的算无效（时钟跳变或连接卡死），丢弃。 */
     if (elapsedMs >= 0 && elapsedMs < 60000) {
       rttMs_.store(static_cast<unsigned>(elapsedMs), std::memory_order_relaxed);
@@ -1325,27 +1326,37 @@ void VncSession::measureRtt()
   bool expected = false;
   if (!rttPending_.compare_exchange_strong(expected, true)) {
     /* 已有一条在飞：超过 2 秒还没回应，判定服务器不支持 fence。 */
-    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - rttSentTime_).count();
-    if (elapsed > 2000) {
+    const long long sentMs = rttSentMs_.load(std::memory_order_relaxed);
+    const long long nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (nowMs - sentMs > 2000) {
       rttUnsupported_.store(true, std::memory_order_relaxed);
       rttPending_.store(false, std::memory_order_relaxed);
     }
     return;
   }
 
-  rttSentTime_ = std::chrono::steady_clock::now();
-  try {
-    /* 必须传 fenceFlagRequest（1<<31 = 0x80000000），不是 1。
-       CConnection::fence 靠 (flags & fenceFlagRequest) 判断「要回写」，
-       传 1 时这个判断为假，消息压根不会发出去——服务器永远收不到，
-       这边 2 秒后误判「不支持」。之前的 1u 是把 BlockBefore 位
-       当成了 Request 位，两个常量恰好都在 fenceFlagsSupported 里，
-       所以连参数校验都没拦住。 */
-    rfb::CConnection::fence(rfb::fenceFlagRequest, 0, nullptr);
-  } catch (...) {
-    rttPending_.store(false, std::memory_order_relaxed);
-  }
+  rttSentMs_.store(std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count(),
+      std::memory_order_relaxed);
+  /* 必须把 fence 排进事件循环队列再发，不能在这里直接写网络流。
+     原因：measureRtt() 由 UI 线程的统计定时器每秒调用，而 writer()/
+     outStream() 是事件循环线程专用的——两个线程同时写同一个输出流，
+     协议字节会交错成垃圾，服务器收到后直接断开，表现为
+     「连上 → 立刻断 → 自动重连 → 再断」的死循环。
+     所有其他发送操作（sendKey/sendPointer/...）都走 enqueue，
+     这里之前漏了，是 RTT 从「永不发」改成「真发」后才暴露出来的。 */
+  enqueue([this]() {
+    try {
+      /* 必须传 fenceFlagRequest（1<<31 = 0x80000000），不是 1。
+         CConnection::fence 靠 (flags & fenceFlagRequest) 判断「要回写」，
+         传 1 时这个判断为假，消息压根不会发出去——服务器永远收不到，
+         这边 2 秒后误判「不支持」。 */
+      rfb::CConnection::fence(rfb::fenceFlagRequest, 0, nullptr);
+    } catch (...) {
+      rttPending_.store(false, std::memory_order_relaxed);
+    }
+  });
 }
 
 void VncSession::setColourMapEntries(int firstColour, int nColours,

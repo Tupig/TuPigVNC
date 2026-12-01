@@ -363,9 +363,11 @@ private:
 
   /* RTT 测量：发 fence 时记时间戳，收到回应时算差值。
      用 pendingRtt_ 标志保证同一时间只有一条测量在路上，
-     避免高频调用时互相覆盖。 */
+     避免高频调用时互相覆盖。
+     时间戳用毫秒计数存（原子），不存 time_point：measureRtt 在 UI
+     线程写、fence 回调在事件循环线程读，跨线程访问必须原子。 */
   std::atomic<bool> rttPending_{false};
-  std::chrono::steady_clock::time_point rttSentTime_;
+  std::atomic<long long> rttSentMs_{0};
 
   /* 服务器是否支持 Fence 扩展。很多 VNC 服务器（macOS 自带、部分
      RealVNC 老版本）根本不回 fence，rttMs_ 会永远是 0。发出去超过
