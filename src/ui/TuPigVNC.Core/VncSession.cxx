@@ -672,13 +672,40 @@ void VncSession::copyToExternal()
     throw std::runtime_error("framebuffer exceeds supported size");
   int sourceStride = 0;
   const uint8_t* pixels = internalFb_->getBuffer(internalFb_->getRect(), &sourceStride);
-  snapshot_.resize(static_cast<size_t>(sw) * sh * 4);
-  for (int row = 0; row < sh; ++row)
-    std::memcpy(snapshot_.data() + static_cast<size_t>(row) * sw * 4,
-                pixels + static_cast<size_t>(row) * sourceStride * 4,
-                static_cast<size_t>(sw) * 4);
+  const size_t snapshotBytes = static_cast<size_t>(sw) * sh * 4;
+  const bool snapshotResized = (snapshot_.size() != snapshotBytes ||
+                                snapshotWidth_ != sw || snapshotHeight_ != sh);
+  snapshot_.resize(snapshotBytes);
   snapshotWidth_ = sw;
   snapshotHeight_ = sh;
+
+  /* 尺寸刚建立/变化，或本帧没有脏矩形信息（老路径/异常），
+     整帧全量拷一次兜底。之后只拷脏矩形。 */
+  if (snapshotResized || dirtyRects_.empty()) {
+    for (int row = 0; row < sh; ++row)
+      std::memcpy(snapshot_.data() + static_cast<size_t>(row) * sw * 4,
+                  pixels + static_cast<size_t>(row) * sourceStride * 4,
+                  static_cast<size_t>(sw) * 4);
+  } else {
+    /* 只搬变化的行段。脏矩形可能越界（远程分辨率刚变、矩形还没
+       对齐），先夹到帧内，避免越界读写。 */
+    for (const core::Rect& raw : dirtyRects_) {
+      const int x0 = std::max(0, raw.tl.x);
+      const int y0 = std::max(0, raw.tl.y);
+      const int x1 = std::min(sw, raw.br.x);
+      const int y1 = std::min(sh, raw.br.y);
+      if (x0 >= x1 || y0 >= y1) continue;
+      const size_t rowBytes = static_cast<size_t>(x1 - x0) * 4;
+      for (int y = y0; y < y1; ++y) {
+        std::memcpy(snapshot_.data() +
+                        static_cast<size_t>(y) * sw * 4 +
+                        static_cast<size_t>(x0) * 4,
+                    pixels + static_cast<size_t>(y) * sourceStride * 4 +
+                        static_cast<size_t>(x0) * 4,
+                    rowBytes);
+      }
+    }
+  }
   if (fb_ == nullptr)
     return;
 
@@ -1138,8 +1165,14 @@ void VncSession::fence(uint32_t flags, unsigned len, const uint8_t data[])
 {
   /* 收到服务器的 fence：如果手里有一条测量在路上，算 RTT。
      fenceFlagRequest = 1<<31（0x80000000）表示这是「请求」。
-     我们要的是服务器的回应（不带 Request 位）。 */
-  if (rttPending_.load(std::memory_order_relaxed) && (flags & 0x1u) == 0) {
+     我们要的是服务器的**回应**——回应不带 Request 位（服务器
+     SConnection::fence 回写时把 flags 清成 0），所以判断
+     (flags & fenceFlagRequest) == 0。曾经写成 (flags & 0x1u)，
+     0x1u 是 BlockBefore 位，不是 request 位——服务器主动发的
+     supportsFence 请求（带 request 位）会被误当成回应，算出
+     一条假 RTT。 */
+  if (rttPending_.load(std::memory_order_relaxed) &&
+      (flags & rfb::fenceFlagRequest) == 0) {
     const long long sentMs = rttSentMs_.load(std::memory_order_relaxed);
     const long long nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -1184,6 +1217,7 @@ void VncSession::framebufferUpdateStart()
     try { updateStartPos_ = sock_->inStream().pos(); } catch (...) { }
   }
   updateStartTime_ = std::chrono::steady_clock::now();
+  dirtyRects_.clear();
 
   rfb::CConnection::framebufferUpdateStart();
 }
@@ -1224,8 +1258,18 @@ void VncSession::framebufferUpdateEnd()
   updateBandwidthEstimate();
 
   if (cb_.on_frame_update != nullptr) {
+    /* 把本帧每个脏矩形单独通知 UI，UI 只重绘变化区域。
+       没有脏矩形（异常路径）时退回整帧，保证画面不会漏更新。
+       注意：dirtyRects_ 在 copyToExternal() 里被消费——这里必须在
+       调用之后、且 copyToExternal 不 clear（它只读），顺序才安全。 */
     safeCallback("on_frame_update", [&]() {
-      cb_.on_frame_update(cb_.ud, 0, 0, server.width(), server.height());
+      if (dirtyRects_.empty()) {
+        cb_.on_frame_update(cb_.ud, 0, 0, server.width(), server.height());
+      } else {
+        for (const core::Rect& r : dirtyRects_)
+          cb_.on_frame_update(cb_.ud, r.tl.x, r.tl.y,
+                              r.width(), r.height());
+      }
     });
   }
 }
@@ -1288,9 +1332,15 @@ bool VncSession::dataRect(const core::Rect& r, int encoding)
 {
   bool ret = rfb::CConnection::dataRect(r, encoding);
   /* 只有真正解码成功的矩形才计入像素数，和原版 CConn::dataRect 一致。 */
-  if (ret)
+  if (ret) {
     statPixels_.fetch_add(static_cast<unsigned>(r.area()),
                           std::memory_order_relaxed);
+    /* 记下这块脏矩形：copyToExternal 只把变化区域从内部帧缓冲
+       搬到 UI 快照，静止桌面不再每帧全量 memcpy 44MB。
+       dataRect 是每个矩形解码的唯一入口，放这里最可靠。 */
+    if (!r.is_empty())
+      dirtyRects_.push_back(r);
+  }
   return ret;
 }
 
@@ -1350,11 +1400,20 @@ void VncSession::measureRtt()
      这里之前漏了，是 RTT 从「永不发」改成「真发」后才暴露出来的。 */
   enqueue([this]() {
     try {
-      /* 必须传 fenceFlagRequest（1<<31 = 0x80000000），不是 1。
-         CConnection::fence 靠 (flags & fenceFlagRequest) 判断「要回写」，
-         传 1 时这个判断为假，消息压根不会发出去——服务器永远收不到，
-         这边 2 秒后误判「不支持」。 */
-      rfb::CConnection::fence(rfb::fenceFlagRequest, 0, nullptr);
+      /* 直接 writer()->writeFence，**不能**调 CConnection::fence()。
+         CConnection::fence 拿到 fenceFlagRequest 后会把 request 位剥掉
+         （flags & (BlockBefore|BlockAfter) = 0）再发，而服务器
+         SConnection::fence 只回应带 request 位的 fence——收到 flags=0
+         直接 return，永远不回应。结果就是我们发出去的请求石沉大海，
+         2 秒后误判「服务器不支持 fence」，UI 一直显示「不支持」。
+         服务器自己发 supportsFence 请求（VNCSConnectionST.cxx:807）
+         也是直接 writeFence(fenceFlagRequest, ...)，绕开剥离逻辑。
+
+         writeFence 会检查 server->supportsFence，正常由收到服务器的
+         fence 时才置位（CConnection::fence 第 497 行）。我们主动发，
+         还没收到过，得先置 true，否则抛 logic_error。 */
+      server.supportsFence = true;
+      writer()->writeFence(rfb::fenceFlagRequest, 0, nullptr);
     } catch (...) {
       rttPending_.store(false, std::memory_order_relaxed);
     }

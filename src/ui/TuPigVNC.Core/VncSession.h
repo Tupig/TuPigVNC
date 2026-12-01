@@ -398,6 +398,13 @@ private:
   int snapshotWidth_ = 0;
   int snapshotHeight_ = 0;
 
+  /* 本帧累积的脏矩形（事件循环线程独占，不需要锁）。
+     7680×1440 整帧 44MB，每帧全量 memcpy 单核能吃掉一半 CPU。
+     只为真正变化的矩形更新快照，静止区域一个字节都不碰。
+     framebufferUpdateStart 清空，readAndDecodeRect 累积，
+     copyToExternal 消费。 */
+  std::vector<core::Rect> dirtyRects_;
+
   /* C# 提供的像素缓冲（非托管，不释放）。 */
   uint8_t* fb_ = nullptr;
   int fbWidth_ = 0;

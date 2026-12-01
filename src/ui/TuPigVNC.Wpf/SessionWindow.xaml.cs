@@ -287,23 +287,35 @@ public partial class SessionWindow : Window
             }
 
             // 只搬脏区：CopyFrameRect 拷进整帧缓冲，WritePixels 只刷那块。
-            // 小矩形太多时（视频播放动辄几百块），逐个 WritePixels 的
-            // 锁开销和脏区追踪反而超过整帧拷贝——超过阈值就整帧重画。
-            const int mergeThreshold = 24;
+            // 判定「退回整帧」不能只看矩形个数——1080p 桌面静止时也可能
+            // 攒出几十个小块（光标闪烁、时钟跳秒），个数超了但总面积很小，
+            // 整帧重画 44MB 纯属浪费。只有面积真的很大（视频播放、全屏
+            // 滚动）才值得整帧一次刷——那时逐个 WritePixels 的锁开销
+            // 也会反超。
+            const int mergeThreshold = 64;
+            const double mergeAreaRatio = 0.5;   // 脏区总面积超过 50% 才整帧
             int stride = _frameWidth * 4;
-            if (dirty.Length > mergeThreshold)
+            long dirtyArea = 0;
+            long totalArea = (long)_frameWidth * _frameHeight;
+            foreach (var r in dirty) dirtyArea += (long)r.Width * r.Height;
+            if (dirty.Length > mergeThreshold && dirtyArea > totalArea * mergeAreaRatio)
             {
-                var full = _session.CopyFrame(out int fw, out int fh);
-                if (full is null) return;
-                if (fw != _frameWidth || fh != _frameHeight)
+                // 尺寸没变就用已有 _frameBuffer 整帧拷一次——不要 CopyFrame
+                // 每次 new 44MB。7680×1440 下每帧 new 一个 44MB 数组，
+                // GC 会被反复撑爆，内存和 CPU 双高。
+                if (_frameBuffer is not null &&
+                    _session.CopyFrameRect(_frameBuffer, _frameWidth, _frameHeight,
+                        0, 0, _frameWidth, _frameHeight))
                 {
-                    InitializeBitmap(full, fw, fh);
+                    _bitmap.WritePixels(new Int32Rect(0, 0, _frameWidth, _frameHeight),
+                        _frameBuffer, stride, 0);
+                    RecordRegion(0, 0, _frameWidth, _frameHeight);
                     return;
                 }
-                // 尺寸没变，只换缓冲内容，整帧刷一次。
-                _frameBuffer = full;
-                _bitmap.WritePixels(new Int32Rect(0, 0, fw, fh), _frameBuffer, stride, 0);
-                RecordRegion(0, 0, fw, fh);
+                // 帧缓冲不可用（理论不该发生），退回整帧重建。
+                var full = _session.CopyFrame(out int fw, out int fh);
+                if (full is null) return;
+                InitializeBitmap(full, fw, fh);
                 return;
             }
 
