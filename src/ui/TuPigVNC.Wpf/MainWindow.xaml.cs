@@ -137,6 +137,10 @@ public partial class MainWindow : Window
             UpdateHistoryPageSize();
             if (_historyPageSize != before) RefreshHistory();
         };
+        // 更新说明的可用空间变了就重排（窗口缩放、下载区展开），
+        // 按块序号恢复阅读位置。
+        ReleaseNotes.SizeChanged += (_, _) => RepaginateRelease();
+        DownloadArea.SizeChanged += (_, _) => RepaginateRelease();
         if (options is not null) ApplyCommandLine(options);
     }
 
@@ -1337,34 +1341,117 @@ public partial class MainWindow : Window
         if (HistoryList is not null) RefreshHistory();
     }
     /// <summary>
-    /// 把当前页的 Markdown 块渲染成富文本（标题/列表/段落 + 行内粗体/链接）。
-    /// 每页固定块数，超出用分页器翻页（不用滚动条）。
+    /// 把更新说明按「真实可用高度」排页，再渲染当前页。
+    /// 先把所有块渲染进一个离屏文档量出各自高度，再按页高累计切页——
+    /// 长说明不会把下载区挤走，也不会出现滚动条。
+    /// 页高 = 关于页可用高度 - 固定头部 - 下载区 - 分页器。
     /// </summary>
     private void RenderReleasePage()
     {
-        if (ReleaseNotes is null) return;
+        if (ReleaseNotes is null || _releaseBlocks.Count == 0) return;
 
-        IReadOnlyList<MarkdownBlock> all = _releaseBlocks;
-        if (all.Count == 0)
-            all = new[] { new MarkdownBlock(MarkdownBlockKind.Paragraph, "该版本没有提供更新说明。") };
+        // 排页依赖真实布局；还没量过就先渲染全部块，等布局稳定后
+        // ReleaseNotes.SizeChanged 再重排（见构造函数接线）。
+        double pageHeight = ReleasePageHeight;
+        if (pageHeight <= 0)
+        {
+            _releasePages = new[] { _releaseBlocks.ToList() };
+            _releasePage = 0;
+            RenderReleaseDocument(_releaseBlocks);
+            return;
+        }
 
-        int pageCount = Math.Max(1, (all.Count + ReleaseBlocksPerPage - 1) / ReleaseBlocksPerPage);
-        _releasePage = Math.Clamp(_releasePage, 0, pageCount - 1);
-        int start = _releasePage * ReleaseBlocksPerPage;
-        int count = Math.Min(ReleaseBlocksPerPage, all.Count - start);
+        _releasePages = PaginateReleaseBlocks(_releaseBlocks, pageHeight);
+        _releasePage = Math.Clamp(_releasePage, 0, _releasePages.Count - 1);
+        RenderReleaseDocument(_releasePages[_releasePage]);
+        UpdateReleasePager();
+    }
 
+    /// <summary>更新说明可用的高度（DIP）；布局还没准备好时返回 0。</summary>
+    private double ReleasePageHeight
+    {
+        get
+        {
+            if (AboutPage is null || AboutPage.ActualHeight <= 0) return 0;
+            // 关于页里除了更新说明，还有版本块、链接行、检查更新按钮、下载区、分页器。
+            // 用「关于页实际高度 - 更新说明面板以外的高度」得到可用空间。
+            double outside = 0;
+            if (ReleaseNotesPanel.ActualHeight > 0)
+                outside = AboutPage.ActualHeight - ReleaseNotesPanel.ActualHeight;
+            else
+                outside = AboutPage.ActualHeight / 2;
+            double download = DownloadArea.Visibility == Visibility.Visible ? DownloadArea.ActualHeight : 0;
+            double pager = ReleasePager.ActualHeight > 0 ? ReleasePager.ActualHeight : 0;
+            return Math.Max(120, AboutPage.ActualHeight - outside - download - pager - 24);
+        }
+    }
+
+    /// <summary>
+    /// 把块列表按高度切成页；单块超高时独占一页（宁可一页少放，不拆段落）。
+    /// 高度用 FormattedText 独立测量：不依赖控件是否已加入视觉树，
+    /// 否则离屏 RichTextBox 的 DesiredSize 会一直是 0。
+    /// </summary>
+    private List<List<MarkdownBlock>> PaginateReleaseBlocks(IReadOnlyList<MarkdownBlock> blocks, double pageHeight)
+    {
+        var pages = new List<List<MarkdownBlock>>();
+        var current = new List<MarkdownBlock>();
+        double used = 0;
+
+        double wrapWidth = Math.Max(160, ReleaseNotes.ActualWidth > 0 ? ReleaseNotes.ActualWidth : 400);
+        double dpi = VisualTreeHelper.GetDpi(ReleaseNotes).PixelsPerDip;
+        var typeface = new Typeface(ReleaseNotes.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+
+        double MeasureBlock(MarkdownBlock block, bool bold, double fontSize)
+        {
+            // 去掉行内标记后按纯文本量高度：粗体和链接只影响字重，
+            // 行高一致，误差在一行以内，足够排页。
+            string plain = System.Text.RegularExpressions.Regex.Replace(block.Text, @"\*\*|\[|\]\([^)]*\)", "");
+            var text = new FormattedText(plain, System.Globalization.CultureInfo.CurrentUICulture,
+                FlowDirection.LeftToRight,
+                new Typeface(typeface.FontFamily, FontStyles.Normal,
+                    bold ? FontWeights.SemiBold : FontWeights.Normal, FontStretches.Normal),
+                fontSize, ReleaseNotes.Foreground, dpi)
+            {
+                MaxTextWidth = wrapWidth,
+                Trimming = TextTrimming.None,
+            };
+            // 段落下边距 + 列表缩进占的额外高度。
+            double extra = block.Kind == MarkdownBlockKind.Bullet ? 3 + 12 : 8;
+            return text.Height + extra;
+        }
+
+        foreach (MarkdownBlock block in blocks)
+        {
+            double height = MeasureBlock(block,
+                block.Kind == MarkdownBlockKind.Heading,
+                block.Kind == MarkdownBlockKind.Heading ? 13.5 : ReleaseNotes.FontSize);
+
+            if (current.Count > 0 && used + height > pageHeight)
+            {
+                pages.Add(current);
+                current = new List<MarkdownBlock>();
+                used = 0;
+            }
+            current.Add(block);
+            used += height;
+        }
+        if (current.Count > 0) pages.Add(current);
+        if (pages.Count == 0) pages.Add(new List<MarkdownBlock>());
+        return pages;
+    }
+
+    /// <summary>把一组块渲染成 FlowDocument（不赋值，供排版探测和最终显示复用）。</summary>
+    private FlowDocument BuildReleaseDocument(IEnumerable<MarkdownBlock> blocks)
+    {
         var doc = new FlowDocument
         {
             PagePadding = new Thickness(0),
-            // 让文字的换行宽度跟随控件宽度，而不是固定页宽。
             FontFamily = ReleaseNotes.FontFamily,
             FontSize = ReleaseNotes.FontSize,
             Foreground = ReleaseNotes.Foreground,
         };
-        // 段落间距由每个 Paragraph 自己的 Margin 控制，不让文档默认值干扰。
         doc.SetValue(Block.MarginProperty, new Thickness(0));
-
-        foreach (MarkdownBlock block in all.Skip(start).Take(count))
+        foreach (MarkdownBlock block in blocks)
         {
             var para = new Paragraph { Margin = new Thickness(0, 0, 0, block.Kind == MarkdownBlockKind.Bullet ? 3 : 8) };
             switch (block.Kind)
@@ -1376,7 +1463,6 @@ public partial class MainWindow : Window
                     AppendInline(para, block.Text);
                     break;
                 case MarkdownBlockKind.Bullet:
-                    // 用「• 」前缀模拟列表符，不引入 List 控件（嵌套/边距更可控）。
                     para.TextIndent = -12;
                     para.Margin = new Thickness(12, 0, 0, 3);
                     para.Inlines.Add(new Run("• ") { Foreground = (Brush)FindResource("Text3Brush") });
@@ -1388,33 +1474,63 @@ public partial class MainWindow : Window
             }
             doc.Blocks.Add(para);
         }
-        ReleaseNotes.Document = doc;
+        return doc;
+    }
 
-        // 只有一页时不分页器（不显示「1 / 1」噪音）。
-        if (ReleasePager is not null)
+    private void RenderReleaseDocument(IReadOnlyList<MarkdownBlock> blocks) =>
+        ReleaseNotes.Document = BuildReleaseDocument(blocks);
+
+    private void UpdateReleasePager()
+    {
+        if (ReleasePager is null) return;
+        int pageCount = _releasePages.Count;
+        ReleasePager.Visibility = pageCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+        ReleasePageInfo.Text = pageCount > 1 ? $"{_releasePage + 1} / {pageCount}" : "";
+        ReleasePrev.IsEnabled = _releasePage > 0;
+        ReleaseNext.IsEnabled = _releasePage < pageCount - 1;
+    }
+
+    /// <summary>
+    /// 可用空间变化（窗口缩放、下载区展开/收起）后重排页。
+    /// 按块序号恢复阅读位置：重排后仍显示用户正在看的那一块。
+    /// </summary>
+    private void RepaginateRelease()
+    {
+        if (_releaseBlocks.Count == 0) return;
+        // 记住当前页第一块的全局序号。
+        int offset = 0;
+        for (int i = 0; i < _releasePage && i < _releasePages.Count; i++) offset += _releasePages[i].Count;
+        double pageHeight = ReleasePageHeight;
+        if (pageHeight <= 0) return;
+
+        var pages = PaginateReleaseBlocks(_releaseBlocks, pageHeight);
+        _releasePages = pages;
+        int target = 0, seen = 0;
+        for (int i = 0; i < pages.Count; i++)
         {
-            ReleasePager.Visibility = pageCount > 1 ? Visibility.Visible : Visibility.Collapsed;
-            ReleasePageInfo.Text = pageCount > 1 ? $"{_releasePage + 1} / {pageCount}" : "—";
-            ReleasePrev.IsEnabled = _releasePage > 0;
-            ReleaseNext.IsEnabled = _releasePage < pageCount - 1;
+            if (seen + pages[i].Count > offset) { target = i; break; }
+            seen += pages[i].Count;
+            target = i;
         }
-        if (_page == "about") QueueWindowFit();
+        _releasePage = Math.Clamp(target, 0, pages.Count - 1);
+        RenderReleaseDocument(pages[_releasePage]);
+        UpdateReleasePager();
     }
 
     private void ReleasePrev_Click(object sender, RoutedEventArgs e)
     {
         if (_releasePage <= 0) return;
         _releasePage--;
-        RenderReleasePage();
+        RenderReleaseDocument(_releasePages[_releasePage]);
+        UpdateReleasePager();
     }
 
     private void ReleaseNext_Click(object sender, RoutedEventArgs e)
     {
-        int pageCount = Math.Max(1,
-            (_releaseBlocks.Count + ReleaseBlocksPerPage - 1) / ReleaseBlocksPerPage);
-        if (_releasePage >= pageCount - 1) return;
+        if (_releasePage >= _releasePages.Count - 1) return;
         _releasePage++;
-        RenderReleasePage();
+        RenderReleaseDocument(_releasePages[_releasePage]);
+        UpdateReleasePager();
     }
 
     /// <summary>
@@ -1883,8 +1999,10 @@ public partial class MainWindow : Window
     private ReleaseInfo? _release;
     /* 更新说明的 Markdown 块，由 ParseMarkdownBlocks 解析，RenderReleasePage 渲染成富文本。 */
     private IReadOnlyList<MarkdownBlock> _releaseBlocks = Array.Empty<MarkdownBlock>();
-    /* 每页显示多少块（分页器翻页，不用滚动条）。 */
-    private const int ReleaseBlocksPerPage = 6;
+    /* 按可用高度排好的页；翻页只切已排好的页，不重排。 */
+    private IReadOnlyList<List<MarkdownBlock>> _releasePages = Array.Empty<List<MarkdownBlock>>();
+    /* 重排时用来恢复阅读位置的块序号。 */
+    private int _releaseAnchor;
     private int _releasePage;
     private CancellationTokenSource? _updateCancellation;
 

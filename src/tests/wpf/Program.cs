@@ -47,6 +47,7 @@ internal static partial class Program
                 Run("窗口自适应高度", TestAdaptiveHeight);
                 Run("窗口最小宽度装得下全部内容", TestMinimumWindowWidth);
                 Run("记录列表按高度分页", TestHistoryPaging);
+                Run("更新说明按可用高度分页", TestReleasePaging);
                 if (args.Contains("--shots")) Run("窗口截图（人工核对）", CapturePageShots);
                 if (args.Contains("--width-probe")) Run("最小宽度探测", ProbeMinWidth);
                 Run("更新下载进度显示", TestUpdateDownloadProgress);
@@ -821,6 +822,70 @@ internal static partial class Program
             SettleLayout();
             Expect("上一页回到第一页",
                    list.Items.Cast<HistoryEntry>().Select(e => e.Host).SequenceEqual(firstPage));
+        }
+        finally { win.Close(); }
+    }
+
+    /// <summary>
+    /// 回归：更新说明必须按真实可用高度排页，不能固定 6 块——
+    /// 长说明会把下载按钮挤出窗口，短说明又留一大片空白。
+    ///   1. 同样的块，页高越小、页数越多；
+    ///   2. 每页内容加起来等于全部块（不丢文字）；
+    ///   3. 单块再高也独占一页，不会被拆开。
+    /// </summary>
+    private static void TestReleasePaging()
+    {
+        var win = NewMainWindow();
+        try
+        {
+            // 先切到关于页，让更新说明面板拿到真实宽度。
+            ((RadioButton)win.FindName("NavAbout")).IsChecked = true;
+            win.UpdateLayout();
+            Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Loaded, new Action(() => { }));
+            win.UpdateLayout();
+
+            var parse = typeof(MainWindow).GetMethod("ParseMarkdownBlocks",
+                BindingFlags.NonPublic | BindingFlags.Static)!;
+
+            // 造一段足够长的说明：60 个块，保证在 800 高下也装不下。
+            var sb = new StringBuilder();
+            for (int i = 0; i < 60; i++)
+            {
+                if (i % 5 == 0) sb.AppendLine($"## 第 {i} 节");
+                else if (i % 3 == 0) sb.AppendLine($"- 列表项 {i}");
+                else sb.AppendLine($"这是第 {i} 段说明文字。{new string('长', i % 4 * 20)}");
+            }
+            var blocks = (System.Collections.IList)parse.Invoke(null, new object[] { sb.ToString() })!;
+            Expect("解析出多个块", blocks.Count > 6, $"{blocks.Count} 块");
+
+            var paginate = typeof(MainWindow).GetMethod("PaginateReleaseBlocks",
+                BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            List<List<object>> Paginate(double pageHeight) =>
+                ((System.Collections.IEnumerable)paginate.Invoke(win, new object[] { blocks, pageHeight })!)
+                    .Cast<System.Collections.IEnumerable>()
+                    .Select(page => page.Cast<object>().ToList())
+                    .ToList();
+
+            var tall = Paginate(800);
+            var shortPages = Paginate(260);
+
+            Expect("页高越小页数越多", shortPages.Count > tall.Count,
+                   $"800 高 {tall.Count} 页，260 高 {shortPages.Count} 页");
+            Expect("页数至少 2", tall.Count >= 2, $"{tall.Count} 页");
+
+            int tallTotal = tall.Sum(p => p.Count);
+            int shortTotal = shortPages.Sum(p => p.Count);
+            Expect("按高度分页不丢块", tallTotal == blocks.Count && shortTotal == blocks.Count,
+                   $"800 高共 {tallTotal}，260 高共 {shortTotal}，原始 {blocks.Count}");
+
+            // 每页都要有内容（不产生空页）。
+            Expect("没有空页", tall.All(p => p.Count > 0) && shortPages.All(p => p.Count > 0));
+
+            // 页高极小（比单块还小）时，仍然每块独占一页，不丢块。
+            var tiny = Paginate(10);
+            Expect("页高小于单块时仍不丢块", tiny.Sum(p => p.Count) == blocks.Count,
+                   $"{tiny.Sum(p => p.Count)} vs {blocks.Count}");
         }
         finally { win.Close(); }
     }
