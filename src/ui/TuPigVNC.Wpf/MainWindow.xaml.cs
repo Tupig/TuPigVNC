@@ -94,24 +94,8 @@ public partial class MainWindow : Window
         CurrentVersionText.Text = $"当前版本 v{CurrentVersion} · 尚未获取远端发布说明";
         SetButton(TrustAccept, "仅本次继续", "check");
         SetButton(TrustReject, "停止连接", "cancel");
-        // 下载源：GitHub 直连慢时可选国内镜像加速。镜像只加速下载，
-        // SHA-256 仍强制校验，安全不降级。
-        if (DownloadSourceCombo is not null)
-        {
-            DownloadSourceCombo.ItemsSource = new[]
-            {
-                new DownloadSourceOption("GitHub 直连（官方）", ""),
-                new DownloadSourceOption("国内镜像加速（ghproxy）", "https://ghproxy.com/"),
-            };
-            string savedMirror = _configuration.Get("DownloadMirror") ?? "";
-            DownloadSourceCombo.SelectedIndex = savedMirror.Length > 0 ? 1 : 0;
-            DownloadSourceCombo.SelectionChanged += (_, _) =>
-            {
-                // 只记在内存配置里，下次连接/保存配置时随其它选项一起落盘。
-                if (DownloadSourceCombo.SelectedItem is DownloadSourceOption opt)
-                    _configuration.Set("DownloadMirror", opt.Prefix);
-            };
-        }
+        // 下载默认走国内镜像加速，失败自动回退直连——不再让用户选。
+        // 镜像前缀由 DownloadMirrorPrefix 提供，见下方实现说明。
         _history.Load();
         ReadMonitors();
         BuildSettingsTabs();
@@ -2312,8 +2296,29 @@ public partial class MainWindow : Window
     private long _lastSpeedTicks;
     private ulong _lastSpeedBytes;
 
-    /// <summary>可选的下载镜像前缀（国内加速）。空 = 直连 GitHub。</summary>
-    private string DownloadMirrorPrefix => _configuration.Get("DownloadMirror") ?? "";
+    /// <summary>
+    /// 下载镜像前缀，默认走国内加速（ghproxy 做纯前缀拼接）。
+    ///
+    /// 为什么不再让用户选：绝大多数用户不知道 ghproxy 是什么，让他在
+    /// 「直连」和「镜像」之间二选一，等于把「该不该加速」的判断推给用户。
+    /// 而且实测国内镜像经常挂/限速，所以正确行为是——默认走镜像，
+    /// 镜像失败由原生侧自动回退直连（见 UpdateCheckerWin32 的
+    /// downloadAndInstall），两条路都不通才报错。
+    ///
+    /// 配置里若显式写了 "DownloadMirror" 且为空串，视为「强制直连」
+    /// （高级用户/调试用）；没配时用默认镜像。
+    /// </summary>
+    private string DownloadMirrorPrefix
+    {
+        get
+        {
+            string? configured = _configuration.Get("DownloadMirror");
+            return configured ?? DefaultDownloadMirror;
+        }
+    }
+
+    /// <summary>默认国内加速镜像（ghproxy 纯前缀拼接）。</summary>
+    private const string DefaultDownloadMirror = "https://ghproxy.com/";
 
     /// <summary>节流刷新：百分比进度条 + 已下载/总大小 + 实时速度 + 剩余时间。</summary>
     private void RefreshDownloadProgress()
@@ -2836,11 +2841,6 @@ public partial class MainWindow : Window
 
     private sealed record MonitorInfo(string Device, int X, int Y, int Width, int Height);
 
-    /// <summary>下载源选项：显示名 + 镜像前缀（空=直连 GitHub）。</summary>
-    private sealed record DownloadSourceOption(string Label, string Prefix)
-    {
-        public override string ToString() => Label;
-    }
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct NativeMonitorInfo
     { public int Size; public NativeRect Monitor; public NativeRect Work; public uint Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device; }

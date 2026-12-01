@@ -499,14 +499,10 @@
                                     <TextBlock x:Name="DownloadSpeed" Grid.Column="1" Foreground="{StaticResource Text2Brush}" FontSize="12"/>
                                 </Grid>
                                 <TextBlock x:Name="DownloadRemaining" Foreground="{StaticResource Text3Brush}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"/>
-                                <!-- 下载源：GitHub 直连慢时切国内镜像加速。SHA-256 仍强制校验，安全不降级。 -->
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="下载源" Foreground="{StaticResource Text2Brush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <ComboBox x:Name="DownloadSourceCombo" Grid.Column="1" Height="28" HorizontalAlignment="Left" MinWidth="200"
-                                              Style="{StaticResource DarkComboBox}" AutomationProperties.Name="下载源"
-                                              ToolTip="GitHub 直连慢时可切国内镜像加速；镜像只加速下载，安装包仍做 SHA-256 校验"/>
-                                </Grid>
+                                <!-- 下载默认走国内镜像加速；加速失败自动回退 GitHub 直连，
+                                     不需要用户选。SHA-256 仍强制校验，安全不降级。 -->
+                                <TextBlock Text="下载默认走国内镜像加速，失败会自动回退官方直连；安装包始终做 SHA-256 校验。"
+                                           Foreground="{StaticResource Text3Brush}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"/>
                                 <WrapPanel Margin="0,10,0,0">
                                     <Button x:Name="DownloadUpdate" Content="下载更新" Style="{StaticResource AccentButton}" Height="30" Click="DownloadUpdate_Click" ToolTip="下载后校验 SHA-256，通过才安装"/>
                                     <Button x:Name="CancelUpdate" Content="取消下载" Style="{StaticResource GhostButton}" IsEnabled="False" Margin="7,0,0,0" Click="CancelUpdate_Click"/>

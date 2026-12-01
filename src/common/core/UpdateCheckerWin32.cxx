@@ -602,14 +602,51 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   std::string tempDir = tempDirectory();
   std::string installer = tempDir + "\\TuPigVNC-" + version + "-setup.exe";
 
-  /* 2. 流式下载安装包（带进度）。镜像前缀只作用于安装包；
-     为了安全，校验文件始终从官方地址取——镜像就算被投毒，
-     SHA-256 也对不上，装不进去。 */
-  std::string downloadUrl = applyMirror(url, mirrorPrefix);
+  /* 2. 流式下载安装包（带进度）。默认走镜像加速，镜像失败自动回退直连。
+     为什么要回退：国内镜像（ghproxy 一类）经常整个挂掉、限速或返回
+     5xx，只配了镜像时不回退就是「加速比直连还慢」甚至完全下不动。
+     镜像只加速安装包；校验文件始终从官方地址取——镜像就算被投毒，
+     SHA-256 也对不上，装不进去，安全不降级。 */
   if (progress)
     progress(0, 0, 0); /* 立刻告诉调用方「开始下载」 */
-  if (!detail::httpDownloadToFile(downloadUrl, widen(installer), progress, error))
-    return false;
+
+  bool downloaded = false;
+  std::string mirrorError;
+  if (!mirrorPrefix.empty())
+  {
+    std::string mirrorUrl = applyMirror(url, mirrorPrefix);
+    downloaded = detail::httpDownloadToFile(mirrorUrl, widen(installer),
+                                            progress, &mirrorError);
+    if (!downloaded && isCancelled())
+    {
+      /* 用户主动取消不算镜像失败，不能偷偷转直连。 */
+      DeleteFileW(widen(installer).c_str());
+      if (error) *error = "CANCELLED";
+      return false;
+    }
+  }
+
+  if (!downloaded)
+  {
+    /* 镜像没配、或镜像失败：直连官方地址。
+       镜像失败时把镜像的错误写进 error 更利于排查，但直连成功后要清掉。 */
+    std::string directError;
+    downloaded = detail::httpDownloadToFile(url, widen(installer),
+                                            progress, &directError);
+    if (!downloaded)
+    {
+      if (error)
+      {
+        if (!mirrorError.empty())
+          *error = "镜像加速失败（" + mirrorError + "）；直连也失败（" +
+                   directError + "）";
+        else
+          *error = directError;
+      }
+      return false;
+    }
+    if (error) error->clear(); /* 直连成功，抹掉镜像阶段的错误残留。 */
+  }
 
   /* 取消先成功就绝不继续（尤其是绝不启动安装）。 */
   if (isCancelled())

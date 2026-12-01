@@ -457,6 +457,21 @@ internal static partial class Program
         var win = NewMainWindow();
         try
         {
+            // 默认走国内镜像加速，不再让用户二选一。
+            // 老板反馈：给个「直连/镜像」下拉框等于把判断推给用户，
+            // 而且默认还是直连。正确行为是默认镜像、失败自动回退直连。
+            var mirrorProp = typeof(MainWindow).GetProperty("DownloadMirrorPrefix",
+                BindingFlags.NonPublic | BindingFlags.Instance);
+            Expect("存在下载镜像前缀属性", mirrorProp is not null);
+            if (mirrorProp is not null)
+            {
+                string prefix = (string)mirrorProp.GetValue(win)!;
+                Expect("默认走国内镜像加速", prefix.Length > 0 && prefix.StartsWith("https://"),
+                       $"prefix='{prefix}'");
+            }
+            // 下拉框已移除，不再让用户选。
+            Expect("下载源下拉框已移除", win.FindName("DownloadSourceCombo") is null);
+
             ((RadioButton)win.FindName("NavAbout")).IsChecked = true;
             var check = (Button)win.FindName("CheckUpdate");
             var download = (Button)win.FindName("DownloadUpdate");
