@@ -73,11 +73,11 @@ public partial class MainWindow : Window
         SetLabel(NavShare, "本机共享", "share");
         SetLabel(NavSettings, "设置", "settings");
         SetLabel(NavAbout, "更新与关于", "info");
-        SetButton(LoadButton, "载入配置…", "file");
+        SetButton(LoadButton, "载入配置", "file");
         SetButton(DetailConnect, "连接此设备", "connect");
         SetButton(OptionsButton, "连接选项", "settings");
         SetButton(RenameButton, "重命名", "edit");
-        SetButton(SaveButton, "另存为配置…", "save");
+        SetButton(SaveButton, "另存为配置", "save");
         SetButton(DeleteButton, "删除记录…", "delete");
         SetButton(RenameSave, "保存", "check");
         SetButton(RenameCancel, "取消", "cancel");
@@ -117,7 +117,19 @@ public partial class MainWindow : Window
         BuildSettingsTabs();
         NavRecent.IsChecked = true;
         RefreshHistory();
-        Loaded += (_, _) => ServerInput.Focus();
+        Loaded += (_, _) => { AdaptWindowHeight(); ServerInput.Focus(); };
+        SizeChanged += (_, e) => { if (e.WidthChanged) QueueWindowFit(); };
+        DpiChanged += (_, _) => QueueWindowFit();
+        LocationChanged += (_, _) => QueueWindowFitIfWorkAreaChanged();
+        StateChanged += (_, _) => QueueWindowFit();
+        AddressBarRow.SizeChanged += (_, _) => QueueWindowFit();
+        NoticePanel.SizeChanged += (_, _) => QueueWindowFit();
+        InspectorContent.SizeChanged += (_, _) => QueueWindowFit();
+        SettingFields.SizeChanged += (_, _) => QueueWindowFit();
+        SettingsNotice.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWindowFit(); };
+        ShareAddressText.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWindowFit(); };
+        UpdateNotice.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWindowFit(); };
+        DownloadRemaining.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWindowFit(); };
         if (options is not null) ApplyCommandLine(options);
     }
 
@@ -886,10 +898,7 @@ public partial class MainWindow : Window
         if (page == "share") RenderShare();
         if (page == "settings") RenderSettings();
 
-        // 设置页字段多、关于页有更新说明，固定 560 会把内容挤到看不见——
-        // 用户明确要求「点设置时自适应高度，别隐藏」。切到这两页就按内容
-        // 撑高窗口（有 MaxHeight 兜底），切回记录页恢复默认高度。
-        AdaptWindowHeight(page);
+        QueueWindowFit();
     }
 
     // ============================================================
@@ -1189,103 +1198,129 @@ public partial class MainWindow : Window
         }
     }
 
-    /* 记录页默认高度；设置/关于页按内容撑高。 */
-    private const double DefaultWindowHeight = 560;
-    /* 记录页的最小高度（列表要留够空间）。 */
-    private const double RecordsMinHeight = 520;
+    private void GrowForOverlay() => QueueWindowFit();
+    private void ShrinkAfterOverlay() => QueueWindowFit();
 
-    /// <summary>
-    /// 认证 / 信任面板弹出时把窗口撑高。
-    ///
-    /// 为什么需要：这两个面板在地址栏（Auto 行）里展开，会挤压主区。
-    /// 窗口高度固定时，面板底部（「继续」「仅本次继续」按钮）会被
-    /// 挤出可视区，用户看不到也点不到。
-    ///
-    /// 做法：测量面板实际高度，把窗口高度加上去。上限是屏幕工作区，
-    /// 避免在 768p 屏幕上撑出屏幕外。
-    /// </summary>
-    /// <summary>撑高窗口时记下的原始高度，收起时用来还原。</summary>
-    private double _heightBeforeOverlay = -1;
+    private bool _fitPending;
+    private Rect _lastWorkArea;
+    /* 首开宽度只收一次：收成实测最小宽度；之后用户手动拉宽不强行收回。 */
+    private bool _initialWidthApplied;
 
-    private void GrowForOverlay()
+    private void QueueWindowFit()
     {
-        if (!IsLoaded) return;
-
-        // 布局跑完再量，否则拿到的是显示前的 0。
-        Dispatcher.BeginInvoke(new Action(() =>
+        if (!IsLoaded || _fitPending) return;
+        _fitPending = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
-            double overlayHeight = Math.Max(
-                AuthPanel.Visibility == Visibility.Visible ? AuthPanel.ActualHeight : 0,
-                TrustPanel.Visibility == Visibility.Visible ? TrustPanel.ActualHeight : 0);
-
-            if (overlayHeight <= 0) return;
-
-            // 第一次撑高时记下原始高度，多个面板接连弹出也只在第一次记。
-            if (_heightBeforeOverlay < 0)
-                _heightBeforeOverlay = Height;
-
-            double current = Height;
-            double target = current + overlayHeight;
-            double maxAllowed = SystemParameters.WorkArea.Height - 40;
-            double newHeight = Math.Min(target, Math.Min(maxAllowed, MaxHeight));
-
-            if (newHeight > current)
-                Height = newHeight;
-        }), System.Windows.Threading.DispatcherPriority.Loaded);
+            _fitPending = false;
+            AdaptWindowHeight();
+        }));
     }
 
-    /// <summary>认证 / 信任面板收起后，把窗口高度还原到撑高之前。</summary>
-    private void ShrinkAfterOverlay()
+    private void QueueWindowFitIfWorkAreaChanged()
     {
-        if (_heightBeforeOverlay < 0) return;
-        double restore = _heightBeforeOverlay;
-        _heightBeforeOverlay = -1;
-        // 等布局收起后再改，否则会先看到内容被裁再回弹。
-        Dispatcher.BeginInvoke(new Action(() =>
-        {
-            // 用户手动拉过窗口就别硬还原——尊重用户的选择。
-            if (Height > restore)
-                Height = restore;
-        }), System.Windows.Threading.DispatcherPriority.Loaded);
+        if (IsLoaded && GetWindowWorkArea() != _lastWorkArea) QueueWindowFit();
     }
 
-    /// <summary>
-    /// 切页时调整窗口高度。
-    ///
-    /// 布局约束（务必理解，改这里前先看）：
-    ///   整个窗口是一个 5 行 Grid，主区是第 2 行；左侧导航栏和内容页
-    ///   **都在主区这一行里**（导航是第 0 列、内容页跨第 1~2 列）。
-    ///   所以主区高度一旦不够，左侧导航底部的「设置/更新与关于」就会被
-    ///   裁掉——这是之前踩过的坑。
-    ///
-    /// 现在所有内容页（关于/设置/共享）都套了 ScrollViewer，内容再多
-    /// 也在页面内滚动，不会撑爆窗口。所以窗口统一用默认高度：主区 `*`
-    /// 填满窗口，导航永远完整，内容在各自页面滚动。
-    /// 不再「按内容撑高」——那个做法在内容动态变化（检查更新后更新说明
-    /// + 下载区展开）时算不准，会把按钮顶出窗口。
-    /// </summary>
-    private void AdaptWindowHeight(string page)
+    private Rect GetWindowWorkArea()
     {
-        if (!IsLoaded || _mainRow is null) return;
-
-        // 主区永远 * 填满窗口：导航栏和内容页共享这一行，保证导航完整。
-        _mainRow.Height = new GridLength(1, GridUnitType.Star);
-
-        MinHeight = RecordsMinHeight;
-        Height = DefaultWindowHeight;
-
-        // 设置页改成单列（复选框/字段都整行）后，内容比固定高度高。
-        // 不用滚动条（暗色界面里很丑），改成按内容撑高窗口——
-        // 先测量设置页想要的高度，再给窗口留出标题栏/地址栏/状态栏的余量。
-        if (page == "settings" && SettingsPage is not null)
+        var source = PresentationSource.FromVisual(this);
+        if (source is System.Windows.Interop.HwndSource { CompositionTarget: { } target } hwnd)
         {
-            SettingsPage.Measure(new Size(ActualWidth, double.PositiveInfinity));
-            double wanted = SettingsPage.DesiredSize.Height
-                            + (Height - SettingsPage.ActualHeight)   // 非内容区高度
-                            + 8;                                     // 一点余量
-            double maxHeight = SystemParameters.WorkArea.Height - 40;
-            Height = Math.Clamp(wanted, DefaultWindowHeight, Math.Min(maxHeight, MaxHeight));
+            IntPtr monitor = MonitorFromWindow(hwnd.Handle, 2); // 离窗口最近的屏幕
+            var info = new NativeMonitorInfo { Size = Marshal.SizeOf<NativeMonitorInfo>(), Device = "" };
+            if (monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info))
+            {
+                var scale = target.TransformFromDevice;
+                return new Rect(scale.Transform(new Point(info.Work.Left, info.Work.Top)),
+                    scale.Transform(new Point(info.Work.Right, info.Work.Bottom)));
+            }
         }
+        return SystemParameters.WorkArea;
+    }
+
+    /// <summary>
+    /// 窗口能装下全部内容的最窄宽度（DIP）。两段取大：
+    ///   1. 三栏并排的结构下界：左导航 112 + 中间至少 220 + 右侧详情 176 + 外框；
+    ///   2. 必须单行显示的行——标题栏品牌与窗口按钮、状态栏记录数与连接状态、
+    ///      地址栏输入框与连接按钮——的自然宽度。
+    /// 前者由 XAML 定稿决定，后者用真实控件量（无限宽测量 = 不换行时想要的宽度）。
+    /// 少一个物理像素，这些并排元素就会互相压住或裁切。
+    /// 注意：记录页的标题行不能拿来当宽度下界——它只排在中间列里，
+    /// 中间列本身已有 220 的最小宽度，标题放不下时文字自己换行。
+    /// </summary>
+    private double MeasureMinWindowWidth()
+    {
+        double frame = WindowFrame.BorderThickness.Left + WindowFrame.BorderThickness.Right;
+        double structural = frame;
+        foreach (ColumnDefinition column in MainArea.ColumnDefinitions)
+            structural += column.Width.IsAbsolute ? column.Width.Value : column.MinWidth;
+
+        double Natural(FrameworkElement element)
+        {
+            if (element.Visibility != Visibility.Visible) return 0;
+            element.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double width = element.DesiredSize.Width;
+            element.InvalidateMeasure();
+            return width;
+        }
+
+        // 横跨整宽的行：自然宽直接就是窗口宽下界。
+        foreach (FrameworkElement row in new FrameworkElement[] { TitleBarRow, AddressRow, StatusBarRow })
+            structural = Math.Max(structural, Natural(row) + frame);
+
+        return Math.Ceiling(structural);
+    }
+
+    private void AdaptWindowHeight()
+    {
+        if (!IsLoaded || WindowState != WindowState.Normal || MainArea.ActualWidth <= 0) return;
+        double minWidth = MeasureMinWindowWidth();
+        if (minWidth > 0)
+        {
+            MinWidth = minWidth;
+            if (!_initialWidthApplied)
+            {
+                _initialWidthApplied = true;
+                // 首开直接收成能装下全部内容的最窄宽度：不留大块空白，也不靠裁切。
+                // 之后用户手动拉宽就不再把窗口收回来。
+                if (!double.IsNaN(Left) && ActualWidth > minWidth)
+                    Left += (ActualWidth - minWidth) / 2;
+                Width = minWidth;
+            }
+        }
+        double innerWidth = MainArea.ActualWidth;
+        double Measure(FrameworkElement element, double width)
+        {
+            if (element.Visibility == Visibility.Collapsed) return 0;
+            // Measure 的宽度是控件所在的整个格子，WPF 会自己扣外边距。
+            element.Measure(new Size(Math.Max(0, width), double.PositiveInfinity));
+            double height = element.DesiredSize.Height;
+            element.InvalidateMeasure();
+            return height;
+        }
+
+        double navWidth = MainArea.ColumnDefinitions[0].ActualWidth;
+        double inspectorWidth = MainArea.ColumnDefinitions[2].ActualWidth;
+        double frame = WindowFrame.BorderThickness.Top + WindowFrame.BorderThickness.Bottom;
+        double chrome = frame + Measure(TitleBarRow, innerWidth) + Measure(AddressBarRow, innerWidth)
+            + Measure(NoticePanel, innerWidth) + Measure(StatusBarRow, innerWidth);
+        _lastWorkArea = GetWindowWorkArea();
+        double limit = Math.Min(MaxHeight, _lastWorkArea.Height);
+        double navigation = Measure(NavColumn, navWidth);
+        double content = _page switch
+        {
+            "settings" => Measure(SettingsPage, innerWidth - navWidth),
+            "share" => Measure(SharePage, innerWidth - navWidth),
+            "about" => Measure(AboutPage, innerWidth - navWidth),
+            _ => Measure(Inspector, inspectorWidth),
+        };
+        // 记录列表不能按无限高度测量：最小空间由导航和详情决定。
+        double fitted = Math.Min(limit, Math.Ceiling(chrome + Math.Max(navigation, content)));
+        MinHeight = fitted;
+        if (Math.Abs(fitted - Height) > 0.5) Height = fitted;
+        if (Top + fitted > _lastWorkArea.Bottom)
+            Top = Math.Max(_lastWorkArea.Top, _lastWorkArea.Bottom - fitted);
     }
     private void Search_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -1356,6 +1391,7 @@ public partial class MainWindow : Window
             ReleasePrev.IsEnabled = _releasePage > 0;
             ReleaseNext.IsEnabled = _releasePage < pageCount - 1;
         }
+        if (_page == "about") QueueWindowFit();
     }
 
     private void ReleasePrev_Click(object sender, RoutedEventArgs e)
@@ -1775,27 +1811,30 @@ public partial class MainWindow : Window
     private int _releasePage;
     private CancellationTokenSource? _updateCancellation;
 
-    private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
+    private bool _canDownloadUpdate;
+
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e) =>
+        await CheckUpdateAsync(token => Task.Run(UpdateService.FetchLatest, token));
+
+    internal async Task CheckUpdateAsync(Func<CancellationToken, Task<ReleaseInfo>> fetchLatest)
     {
-        if (_updateCancellation is not null)
-        {
-            // 再点一次就是取消：网络请求是阻塞的，靠取消令牌在回到界面时丢弃结果。
-            _updateCancellation.Cancel();
-            return;
-        }
+        if (_updateCancellation is not null) return;
 
         CheckUpdate.IsEnabled = false;
         UpdateNotice.Text = "正在检查更新…";
         DownloadUpdate.IsEnabled = false;
-        CancelUpdate.IsEnabled = true;
+        CancelCheckUpdate.Visibility = Visibility.Visible;
+        CancelCheckUpdate.IsEnabled = true;
         var cancellation = new CancellationTokenSource();
         _updateCancellation = cancellation;
         try
         {
-            var release = await Task.Run(UpdateService.FetchLatest, cancellation.Token);
-            if (cancellation.IsCancellationRequested) return;
+            var release = await fetchLatest(cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
 
+            bool hasUpdate = release.HasUpdate(CurrentVersion);
             _release = release;
+            _canDownloadUpdate = hasUpdate && !string.IsNullOrWhiteSpace(release.ChecksumUrl);
             // 远端 tag 本身带 "v" 前缀（v0.0.14），界面再拼一个 v 会变成 "vv0.0.14"。
             string remote = release.Version.TrimStart('v', 'V');
             // 顶部标签显示「什么时候查的」，让用户知道这份信息是新拿的还是旧的。
@@ -1818,11 +1857,10 @@ public partial class MainWindow : Window
                 RenderReleasePage();
             }
 
-            if (!release.HasUpdate(CurrentVersion))
+            if (!hasUpdate)
             {
                 UpdateNotice.Text = $"已经是最新版本（v{CurrentVersion}）。";
                 DownloadArea.Visibility = Visibility.Collapsed;
-                DownloadUpdate.IsEnabled = false;
             }
             else
             {
@@ -1839,8 +1877,7 @@ public partial class MainWindow : Window
                 DownloadRemaining.Text = string.IsNullOrWhiteSpace(release.ChecksumUrl)
                     ? "缺少校验文件，自动更新已禁用。"
                     : "下载完成后校验 SHA-256，通过才安装。";
-                // 没有校验文件时禁用下载按钮，避免走到原生侧再被拒。
-                DownloadUpdate.IsEnabled = !string.IsNullOrWhiteSpace(release.ChecksumUrl);
+                // 检查结束后由 finally 统一恢复按钮状态。
             }
         }
         catch (OperationCanceledException)
@@ -1856,14 +1893,17 @@ public partial class MainWindow : Window
             if (ReferenceEquals(_updateCancellation, cancellation)) _updateCancellation = null;
             cancellation.Dispose();
             CheckUpdate.IsEnabled = true;
-            CancelUpdate.IsEnabled = false;
+            CancelCheckUpdate.IsEnabled = false;
+            CancelCheckUpdate.Visibility = Visibility.Collapsed;
+            // 检查失败或取消时仍保留上次结果，按钮按上次结果恢复。
+            DownloadUpdate.IsEnabled = _canDownloadUpdate;
 
             // 检查更新后更新说明/下载区从折叠变可见，页面变高了。
             // 不重新撑高窗口，长说明就被挤出窗口底部、看不到（这正是
             // 「更新界面不是自适应」的根因）。切到 about 页时已撑过一次，
             // 这里内容高度变了要再撑一次。
             if (_page == "about")
-                AdaptWindowHeight("about");
+                QueueWindowFit();
         }
     }
 
@@ -1972,8 +2012,7 @@ public partial class MainWindow : Window
 
     private async void DownloadUpdate_Click(object sender, RoutedEventArgs e)
     {
-        if (_release is null) { UpdateNotice.Text = "请先检查更新。"; return; }
-        var release = _release;
+        if (_updateCancellation is not null || !_canDownloadUpdate || _release is not { } release) return;
         DownloadUpdate.IsEnabled = false;
         // 下载期间「检查更新」按钮也要禁用：否则用户还能再点一次，
         // 触发的检查会和当前下载抢 _updateCancellation。同时改文案，
@@ -2048,11 +2087,9 @@ public partial class MainWindow : Window
             if (ReferenceEquals(_updateCancellation, cancellation)) _updateCancellation = null;
             cancellation.Dispose();
             CancelUpdate.IsEnabled = false;
-            // 下载结束（成功/取消/失败）都恢复「检查更新」按钮，
-            // 让用户能重新检查（比如换镜像源重试）。
             CheckUpdate.IsEnabled = true;
             SetButton(CheckUpdate, "检查更新", "refresh");
-            DownloadUpdate.IsEnabled = _release is not null;
+            DownloadUpdate.IsEnabled = _canDownloadUpdate;
         }
     }
 
@@ -2080,18 +2117,17 @@ public partial class MainWindow : Window
         }
 
         int percent = p.Percent;
+        UpdateProgress.IsIndeterminate = percent < 0;
         if (percent < 0)
         {
-            // 总大小未知：不确定进度。
-            UpdateProgress.IsIndeterminate = true;
             DownloadAmount.Text = $"已下载 {p.Downloaded / 1024.0 / 1024.0:F1} MB";
-            DownloadSpeed.Text = "";
-            return;
+            if (p.Downloaded > 0) DownloadRemaining.Text = "服务器未提供总大小，无法估算剩余时间。";
         }
-
-        UpdateProgress.IsIndeterminate = false;
-        UpdateProgress.Value = percent;
-        DownloadAmount.Text = $"{p.Downloaded / 1024.0 / 1024.0:F1} / {p.Total / 1024.0 / 1024.0:F1} MB（{percent}%）";
+        else
+        {
+            UpdateProgress.Value = percent;
+            DownloadAmount.Text = $"{p.Downloaded / 1024.0 / 1024.0:F1} / {p.Total / 1024.0 / 1024.0:F1} MB（{percent}%）";
+        }
 
         // 实时速度：用距上次刷新的字节差 / 时间差。
         long now = Stopwatch.GetTimestamp();
@@ -2106,14 +2142,23 @@ public partial class MainWindow : Window
                 : $"{bytesPerSec / 1024:F0} KB/s";
 
             // 剩余时间 = 剩余字节 / 速度。
-            if (bytesPerSec > 1)
+            if (percent >= 0 && bytesPerSec > 1)
             {
-                double remainSec = (p.Total - p.Downloaded) / bytesPerSec;
+                ulong remaining = p.Total > p.Downloaded ? p.Total - p.Downloaded : 0;
+                double remainSec = remaining / bytesPerSec;
                 DownloadRemaining.Text = remainSec >= 1
                     ? $"预计剩余 {TimeSpan.FromSeconds(remainSec):m\\:ss}"
                     : "即将完成…";
             }
         }
+    }
+
+    private void CancelCheckUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updateCancellation is not { IsCancellationRequested: false } cancellation) return;
+        CancelCheckUpdate.IsEnabled = false;
+        UpdateNotice.Text = "正在取消检查，等待当前请求返回…";
+        cancellation.Cancel();
     }
 
     private void CancelUpdate_Click(object sender, RoutedEventArgs e) => _updateCancellation?.Cancel();
@@ -2203,20 +2248,22 @@ public partial class MainWindow : Window
             Grid.SetRow(element, row);
             Grid.SetColumn(element, cell % 2);
             Grid.SetColumnSpan(element, span ? 2 : 1);
+            // 同一行里复选框（单行）和字段（标签+输入框，更高）高度不同，
+            // 不设顶部对齐时矮的会垂直居中，看起来和邻居错位。统一贴顶。
+            element.VerticalAlignment = VerticalAlignment.Top;
             element.Margin = new Thickness(0, 0, span || cell % 2 == 1 ? 0 : 14, 10);
             SettingFields.Children.Add(element);
             cell += span ? 2 : 1;
         }
         void Heading(string text) => Add(new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 0) }, true);
         void Note(string text) => Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 11, Foreground = (Brush)FindResource("Text2Brush") }, true);
-        void Check(string label, string property)
+        void Check(string label, string property, bool span = true)
         {
             var info = typeof(UiSettings).GetProperty(property)!;
             var check = new CheckBox
             {
-                // 标签不换行：两列布局里长标签会被压窄换行，还压住控件。
-                // 复选框一律独占整行，标签自然排一行。
-                Content = new TextBlock { Text = label, TextWrapping = TextWrapping.NoWrap },
+                // 模板给文字分配图标以外的宽度，只有放不下时才换行。
+                Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
                 Style = (Style)FindResource("DarkCheckBox"),
                 IsChecked = (bool)info.GetValue(_draft)!,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -2231,14 +2278,20 @@ public partial class MainWindow : Window
                 SettingsNotice.Text = "有尚未确认的界面修改；还没有应用到连接。";
             };
             _settingControls[property] = check;
-            // 整行独占：窗口固定 560 宽，两列放不下长标签。
-            Add(check, span: true);
+            // 占位宽度由布局定稿决定：短选项半行并排，长标签整行。
+            Add(check, span);
         }
-        void Field(string label, string property, string[]? choices = null, bool number = false)
+        void Field(string label, string property, string[]? choices = null, bool number = false, bool span = true)
         {
             var info = typeof(UiSettings).GetProperty(property)!;
             var panel = new StackPanel();
-            panel.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, MinHeight = 20, Margin = new Thickness(0, 0, 0, 5) });
+            // 能放下时保持单行；窄到放不下时完整显示，不截断标签。
+            var labelText = new TextBlock
+            {
+                Text = label, TextWrapping = TextWrapping.Wrap,
+                MinHeight = 20, Margin = new Thickness(0, 0, 0, 5),
+            };
+            panel.Children.Add(labelText);
             FrameworkElement control;
             if (choices is not null)
             {
@@ -2285,46 +2338,46 @@ public partial class MainWindow : Window
                 panel.Children.Add(pathRow);
             }
             else panel.Children.Add(control);
-            // 字段整行独占：标签 + 控件竖排，一列放不下时不会
-            // 出现「标签换行压住控件」的重叠（560 宽窗口两列太挤）。
-            Add(panel, span: true);
+            // 占位宽度由布局定稿决定：短字段半行并排，长字段整行。
+            Add(panel, span);
         }
         switch (_category)
         {
             case "压缩":
-                Check("自动选择像素格式与编码", nameof(UiSettings.AutoSelect));
-                Check("允许 JPEG 压缩", nameof(UiSettings.Jpeg));
-                Field("首选编码", nameof(UiSettings.Encoding), new[] { "Tight", "JPEG", "ZRLE", "Hextile", "H.264", "Raw" });
-                Field("颜色等级", nameof(UiSettings.Color), new[] { "全彩", "中", "低", "极低" });
-                Check("自定义压缩等级", nameof(UiSettings.CustomCompression));
-                Field("JPEG 质量（0–9）", nameof(UiSettings.Quality), number: true);
-                Field("压缩等级（0–9）", nameof(UiSettings.Compression), number: true);
+                Check("允许 JPEG 压缩", nameof(UiSettings.Jpeg), span: false);
+                Check("自动选择像素格式与编码", nameof(UiSettings.AutoSelect), span: false);
+                Field("首选编码", nameof(UiSettings.Encoding), new[] { "Tight", "JPEG", "ZRLE", "Hextile", "H.264", "Raw" }, span: false);
+                Field("颜色等级", nameof(UiSettings.Color), new[] { "全彩", "中", "低", "极低" }, span: false);
+                Check("自定义压缩等级", nameof(UiSettings.CustomCompression), span: false);
+                Field("JPEG 质量（0–9）", nameof(UiSettings.Quality), number: true, span: false);
+                Field("压缩等级（0–9）", nameof(UiSettings.Compression), number: true, span: false);
                 Note("0：速度快 / 质量低；9：压缩最好 / 质量高。编码、压缩等级和 JPEG 质量会在下一次连接时发给服务器；H.264 依赖核心编译支持，服务器不支持时自动跳过。 ");
                 break;
             case "安全":
                 Heading("加密");
-                Check("无加密", nameof(UiSettings.EncNone)); Check("TLS（匿名加密）", nameof(UiSettings.EncTls));
-                Check("X.509 证书加密", nameof(UiSettings.EncX509)); Check("RSA-AES", nameof(UiSettings.EncRsa));
-                Field("CA 证书文件", nameof(UiSettings.Ca)); Field("证书吊销列表（CRL）", nameof(UiSettings.Crl));
+                Check("无加密", nameof(UiSettings.EncNone), span: false); Check("TLS（匿名加密）", nameof(UiSettings.EncTls), span: false);
+                Check("X.509 证书加密", nameof(UiSettings.EncX509), span: false); Check("RSA-AES", nameof(UiSettings.EncRsa), span: false);
+                Field("CA 证书文件", nameof(UiSettings.Ca), span: false); Field("证书吊销列表（CRL）", nameof(UiSettings.Crl), span: false);
                 Heading("身份认证");
-                Check("无认证", nameof(UiSettings.AuthNone)); Check("VNC 密码", nameof(UiSettings.AuthVnc));
-                Check("用户名与密码", nameof(UiSettings.AuthPlain)); Check("RSA 用户名与密码", nameof(UiSettings.AuthRsa));
+                Check("无认证", nameof(UiSettings.AuthNone), span: false); Check("VNC 密码", nameof(UiSettings.AuthVnc), span: false);
+                Check("用户名与密码", nameof(UiSettings.AuthPlain), span: false); Check("RSA 用户名与密码", nameof(UiSettings.AuthRsa), span: false);
                 Note(SecurityNote());
                 break;
             case "输入":
                 Check("仅查看，不发送鼠标和键盘", nameof(UiSettings.ViewOnly));
                 Heading("鼠标");
-                Check("同时按左右键模拟中键", nameof(UiSettings.EmulateMiddle));
-                Check("服务器未提供光标时显示本地光标", nameof(UiSettings.AlwaysCursor));
+                Check("同时按左右键模拟中键", nameof(UiSettings.EmulateMiddle), span: false);
+                Check("服务器未提供光标时显示本地光标", nameof(UiSettings.AlwaysCursor), span: false);
                 Field("本地光标类型", nameof(UiSettings.Cursor), new[] { "圆点", "系统" });
                 Heading("键盘"); Check("全屏时发送系统组合键", nameof(UiSettings.SystemKeys));
                 Heading("剪贴板");
-                Check("接受服务器剪贴板", nameof(UiSettings.AcceptClipboard));
-                Check("向服务器发送剪贴板", nameof(UiSettings.SendClipboard));
+                Check("接受服务器剪贴板", nameof(UiSettings.AcceptClipboard), span: false);
+                Check("向服务器发送剪贴板", nameof(UiSettings.SendClipboard), span: false);
                 break;
             case "快捷键":
                 Note("触发本地会话快捷操作的修饰键：");
-                Check("Ctrl", nameof(UiSettings.Ctrl)); Check("Shift", nameof(UiSettings.Shift)); Check("Alt", nameof(UiSettings.Alt)); Check("Win", nameof(UiSettings.Super));
+                Check("Ctrl", nameof(UiSettings.Ctrl), span: false); Check("Shift", nameof(UiSettings.Shift), span: false);
+                Check("Alt", nameof(UiSettings.Alt), span: false); Check("Win", nameof(UiSettings.Super), span: false);
                 var summary = new TextBlock { Name = "ShortcutSummary", TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("Text2Brush") };
                 _settingControls["ShortcutSummary"] = summary;
                 Add(summary, true);
@@ -2349,7 +2402,7 @@ public partial class MainWindow : Window
                             ? "选定显示器全屏尚未接通，会话窗口会按当前显示器全屏并说明。"
                             : "显示模式已选好；点「应用」后，会话窗口的全屏按钮按这个模式切换。";
                     };
-                    Add(radio);
+                    Add(radio, span: false);
                 }
                 Check("窗口变化时同步远程分辨率", nameof(UiSettings.RemoteResize));
                 Heading("本机显示器布局");
@@ -2569,6 +2622,8 @@ public partial class MainWindow : Window
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct NativeMonitorInfo
     { public int Size; public NativeRect Monitor; public NativeRect Work; public uint Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device; }
     private delegate bool MonitorCallback(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data);
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorCallback callback, IntPtr data);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] [return: MarshalAs(UnmanagedType.Bool)]
@@ -2657,9 +2712,15 @@ public partial class MainWindow : Window
         };
         var path = new ShapePath
         {
-            Data = Geometry.Parse(IconPaths[icon]), Width = 14, Height = 14, Stretch = Stretch.Uniform,
+            // 图标统一 16px、线宽 1.6：14px 时不同图标的视觉重量差太多
+            // （横线类看着细、圆点类看着粗），统一到 16 才整齐。
+            // 字体字号也在这里显式写死 13，不靠控件继承——NavButton 是 13、
+            // NavToolButton 是 12，继承会让「载入配置」比「最近连接」小一号。
+            Data = Geometry.Parse(IconPaths[icon]), Width = 16, Height = 16, Stretch = Stretch.Uniform,
             StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center,
+            StrokeLineJoin = PenLineJoin.Round, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center,
+            // 保留等比缩放，但不让较窄的图标在 16 单位的占位内向右居中。
+            HorizontalAlignment = HorizontalAlignment.Left,
             Focusable = false, IsHitTestVisible = false,
         };
         path.SetBinding(ShapePath.StrokeProperty, new System.Windows.Data.Binding("Foreground") { Source = control });
@@ -2667,6 +2728,7 @@ public partial class MainWindow : Window
         panel.Children.Add(new TextBlock
         {
             Text = label,
+            FontSize = 13,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Left,
         });

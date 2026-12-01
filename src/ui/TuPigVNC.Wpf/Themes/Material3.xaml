@@ -514,7 +514,11 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="CheckBox">
-          <StackPanel Orientation="Horizontal" Background="Transparent">
+          <Grid Background="Transparent">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
             <Border x:Name="Box" Width="16" Height="16" CornerRadius="4"
                     Background="{StaticResource InputBrush}"
                     BorderBrush="{StaticResource Stroke2Brush}"
@@ -526,8 +530,8 @@
                     Visibility="Collapsed" Stretch="None"
                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
-            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
-          </StackPanel>
+            <ContentPresenter Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"/>
+          </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
@@ -600,8 +604,9 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="22"/>
                       </Grid.ColumnDefinitions>
-                      <ContentPresenter Grid.Column="0" Margin="10,0,0,0"
+                      <ContentPresenter x:Name="SelectedValue" Grid.Column="0" Margin="10,0,0,0"
                                         VerticalAlignment="Center" HorizontalAlignment="Left"
+                                        TextElement.Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ComboBox}}"
                                         Content="{Binding SelectionBoxItem, RelativeSource={RelativeSource AncestorType=ComboBox}}"
                                         ContentTemplate="{Binding SelectionBoxItemTemplate, RelativeSource={RelativeSource AncestorType=ComboBox}}"/>
                       <Path Grid.Column="1" Data="M 0 0 L 4 4 L 8 0"
@@ -640,8 +645,13 @@
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>
+            <!--
+              禁用时不要整块 Opacity=0.5：那样背景和文字一起变半透明，
+              在深色卡片上糊成一团、看不清当前值。只把文字调暗到 Text3，
+              背景保持不透明，既表明「不可改」又看得清。
+            -->
             <Trigger Property="IsEnabled" Value="False">
-              <Setter Property="Opacity" Value="0.5"/>
+              <Setter Property="Foreground" Value="{StaticResource Text3Brush}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using TuPigVNC.Wpf;
 using TuPigVNC.Wpf.Services;
@@ -11,8 +12,8 @@ namespace WpfFunctionalTests;
 
 /// <summary>
 /// WPF 功能行为测试：每个可见功能至少一条断言。
-/// 只验证行为（控件状态、配置持久化、历史记录、参数解析），
-/// 外观对比度由 tmp/verification/ui-test 单独覆盖。
+/// 验证控件状态、实际布局、主题文字颜色和服务行为；
+/// 截图与视觉验收仍需另做。
 ///
 /// 用法：dotnet run -c Release --project src/tests/wpf
 /// 退出码 0 = 全过，非 0 = 有用例失败。
@@ -24,7 +25,7 @@ internal static partial class Program
     private static readonly StringBuilder _log = new();
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary
@@ -34,6 +35,42 @@ internal static partial class Program
 
         try
         {
+            if (args.Contains("--update-only"))
+            {
+                Run("更新下载进度显示", TestUpdateDownloadProgress);
+                Run("更新下载按钮资格", TestUpdateDownloadEligibility);
+            }
+            else
+            {
+                Run("左栏图标与文字对齐", TestNavigationAlignment);
+                Run("深色下拉框选中值颜色", TestComboSelectionForeground);
+                Run("窗口自适应高度", TestAdaptiveHeight);
+                Run("窗口最小宽度装得下全部内容", TestMinimumWindowWidth);
+                if (args.Contains("--shots")) Run("窗口截图（人工核对）", CapturePageShots);
+                if (args.Contains("--width-probe")) Run("最小宽度探测", ProbeMinWidth);
+                Run("更新下载进度显示", TestUpdateDownloadProgress);
+                if (!args.Contains("--theme-only"))
+                    RunFunctionalSuite();
+            }
+        }
+        catch (Exception ex)
+        {
+            Fail("测试进程异常", $"{ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            app.Shutdown();
+        }
+
+        Console.WriteLine();
+        if (_log.Length > 0) Console.WriteLine(_log.ToString());
+        Console.WriteLine($"=== {_pass} 通过 / {_fail} 失败 ===");
+        foreach (var f in _failures) Console.WriteLine("  ✗ " + f);
+        return _fail == 0 ? 0 : 1;
+    }
+
+    private static void RunFunctionalSuite()
+    {
             Run("命令行参数解析", TestCommandLine);
             Run("历史记录增删与去重", TestHistory);
             Run("主窗口导航切页", TestNavigation);
@@ -41,10 +78,10 @@ internal static partial class Program
             Run("设置页六个分类", TestSettingsTabs);
             Run("关于页版本与更新入口", TestAboutPage);
             Run("更新说明格式化", TestReleaseVersionFormatting);
+            Run("更新下载按钮资格", TestUpdateDownloadEligibility);
             Run("记录操作面板", TestRecordPanels);
             Run("认证面板两列布局", TestAuthPanelLayout);
             Run("信任指纹面板", TestTrustPanel);
-            Run("窗口自适应高度", TestAdaptiveHeight);
 
             // ---- 纯逻辑服务：边界和异常分支 ----
             Run("重连退避策略", ServiceTests.TestReconnectPolicy);
@@ -123,21 +160,6 @@ internal static partial class Program
             Run("控制台输出兜底", AppTests.TestTryWriteConsole);
             Run("暗色标题栏零句柄", AppTests.TestApplyDarkTitleBarNullHandle);
             Run("应用目录布局解析", AppTests.TestAppPaths);
-        }
-        catch (Exception ex)
-        {
-            Fail("测试进程异常", $"{ex.GetType().Name}: {ex.Message}");
-        }
-        finally
-        {
-            app.Shutdown();
-        }
-
-        Console.WriteLine();
-        if (_log.Length > 0) Console.WriteLine(_log.ToString());
-        Console.WriteLine($"=== {_pass} 通过 / {_fail} 失败 ===");
-        foreach (var f in _failures) Console.WriteLine("  ✗ " + f);
-        return _fail == 0 ? 0 : 1;
     }
 
     // ============================================================
@@ -228,6 +250,68 @@ internal static partial class Program
             Expect("记录页收起", records.Visibility == Visibility.Collapsed);
         }
         finally { win.Close(); }
+    }
+
+    private static void TestNavigationAlignment()
+    {
+        var win = NewMainWindow();
+        try
+        {
+            var sidebar = (FrameworkElement)win.FindName("NavColumn");
+            StackPanel Entry(string name) => (StackPanel)((ContentControl)win.FindName(name)).Content;
+            double StartX(UIElement element) => element.TranslatePoint(new Point(), sidebar).X;
+            var recent = Entry("NavRecent");
+            double iconStart = StartX(recent.Children[0]);
+            double textStart = StartX(recent.Children[1]);
+            foreach (string name in new[] { "NavRecent", "NavAll", "NavShare", "NavSettings", "NavAbout", "LoadButton", "SaveButton" })
+            {
+                var entry = Entry(name);
+                var icon = (FrameworkElement)entry.Children[0];
+                var label = (TextBlock)entry.Children[1];
+                double x = StartX(icon);
+                double textX = StartX(label);
+                Expect($"{name} 图标和文字起点一致",
+                    Math.Abs(x - iconStart) < 0.1 && Math.Abs(textX - textStart) < 0.1,
+                    $"图标 {x} / {iconStart}，文字 {textX} / {textStart}");
+                Expect($"{name} 字号和图标尺寸统一", label.FontSize == 13 && icon.Width == 16 && icon.Height == 16);
+            }
+        }
+        finally { win.Close(); }
+    }
+
+    private static void TestComboSelectionForeground()
+    {
+        var combo = new ComboBox
+        {
+            Style = (Style)Application.Current.FindResource("DarkComboBox"),
+            ItemsSource = new[] { "Tight", "全彩" },
+            SelectedIndex = 0,
+        };
+        var host = new Window { Content = combo, ShowInTaskbar = false, ShowActivated = false };
+        try
+        {
+            host.Show();
+            host.UpdateLayout();
+            var toggle = (System.Windows.Controls.Primitives.ToggleButton)combo.Template.FindName("ToggleButton", combo);
+            var selected = (ContentPresenter)toggle.Template.FindName("SelectedValue", toggle);
+            foreach (string value in new[] { "Tight", "全彩" })
+            {
+                combo.SelectedItem = value;
+                foreach ((bool enabled, string brushName) in new[] { (true, "TextBrush"), (false, "Text3Brush") })
+                {
+                    combo.IsEnabled = enabled;
+                    Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Loaded, new Action(() => { }));
+                    host.UpdateLayout();
+                    var text = VisualTreeHelper.GetChildrenCount(selected) > 0
+                        ? VisualTreeHelper.GetChild(selected, 0) as TextBlock : null;
+                    Expect($"已选值 {value} 使用 {brushName}",
+                        text is not null && text.Text == value &&
+                        text.Foreground is SolidColorBrush actual &&
+                        combo.FindResource(brushName) is SolidColorBrush expected && actual.Color == expected.Color);
+                }
+            }
+        }
+        finally { host.Close(); }
     }
 
     private static void TestAddressBar()
@@ -362,6 +446,326 @@ internal static partial class Program
                TextOf(fallback[0]));
     }
 
+    private static void TestUpdateDownloadEligibility()
+    {
+        var win = NewMainWindow();
+        try
+        {
+            ((RadioButton)win.FindName("NavAbout")).IsChecked = true;
+            var check = (Button)win.FindName("CheckUpdate");
+            var download = (Button)win.FindName("DownloadUpdate");
+            var cancelCheck = (Button)win.FindName("CancelCheckUpdate");
+            var cancelDownload = (Button)win.FindName("CancelUpdate");
+            var area = (FrameworkElement)win.FindName("DownloadArea");
+            var notice = (TextBlock)win.FindName("UpdateNotice");
+            var version = typeof(MainWindow).Assembly.GetName().Version!;
+            var newer = new ReleaseInfo($"v{version.Major + 1}.0.0", "", "", "",
+                "https://example.invalid/setup.exe", "https://example.invalid/sha256.txt", 0, "");
+            var current = newer with { Version = version.ToString(3) };
+            Task FailedCheck(CancellationToken _) => win.CheckUpdateAsync(_ =>
+                Task.FromException<ReleaseInfo>(new UpdateException("模拟检查失败")));
+
+            win.CheckUpdateAsync(token =>
+            {
+                win.UpdateLayout();
+                Expect("首次检查时取消检查可见，下载区仍折叠",
+                    cancelCheck.IsVisible && cancelCheck.IsEnabled && area.Visibility == Visibility.Collapsed &&
+                    !cancelDownload.IsEnabled && !check.IsEnabled && !download.IsEnabled);
+                cancelCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Expect("取消检查后等待当前请求返回，防止重复点击",
+                    token.IsCancellationRequested && cancelCheck.IsVisible && !cancelCheck.IsEnabled &&
+                    notice.Text.Contains("正在取消检查"));
+                return Task.FromResult(newer);
+            }).GetAwaiter().GetResult();
+            Expect("首次检查取消后不开放下载并隐藏取消按钮",
+                check.IsEnabled && !download.IsEnabled && area.Visibility == Visibility.Collapsed &&
+                cancelCheck.Visibility == Visibility.Collapsed && !cancelCheck.IsEnabled && !cancelDownload.IsEnabled &&
+                notice.Text == "已取消检查更新。");
+
+            FailedCheck(default).GetAwaiter().GetResult();
+            Expect("首次检查失败不开放下载", !download.IsEnabled && area.Visibility == Visibility.Collapsed);
+            win.CheckUpdateAsync(_ => Task.FromResult(current)).GetAwaiter().GetResult();
+            Expect("相同版本不开放下载", !download.IsEnabled && area.Visibility == Visibility.Collapsed);
+            win.CheckUpdateAsync(_ => Task.FromResult(newer with { ChecksumUrl = " " })).GetAwaiter().GetResult();
+            Expect("新版本缺校验文件不开放下载", !download.IsEnabled && area.Visibility == Visibility.Visible);
+            win.CheckUpdateAsync(_ => Task.FromResult(newer)).GetAwaiter().GetResult();
+            Expect("新版本带校验文件可下载", download.IsEnabled && area.Visibility == Visibility.Visible);
+
+            FailedCheck(default).GetAwaiter().GetResult();
+            Expect("复查失败保留上次可下载结果", download.IsEnabled && check.IsEnabled &&
+                   cancelCheck.Visibility == Visibility.Collapsed && !cancelCheck.IsEnabled && !cancelDownload.IsEnabled &&
+                   notice.Text.Contains("模拟检查失败"));
+            win.CheckUpdateAsync(token =>
+            {
+                Expect("复查中禁用检查和下载，允许取消检查", !check.IsEnabled && !download.IsEnabled &&
+                       cancelCheck.IsVisible && cancelCheck.IsEnabled && !cancelDownload.IsEnabled);
+                cancelCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Expect("取消按钮发出取消信号", token.IsCancellationRequested);
+                return Task.FromResult(current);
+            }).GetAwaiter().GetResult();
+            Expect("复查取消后丢弃新结果并恢复按钮", download.IsEnabled && check.IsEnabled &&
+                   cancelCheck.Visibility == Visibility.Collapsed && !cancelCheck.IsEnabled && !cancelDownload.IsEnabled &&
+                   notice.Text == "已取消检查更新。");
+        }
+        finally { win.Close(); }
+    }
+
+    private static void TestUpdateDownloadProgress()
+    {
+        var win = new MainWindow();
+        try
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var type = typeof(MainWindow);
+            var snapshot = type.GetField("_downloadProgress", flags)!;
+            var lastTicks = type.GetField("_lastSpeedTicks", flags)!;
+            var lastBytes = type.GetField("_lastSpeedBytes", flags)!;
+            var refresh = type.GetMethod("RefreshDownloadProgress", flags)!;
+            var bar = (ProgressBar)win.FindName("UpdateProgress");
+            var amount = (TextBlock)win.FindName("DownloadAmount");
+            var speed = (TextBlock)win.FindName("DownloadSpeed");
+            var remaining = (TextBlock)win.FindName("DownloadRemaining");
+            const ulong MiB = 1024 * 1024;
+
+            void Refresh(ulong total)
+            {
+                // 模拟过去一秒下载了 2 MiB，不等待定时器，也不发网络请求。
+                snapshot.SetValue(win, new UpdateService.DownloadProgress(2 * MiB, total, 0));
+                lastBytes.SetValue(win, 0UL);
+                lastTicks.SetValue(win, System.Diagnostics.Stopwatch.GetTimestamp() -
+                    System.Diagnostics.Stopwatch.Frequency);
+                refresh.Invoke(win, null);
+            }
+
+            Refresh(16 * MiB);
+            Expect("已知总量时显示实际百分比", !bar.IsIndeterminate && bar.Value == 12 &&
+                   amount.Text.Contains("12%"), amount.Text);
+            Expect("已知总量时显示预计剩余时间", remaining.Text.StartsWith("预计剩余"), remaining.Text);
+
+            speed.Text = "";
+            Refresh(0);
+            Expect("未知总量时不显示假百分比", bar.IsIndeterminate &&
+                   amount.Text.StartsWith("已下载 ") && !amount.Text.Contains('%'), amount.Text);
+            Expect("未知总量时仍计算下载速度", speed.Text.EndsWith("B/s"), speed.Text);
+            Expect("未知总量时清掉上一笔的剩余时间估计",
+                   remaining.Text.Contains("无法估算剩余时间"), remaining.Text);
+        }
+        finally { win.Close(); }
+    }
+
+    /// <summary>
+    /// 回归：窗口最小宽度必须由真实内容量出来，不能写死 560。
+    /// 验收标准是「最小宽度装得下、少一个像素装不下」：
+    ///   1. 首开就收成实测最小宽度，不留大块空白；
+    ///   2. 在最小宽度下，标题栏、状态栏、地址栏、记录标题这些并排行都完整，
+    ///      左右两半不相交；
+    ///   3. 把窗口再缩 1 像素，WPF 会拒绝（MinWidth 生效），说明这正是下界。
+    /// </summary>
+    private static void TestMinimumWindowWidth()
+    {
+        var win = NewMainWindow();
+        try
+        {
+            void SettleLayout()
+            {
+                win.UpdateLayout();
+                Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background, new Action(() => { }));
+                win.UpdateLayout();
+            }
+            SettleLayout();
+
+            double minWidth = win.MinWidth;
+            Expect("最小宽度由内容实测，不是写死的 560", minWidth > 0 && Math.Abs(minWidth - 560) > 0.5,
+                   $"{minWidth:F1}");
+            Expect("首开就是最小宽度", Math.Abs(win.ActualWidth - minWidth) < 1,
+                   $"实际 {win.ActualWidth:F1}，最小 {minWidth:F1}");
+
+            // 并排行：左右两半的边界都不能越界，也不能互相压住。
+            void ExpectRowFits(string caption, FrameworkElement row)
+            {
+                Expect(caption + " 完整在窗口内",
+                       row.ActualWidth > 0 && row.ActualWidth <= win.ActualWidth + 0.5,
+                       $"{row.ActualWidth:F1} vs {win.ActualWidth:F1}");
+            }
+            ExpectRowFits("标题栏", (FrameworkElement)win.FindName("TitleBarRow"));
+            ExpectRowFits("地址栏", (FrameworkElement)win.FindName("AddressRow"));
+            ExpectRowFits("状态栏", (FrameworkElement)win.FindName("StatusBarRow"));
+            ExpectRowFits("记录标题", (FrameworkElement)win.FindName("RecordsHeader"));
+
+            // 标题栏：品牌一半和窗口按钮一半不能重叠。
+            var title = (Grid)((Border)win.FindName("TitleBarRow")).Child;
+            var brand = (FrameworkElement)title.Children[0];
+            var buttons = (FrameworkElement)title.Children[1];
+            var brandBounds = brand.TransformToAncestor(title).TransformBounds(new Rect(brand.RenderSize));
+            var buttonBounds = buttons.TransformToAncestor(title).TransformBounds(new Rect(buttons.RenderSize));
+            Expect("标题栏品牌与窗口按钮不重叠",
+                   brandBounds.Right <= buttonBounds.Left + 0.5,
+                   $"品牌右 {brandBounds.Right:F1}，按钮左 {buttonBounds.Left:F1}");
+
+            // 状态栏：记录数和连接状态不能重叠。
+            var status = (Grid)((Border)win.FindName("StatusBarRow")).Child;
+            var total = (FrameworkElement)status.Children[0];
+            var state = (FrameworkElement)status.Children[1];
+            var totalBounds = total.TransformToAncestor(status).TransformBounds(new Rect(total.RenderSize));
+            var stateBounds = state.TransformToAncestor(status).TransformBounds(new Rect(state.RenderSize));
+            Expect("状态栏记录数与连接状态不重叠",
+                   totalBounds.Right <= stateBounds.Left + 0.5,
+                   $"记录数右 {totalBounds.Right:F1}，状态左 {stateBounds.Left:F1}");
+
+            // 再缩 1 像素必须被 MinWidth 挡住：这正是「少一个像素就装不下」。
+            double before = win.ActualWidth;
+            win.Width = minWidth - 1;
+            SettleLayout();
+            Expect("窗口不能缩到最小宽度以下", win.ActualWidth >= minWidth - 0.5,
+                   $"{win.ActualWidth:F1} < {minWidth:F1}");
+            Expect("试图缩小时宽度没变", Math.Abs(win.ActualWidth - before) < 1,
+                   $"{win.ActualWidth:F1} vs {before:F1}");
+
+            // 每个页面、每个设置分类：所有可见控件的右边界都不能超出窗口。
+            // 这是“装得下”的直接证据——宽度裁切会表现为某控件右边界越界。
+            var root = (FrameworkElement)win.Content;
+            int clipped = 0;
+            var clippedNames = new List<string>();
+            void CheckNoClip(string where)
+            {
+                void Walk(DependencyObject node)
+                {
+                    int count = VisualTreeHelper.GetChildrenCount(node);
+                    for (int i = 0; i < count; i++)
+                    {
+                        var child = VisualTreeHelper.GetChild(node, i);
+                        // 排除文本光标层：它按内容按需绘制，ActualWidth 是无穷大。
+                        if (child is FrameworkElement element && element.IsVisible &&
+                            child.GetType().Name != "CaretElement" &&
+                            double.IsFinite(element.ActualWidth) &&
+                            element.ActualWidth > 0 && element.ActualHeight > 0)
+                        {
+                            var bounds = element.TransformToAncestor(root)
+                                .TransformBounds(new Rect(element.RenderSize));
+                            // 右侧允许 1 DIP 的取整误差；超出就是被裁切。
+                            if (bounds.Right > root.ActualWidth + 1)
+                            {
+                                clipped++;
+                                clippedNames.Add($"{where}:{element.GetType().Name}" +
+                                                 $"({element.Name}) 右边界 {bounds.Right:F1} > {root.ActualWidth:F1}");
+                            }
+                        }
+                        Walk(child);
+                    }
+                }
+                Walk(root);
+            }
+
+            foreach (string page in new[] { "NavRecent", "NavShare", "NavAbout" })
+            {
+                ((System.Windows.Controls.Primitives.ToggleButton)win.FindName(page)).IsChecked = true;
+                SettleLayout();
+                CheckNoClip(page);
+            }
+
+            ((System.Windows.Controls.Primitives.ToggleButton)win.FindName("NavSettings")).IsChecked = true;
+            SettleLayout();
+            var tabs = (Panel)win.FindName("SettingsTabs");
+            foreach (RadioButton tab in tabs.Children)
+            {
+                tab.IsChecked = true;
+                SettleLayout();
+                CheckNoClip("设置-" + tab.Tag);
+            }
+            Expect("最小宽度下没有任何控件被裁切", clipped == 0,
+                   clipped == 0 ? null : string.Join("；", clippedNames.Take(8)));
+
+            var fields = (FrameworkElement)win.FindName("SettingFields");
+            Expect("设置页两列表单宽度非零", fields.ActualWidth > 0, $"{fields.ActualWidth:F1}");
+        }
+        finally { win.Close(); }
+    }
+
+    /// <summary>
+    /// 把四个页面各渲染一张 PNG 到测试目录，供人工核对排版。
+    /// 用 RenderTargetBitmap 直接渲染视觉树，不依赖屏幕合成——
+    /// 窗口在副屏、负坐标或被遮挡时截图工具会拿到陈旧画面。
+    /// </summary>
+    private static void CapturePageShots()
+    {
+        var dir = Environment.GetEnvironmentVariable("TUPIGVNC_SHOT_DIR");
+        if (string.IsNullOrEmpty(dir)) return;
+        System.IO.Directory.CreateDirectory(dir);
+
+        var win = NewMainWindow();
+        try
+        {
+            void SettleLayout()
+            {
+                win.UpdateLayout();
+                Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background, new Action(() => { }));
+                win.UpdateLayout();
+            }
+
+            var root = (FrameworkElement)win.Content;
+            foreach (string page in new[] { "NavRecent", "NavSettings", "NavAbout", "NavShare" })
+            {
+                ((System.Windows.Controls.Primitives.ToggleButton)win.FindName(page)).IsChecked = true;
+                SettleLayout();
+                // 再等一轮：高度适配在 Loaded 优先级排队，两轮后才稳定。
+                Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Loaded, new Action(() => { }));
+                SettleLayout();
+
+                int width = Math.Max(1, (int)Math.Ceiling(root.ActualWidth));
+                int height = Math.Max(1, (int)Math.Ceiling(root.ActualHeight));
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                    width, height, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(root);
+                var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                using var stream = System.IO.File.Create(
+                    System.IO.Path.Combine(dir, page + ".png"));
+                encoder.Save(stream);
+                Console.WriteLine($"  [SHOT] {page} {width}x{height}");
+            }
+        }
+        finally { win.Close(); }
+    }
+
+    /// <summary>
+    /// 打印最小宽度各段的实测值，方便人工核对 510 这个数是怎么来的。
+    /// 不是断言，只输出；给调试和审查用。
+    /// </summary>
+    private static void ProbeMinWidth()
+    {
+        var win = NewMainWindow();
+        try
+        {
+            win.UpdateLayout();
+            Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Loaded, new Action(() => { }));
+            win.UpdateLayout();
+
+            double Natural(FrameworkElement element)
+            {
+                if (element is null || element.Visibility != Visibility.Visible) return -1;
+                element.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                double width = element.DesiredSize.Width;
+                element.InvalidateMeasure();
+                return width;
+            }
+
+            var main = (Grid)win.FindName("MainArea");
+            double structural = 0;
+            var parts = new List<string>();
+            foreach (ColumnDefinition column in main.ColumnDefinitions)
+            {
+                double width = column.Width.IsAbsolute ? column.Width.Value : column.MinWidth;
+                structural += width;
+                parts.Add(width.ToString("F0"));
+            }
+            Console.WriteLine($"  [PROBE] 三栏 = {string.Join(" + ", parts)} = {structural:F0}");
+            foreach (string name in new[] { "TitleBarRow", "AddressRow", "StatusBarRow", "RecordsHeader" })
+                Console.WriteLine($"  [PROBE] {name} 自然宽 = {Natural((FrameworkElement)win.FindName(name)):F1}");
+            Console.WriteLine($"  [PROBE] Window.MinWidth = {win.MinWidth:F1}，ActualWidth = {win.ActualWidth:F1}");
+        }
+        finally { win.Close(); }
+    }
+
     private static void TestAuthPanelLayout()
     {
         var win = NewMainWindow();
@@ -423,19 +827,47 @@ internal static partial class Program
         {
             double baseHeight = win.Height;
 
-            // 切到设置页应长高（内容比记录页多）
+            void SettleLayout()
+            {
+                win.UpdateLayout();
+                Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background, new Action(() => { }));
+                win.UpdateLayout();
+            }
+
+            void ExpectInsideMainArea(string caption, FrameworkElement element)
+            {
+                var main = (FrameworkElement)win.FindName("MainArea");
+                var bounds = element.TransformToAncestor(main)
+                    .TransformBounds(new Rect(element.RenderSize));
+                Expect(caption, element.IsVisible && element.ActualHeight > 0 &&
+                                bounds.Top >= -1 && bounds.Bottom <= main.ActualHeight + 1,
+                       $"底边 {bounds.Bottom:F1}，主区高 {main.ActualHeight:F1}");
+            }
+
             ((RadioButton)win.FindName("NavSettings")).IsChecked = true;
-            win.UpdateLayout();
-            Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Loaded, new Action(() => { }));
+            SettleLayout();
+            var tabs = (Panel)win.FindName("SettingsTabs");
+            var apply = (FrameworkElement)win.FindName("ApplySettings");
+            var navAbout = (FrameworkElement)win.FindName("NavAbout");
+            var notice = (TextBlock)win.FindName("SettingsNotice");
+            foreach (RadioButton tab in tabs.Children)
+            {
+                tab.IsChecked = true;
+                SettleLayout();
+                ExpectInsideMainArea($"{tab.Tag}分类的应用按钮可见", apply);
+                ExpectInsideMainArea($"{tab.Tag}分类的左栏末项可见", navAbout);
+            }
+
+            notice.Text = "设置已保存。";
+            SettleLayout();
             double settingsHeight = win.Height;
+            notice.Text = "设置已保存。\n第一行补充说明。\n第二行补充说明。\n第三行补充说明。";
+            SettleLayout();
+            Expect("设置提示多行时窗口跟着增高", win.Height > settingsHeight + 10);
+            ExpectInsideMainArea("设置提示完整可见", notice);
 
-            Expect("设置页窗口变高", settingsHeight >= baseHeight,
-                   $"{baseHeight:F0} -> {settingsHeight:F0}");
-
-            // 切回记录页恢复
             ((RadioButton)win.FindName("NavRecent")).IsChecked = true;
-            win.UpdateLayout();
-            Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Loaded, new Action(() => { }));
+            SettleLayout();
             Expect("切回记录页恢复高度", Math.Abs(win.Height - baseHeight) < 1,
                    $"{win.Height:F0} vs {baseHeight:F0}");
         }

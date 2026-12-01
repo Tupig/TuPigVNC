@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="TuPigVNC" Icon="/TuPigVNC;component/Assets/TuPigVNC.ico"
-        Width="620" Height="560" MinWidth="620" MinHeight="520" MaxHeight="1600"
+        Width="560" Height="420" MaxHeight="1600"
         WindowStyle="None" ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen" Background="{StaticResource BgBrush}"
         Foreground="{StaticResource TextBrush}" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13"
@@ -75,7 +75,7 @@
           这里改用与 NavButton 相同的模板，只有 TargetType 不同。
         -->
         <Style x:Key="NavToolButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
-            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="Height" Value="32"/>
             <Setter Property="Padding" Value="6,0"/>
             <Setter Property="Margin" Value="0,0,0,5"/>
@@ -87,7 +87,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Root" Background="Transparent" CornerRadius="5"
-                                BorderBrush="Transparent" BorderThickness="0"
+                                BorderBrush="Transparent" BorderThickness="2,0,0,0"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Left"
@@ -118,18 +118,21 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>   <!-- 标题栏 -->
                 <RowDefinition Height="Auto"/>   <!-- 地址栏 -->
-                <RowDefinition x:Name="_mainRow" Height="*"/>  <!-- 主区：记录页吃满，设置/关于页 Auto -->
+                <RowDefinition Height="*"/>  <!-- 导航与当前页共享剩余高度 -->
                 <RowDefinition Height="Auto"/>   <!-- 通知条 -->
                 <RowDefinition Height="Auto"/>   <!-- 状态栏 -->
             </Grid.RowDefinitions>
             <!-- .bar：32 高自绘标题栏，19px 品牌图 + 名称 + 窗口按钮。 -->
             <Border x:Name="TitleBarRow" Grid.Row="0" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,0,0,1" CornerRadius="8,8,0,0">
                 <Grid Height="32">
+                    <!-- 左右各占一列：同格并排时父控件只报最大子宽，
+                         测不出两者相加的宽度下界，窗口缩窄就会互相压住。 -->
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                         <Image Source="/TuPigVNC;component/Assets/Brand.png" Width="19" Height="19" Stretch="Uniform"/>
                         <TextBlock Text="TuPigVNC" FontSize="13" Margin="8,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                         <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" Click="Minimize_Click" AutomationProperties.Name="最小化" ToolTip="最小化">
                             <Path Data="M0,0 H10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" Width="10" Height="1" Stretch="None"/>
                         </Button>
@@ -145,10 +148,10 @@
             <!-- .quick：地址与连接按钮，错误和认证在原位展开。 -->
             <Border x:Name="AddressBarRow" Grid.Row="1" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,0,0,1" Padding="12">
                 <StackPanel>
-                    <Grid>
+                    <Grid x:Name="AddressRow">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <Grid>
-                            <TextBox x:Name="ServerInput" Style="{StaticResource DarkTextBox}" AutomationProperties.Name="服务器地址" KeyDown="ServerInput_KeyDown" TextChanged="ServerInput_TextChanged"/>
+                            <TextBox x:Name="ServerInput" Style="{StaticResource DarkTextBox}" MinWidth="160" AutomationProperties.Name="服务器地址" KeyDown="ServerInput_KeyDown" TextChanged="ServerInput_TextChanged"/>
                             <TextBlock x:Name="ServerPlaceholder" Text="主机地址或 IP" Foreground="{StaticResource Text3Brush}" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0"/>
                         </Grid>
                         <Button x:Name="ConnectButton" Grid.Column="1" Style="{StaticResource AccentButton}" Margin="8,0,0,0" Padding="18,0" Click="Connect_Click"/>
@@ -211,45 +214,50 @@
               不写死行高，否则窗口拉高会留白、拉矮会裁掉导航项。
               120 宽是为了让「更新与关于」5 个字加图标不折行。
             -->
-            <Grid Grid.Row="2">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/><ColumnDefinition Width="184"/></Grid.ColumnDefinitions>
-                <Border x:Name="NavColumn" Background="{StaticResource NavBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,0,1,0" Padding="12,5">
+            <Grid x:Name="MainArea" Grid.Row="2">
+                <!-- 左导航 / 中间内容 / 右详情三栏。
+                     左右固定宽度（详情栏里全是 Wrap 文字，用 Auto 会按整行量宽撑爆），
+                     中间 * 吃满剩余，窗口拉宽只让主区变宽。 -->
+                <Grid.ColumnDefinitions><ColumnDefinition Width="112"/><ColumnDefinition Width="*" MinWidth="220"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                <Border x:Name="NavColumn" Background="{StaticResource NavBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,0,1,0" Padding="5">
                     <!--
-                      窗口再矮也要能访问全部导航项：用 ScrollViewer 兜底，
-                      内容放得下时不出现滚动条（Auto），放不下时才出。
+                      不要滚动条：导航项数量固定，窗口最小高度（520）足够全部放下。
                       用 DockPanel 把「设置/关于」贴底，符合桌面软件习惯。
                     -->
-                    <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled">
-                        <DockPanel LastChildFill="False">
-                            <StackPanel DockPanel.Dock="Top">
-                                <RadioButton x:Name="NavRecent" GroupName="Navigation" Tag="recent" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
-                                <RadioButton x:Name="NavAll" GroupName="Navigation" Tag="all" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
-                            </StackPanel>
-                            <StackPanel DockPanel.Dock="Bottom">
-                                <Button x:Name="LoadButton" Style="{StaticResource NavToolButton}" Click="LoadConfig_Click"/>
-                                <Button x:Name="SaveButton" Style="{StaticResource NavToolButton}" Click="SaveAs_Click"/>
-                                <RadioButton x:Name="NavShare" GroupName="Navigation" Tag="share" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
-                                <RadioButton x:Name="NavSettings" GroupName="Navigation" Tag="settings" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
-                                <RadioButton x:Name="NavAbout" GroupName="Navigation" Tag="about" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
-                            </StackPanel>
-                        </DockPanel>
-                    </ScrollViewer>
+                    <DockPanel LastChildFill="False">
+                        <StackPanel DockPanel.Dock="Top">
+                            <RadioButton x:Name="NavRecent" GroupName="Navigation" Tag="recent" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
+                            <RadioButton x:Name="NavAll" GroupName="Navigation" Tag="all" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
+                        </StackPanel>
+                        <StackPanel DockPanel.Dock="Bottom">
+                            <Button x:Name="LoadButton" Style="{StaticResource NavToolButton}" Click="LoadConfig_Click"/>
+                            <Button x:Name="SaveButton" Style="{StaticResource NavToolButton}" Click="SaveAs_Click"/>
+                            <RadioButton x:Name="NavShare" GroupName="Navigation" Tag="share" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
+                            <RadioButton x:Name="NavSettings" GroupName="Navigation" Tag="settings" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
+                            <RadioButton x:Name="NavAbout" GroupName="Navigation" Tag="about" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
+                        </StackPanel>
+                    </DockPanel>
                 </Border>
                 <Grid x:Name="RecordsPage" Grid.Column="1" Margin="8,15,8,15">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <Grid Margin="0,0,0,9"><TextBlock x:Name="ListTitle" Text="最近连接" FontWeight="SemiBold"/><TextBlock x:Name="VisibleCount" HorizontalAlignment="Right" Foreground="{StaticResource Text2Brush}"/></Grid>
+                    <!-- 标题和计数各占一列：同格并排时父控件只报较宽的那个，
+                         窄窗口下两者会叠在一起。 -->
+                    <Grid x:Name="RecordsHeader" Margin="0,0,0,9">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ListTitle" Text="最近连接" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="VisibleCount" Grid.Column="1" Foreground="{StaticResource Text2Brush}"/>
+                    </Grid>
                     <Grid Grid.Row="1" Margin="0,0,0,10">
                         <TextBox x:Name="SearchInput" Style="{StaticResource DarkTextBox}" FontSize="13" Height="30" AutomationProperties.Name="搜索连接" ToolTip="搜索连接" TextChanged="Search_TextChanged"/>
                         <TextBlock x:Name="SearchPlaceholder" Text="搜索连接" Foreground="{StaticResource Text3Brush}" FontSize="13" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0"/>
                     </Grid>
                     <ListBox x:Name="HistoryList" Grid.Row="2" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource RecordItem}" SelectionChanged="History_SelectionChanged" MouseDoubleClick="History_DoubleClick" KeyDown="History_KeyDown" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="连接记录">
-                        <ListBox.ItemTemplate><DataTemplate><StackPanel><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="13" FontWeight="Medium"/><TextBlock Text="{Binding Host}" FontFamily="Consolas" FontSize="12" Foreground="{StaticResource Text2Brush}" TextWrapping="Wrap" Margin="0,6,0,0"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+                        <ListBox.ItemTemplate><DataTemplate><StackPanel><TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontSize="13" FontWeight="Medium"/><TextBlock Text="{Binding Host}" FontFamily="Consolas" FontSize="12" Foreground="{StaticResource Text2Brush}" TextWrapping="Wrap" Margin="0,6,0,0"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
                     </ListBox>
                     <TextBlock x:Name="EmptyRecords" Grid.Row="2" Text="还没有连接记录。&#10;在顶部输入地址开始连接。" Foreground="{StaticResource Text2Brush}" FontSize="13" TextWrapping="Wrap" Margin="4,10,4,0" Visibility="Collapsed"/>
                 </Grid>
                 <Border x:Name="Inspector" Grid.Column="2" Background="{StaticResource NavBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1,0,0,0" Padding="12,17">
-                    <StackPanel>
+                    <StackPanel x:Name="InspectorContent" VerticalAlignment="Top">
                         <TextBlock x:Name="DetailName" Text="选择一条记录" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
                         <TextBlock x:Name="DetailHost" FontFamily="Consolas" FontSize="12" Foreground="{StaticResource Text2Brush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                         <StackPanel x:Name="DetailBody" Visibility="Collapsed">
@@ -393,10 +401,8 @@
                     </Border>
                 </StackPanel>
                 <!--
-                  .workspace：设置页跨两栏，两列表单。
-                  不用 ScrollViewer：滚动条在暗色界面里很丑（猪哥明确要求去掉）。
-                  复选框一律独占整行，长标签不再换行；字段用两列紧凑排布，
-                  内容压缩后能塞进固定窗口高度，不需要滚动。
+                  设置页跨两栏，不使用滚动容器。整行与半行按定稿排布；
+                  标签有空间时保持单行，宽度不够时换行，窗口按当前分类量高度。
                 -->
                 <StackPanel x:Name="SettingsPage" Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="2"
                             Margin="20,16" Visibility="Collapsed">
@@ -413,8 +419,8 @@
                 </StackPanel>
                 <!--
                   #aboutPage：版本块、文字链接、更新说明。
-                  不用 ScrollViewer（滚动条很丑）：更新说明用分页器翻页，
-                  每页固定块数，窗口按内容自适应。下载区跟随说明。
+                  不用 ScrollViewer（猪哥明确不要滚动条）：切到关于页时由
+                  AdaptWindowHeight 把窗口撑到刚好放下内容，绝不裁剪、不出滚动条。
                 -->
                 <StackPanel x:Name="AboutPage" Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="2"
                             Margin="20,16,20,14" Visibility="Collapsed">
@@ -436,7 +442,11 @@
                                            HorizontalAlignment="Right" VerticalAlignment="Center"/>
                             </Grid>
                             <TextBlock x:Name="CurrentVersionText" Foreground="{StaticResource Text2Brush}" FontSize="12" Margin="0,5,0,10"/>
-                            <Button x:Name="CheckUpdate" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Click="CheckUpdate_Click"/>
+                            <WrapPanel>
+                                <Button x:Name="CheckUpdate" Style="{StaticResource GhostButton}" Click="CheckUpdate_Click"/>
+                                <Button x:Name="CancelCheckUpdate" Content="取消检查" Style="{StaticResource GhostButton}" Visibility="Collapsed"
+                                        IsEnabled="False" Margin="7,0,0,0" Click="CancelCheckUpdate_Click"/>
+                            </WrapPanel>
                             <TextBlock x:Name="UpdateNotice" Text="点「检查更新」从 GitHub 获取最新版本；不会在后台偷偷下载或安装。" TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource Text2Brush}" Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite"/>
                             <!--
                               更新说明：检查到发行版之后才展开。
@@ -450,13 +460,14 @@
                                     <TextBlock x:Name="ReleaseMetadata" Foreground="{StaticResource Text2Brush}" FontSize="12" TextWrapping="Wrap" Margin="0,5,0,0"/>
                                     <!--
                                       更新说明用只读 RichTextBox 渲染 Markdown（标题/列表/粗体/
-                                      可点链接），固定高度、无滚动条——超出部分用下面的分页器翻页。
+                                      可点链接）。高度按当前页内容自适应（不设 MaxHeight 裁剪），
+                                      每页固定块数控制长度，超页用下面的分页器翻页。
                                     -->
                                     <RichTextBox x:Name="ReleaseNotes" Margin="0,7,0,0"
                                                  IsReadOnly="True" IsReadOnlyCaretVisible="False"
                                                  IsDocumentEnabled="True"
                                                  Background="Transparent" BorderThickness="0"
-                                                 Padding="0" Height="150"
+                                                 Padding="0" MinHeight="60"
                                                  VerticalScrollBarVisibility="Disabled"
                                                  HorizontalScrollBarVisibility="Disabled"
                                                  TextOptions.TextFormattingMode="Ideal"
@@ -503,7 +514,11 @@
             </Border>
             <!-- .bottom 状态条 -->
             <Border x:Name="StatusBarRow" Grid.Row="4" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,1,0,0" Padding="12,9" CornerRadius="0,0,8,8">
-                <Grid><TextBlock x:Name="RecordTotal" FontSize="12" Foreground="{StaticResource Text2Brush}"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Ellipse x:Name="StatusLight" Width="7" Height="7" Fill="{StaticResource Text3Brush}" Margin="0,0,6,0" VerticalAlignment="Center"/><TextBlock x:Name="StatusText" Text="未连接 · 不探测在线状态" FontSize="12" Foreground="{StaticResource Text2Brush}"/></StackPanel></Grid>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="RecordTotal" FontSize="12" Foreground="{StaticResource Text2Brush}" Margin="0,0,10,0"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right"><Ellipse x:Name="StatusLight" Width="7" Height="7" Fill="{StaticResource Text3Brush}" Margin="0,0,6,0" VerticalAlignment="Center"/><TextBlock x:Name="StatusText" Text="未连接 · 不探测在线状态" FontSize="12" Foreground="{StaticResource Text2Brush}"/></StackPanel>
+                </Grid>
             </Border>
         </Grid>
     </Border>
