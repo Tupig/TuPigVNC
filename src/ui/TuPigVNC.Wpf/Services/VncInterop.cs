@@ -192,6 +192,14 @@ internal static class VncInterop
         DownloadProgressFn? progress, IntPtr userdata,
         [Out] byte[]? err, UIntPtr errLen);
 
+    /* 请求取消正在进行的下载/校验。可从任意线程调用。 */
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_cancel_update();
+
+    /* 清除取消标志。开始新下载前、起下载线程之前调用。 */
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_reset_update_cancel();
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_request_clipboard(IntPtr s);
 

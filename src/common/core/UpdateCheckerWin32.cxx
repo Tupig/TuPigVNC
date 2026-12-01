@@ -26,6 +26,7 @@
 #include <shellapi.h>
 #include <winhttp.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -33,6 +34,27 @@
 
 namespace core
 {
+
+/* 进程级取消标志：UI 线程置位，下载/校验循环每块检查。
+   下载在独立 Task 线程上跑，用原子变量避免数据竞争。
+   一次更新只对应一个下载，用进程级单例足够（同一时刻只允许一个更新流程）。 */
+static std::atomic<bool> g_updateCancelled{false};
+
+void UpdateChecker::requestCancel()
+{
+  g_updateCancelled.store(true, std::memory_order_release);
+}
+
+void UpdateChecker::resetCancel()
+{
+  g_updateCancelled.store(false, std::memory_order_release);
+}
+
+bool UpdateChecker::isCancelled()
+{
+  return g_updateCancelled.load(std::memory_order_acquire);
+}
+
 namespace detail
 {
 
@@ -312,6 +334,15 @@ bool httpDownloadToFile(const std::string& url, const std::wstring& destPathW,
   std::vector<char> buffer(64 * 1024);
   for (;;)
   {
+    /* 用户点了取消：立刻停下，别把整个安装包下完。
+       残缺文件在下面的 failed 分支统一删除。 */
+    if (UpdateChecker::isCancelled())
+    {
+      failed = true;
+      failReason = "CANCELLED";
+      break;
+    }
+
     DWORD available = 0;
     if (!WinHttpQueryDataAvailable(request, &available))
     {
@@ -363,7 +394,9 @@ bool httpDownloadToFile(const std::string& url, const std::wstring& destPathW,
   {
     DeleteFileW(destPathW.c_str()); /* 丢弃残缺文件 */
     if (error)
-      *error = "下载中断：" + failReason;
+      /* 取消用固定标记，调用方靠它区分「用户取消」和「下载失败」，
+         不能把取消显示成错误。 */
+      *error = failReason == "CANCELLED" ? "CANCELLED" : "下载中断：" + failReason;
     return false;
   }
   return true;
@@ -561,6 +594,11 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
     return false;
   }
 
+  /* 注意：这里不 resetCancel()。
+     复位由调用方在「开始一次新的下载」之前做（见 UI 的 DownloadUpdate_Click）。
+     如果放在这里，用户在安全检查通过后、下载真正开始前的几毫秒内
+     点取消会被清掉，取消就丢了。 */
+
   std::string tempDir = tempDirectory();
   std::string installer = tempDir + "\\TuPigVNC-" + version + "-setup.exe";
 
@@ -573,6 +611,14 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   if (!detail::httpDownloadToFile(downloadUrl, widen(installer), progress, error))
     return false;
 
+  /* 取消先成功就绝不继续（尤其是绝不启动安装）。 */
+  if (isCancelled())
+  {
+    DeleteFileW(widen(installer).c_str());
+    if (error) *error = "CANCELLED";
+    return false;
+  }
+
   /* 3. 下载校验文件并比对 SHA-256（官方地址） */
   if (progress)
     progress(0, 0, 1); /* phase 1 = 校验中 */
@@ -580,6 +626,14 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   if (!detail::httpGet(checksumUrl, &checksumText, error))
   {
     DeleteFileW(widen(installer).c_str());
+    return false;
+  }
+
+  /* 校验文件下载完再检查一次：用户可能在校验期间点了取消。 */
+  if (isCancelled())
+  {
+    DeleteFileW(widen(installer).c_str());
+    if (error) *error = "CANCELLED";
     return false;
   }
 
@@ -596,6 +650,16 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
     DeleteFileW(widen(installer).c_str());
     if (error)
       *error = "安装包校验失败（SHA-256 不匹配）";
+    return false;
+  }
+
+  /* 最后一道关：校验通过、即将移交给安装器。
+     此刻之前取消仍然有效；从这里往下就交给安装脚本，
+     再取消也来不及了（UI 侧据此禁用取消按钮）。 */
+  if (isCancelled())
+  {
+    DeleteFileW(widen(installer).c_str());
+    if (error) *error = "CANCELLED";
     return false;
   }
 

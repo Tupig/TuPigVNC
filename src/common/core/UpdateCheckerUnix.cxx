@@ -20,6 +20,7 @@
 
 #include <core/UpdateChecker.h>
 
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -212,6 +213,25 @@ std::string UpdateChecker::sha256OfFile(const std::string& path)
   if (pos != std::string::npos)
     result = result.substr(0, pos);
   return result;
+}
+
+/* Unix 版的取消：下载走 curl 子进程，这里只保留标志位，
+   接口与 Win32 一致；当前 Unix 流程不轮询它（安装需用户手动执行）。 */
+static std::atomic<bool> g_updateCancelled{false};
+
+void UpdateChecker::requestCancel()
+{
+  g_updateCancelled.store(true, std::memory_order_release);
+}
+
+void UpdateChecker::resetCancel()
+{
+  g_updateCancelled.store(false, std::memory_order_release);
+}
+
+bool UpdateChecker::isCancelled()
+{
+  return g_updateCancelled.load(std::memory_order_acquire);
 }
 
 bool UpdateChecker::downloadAndInstall(const std::string& url,

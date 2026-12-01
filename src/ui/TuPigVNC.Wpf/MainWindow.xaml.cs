@@ -2217,6 +2217,10 @@ public partial class MainWindow : Window
         CancelUpdate.IsEnabled = true;
         var cancellation = new CancellationTokenSource();
         _updateCancellation = cancellation;
+        // 起下载线程之前清掉上一次残留的原生取消标志。
+        // 原生侧不再复位——否则用户在安全检查后、下载开始前的几毫秒
+        // 点取消会被吞掉。
+        VncInterop.vnc_reset_update_cancel();
 
         // 原生流式下载会通过回调报告进度。回调在下载线程触发，
         // 这里只把最新进度存进字段，由 Dispatcher 定时器节流刷新 UI
@@ -2262,11 +2266,12 @@ public partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             uiTimer.Stop();
-            UpdateProgress.IsIndeterminate = false;
-            UpdateProgress.Value = 0;
-            DownloadAmount.Text = "已取消";
-            DownloadRemaining.Text = "本次下载已取消，没有安装任何内容。";
-            UpdateNotice.Text = "已取消下载更新。";
+            ShowUpdateCancelled();
+        }
+        catch (Exception ex) when (ex is UpdateException && ex.Message == "CANCELLED")
+        {
+            uiTimer.Stop();
+            ShowUpdateCancelled();
         }
         catch (Exception ex)
         {
@@ -2286,6 +2291,19 @@ public partial class MainWindow : Window
             SetButton(CheckUpdate, "检查更新", "refresh");
             DownloadUpdate.IsEnabled = _canDownloadUpdate;
         }
+    }
+
+    /// <summary>
+    /// 取消后的界面状态。原生下载循环收到取消并清理了残缺安装包，
+    /// 这不是错误——不能显示成「下载失败」吓用户。
+    /// </summary>
+    private void ShowUpdateCancelled()
+    {
+        UpdateProgress.IsIndeterminate = false;
+        UpdateProgress.Value = 0;
+        DownloadAmount.Text = "已取消";
+        DownloadRemaining.Text = "本次下载已取消，没有安装任何内容。";
+        UpdateNotice.Text = "已取消下载更新。";
     }
 
     /* 下载进度相关字段：回调写 _downloadProgress，定时器读它刷新 UI。 */
@@ -2356,7 +2374,17 @@ public partial class MainWindow : Window
         cancellation.Cancel();
     }
 
-    private void CancelUpdate_Click(object sender, RoutedEventArgs e) => _updateCancellation?.Cancel();
+    private void CancelUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updateCancellation is not { IsCancellationRequested: false } cancellation) return;
+        // 取消按钮先禁用并给反馈：原生下载要等到下一个数据块才停，
+        // 不是瞬间返回。重复点击没有意义。
+        CancelUpdate.IsEnabled = false;
+        DownloadRemaining.Text = "正在取消，等待下载停止…";
+        // 两路取消：C# 令牌负责后续 await 判定；原生标志让下载循环真正停下。
+        cancellation.Cancel();
+        VncInterop.vnc_cancel_update();
+    }
 
     /// <summary>当前程序版本（与 csproj 的 Version 保持一致）。</summary>
     private static string CurrentVersion =>

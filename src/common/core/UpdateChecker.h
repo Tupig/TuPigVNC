@@ -104,6 +104,18 @@ public:
                                  const ProgressFn& progress,
                                  std::string* error);
 
+  /* 请求取消正在进行的下载/校验。
+     置位后下载循环在每个数据块之间检查，尽快返回；已写入的部分文件会被清理。
+     取消与「移交给安装器」之间用同一个标志判定先后：
+     取消先成功就绝不启动安装；已经启动安装后取消无效。 */
+  static void requestCancel();
+
+  /* 清除取消标志。每次开始新的更新流程前调用。 */
+  static void resetCancel();
+
+  /* 是否已请求取消。下载循环里用。 */
+  static bool isCancelled();
+
   /* 计算文件的 SHA-256 十六进制摘要。 */
   static std::string sha256OfFile(const std::string& path);
 

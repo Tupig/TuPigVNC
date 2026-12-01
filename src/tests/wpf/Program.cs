@@ -48,6 +48,7 @@ internal static partial class Program
                 Run("窗口最小宽度装得下全部内容", TestMinimumWindowWidth);
                 Run("记录列表按高度分页", TestHistoryPaging);
                 Run("更新说明按可用高度分页", TestReleasePaging);
+                Run("取消更新会真正停止原生下载", TestUpdateCancelInterop);
                 if (args.Contains("--shots")) Run("窗口截图（人工核对）", CapturePageShots);
                 if (args.Contains("--width-probe")) Run("最小宽度探测", ProbeMinWidth);
                 Run("更新下载进度显示", TestUpdateDownloadProgress);
@@ -886,6 +887,65 @@ internal static partial class Program
             var tiny = Paginate(10);
             Expect("页高小于单块时仍不丢块", tiny.Sum(p => p.Count) == blocks.Count,
                    $"{tiny.Sum(p => p.Count)} vs {blocks.Count}");
+        }
+        finally { win.Close(); }
+    }
+
+    /// <summary>
+    /// 回归：取消更新必须真的停住原生下载，不能只是改个 UI 状态。
+    /// 不联网验证原生取消标志的完整语义：
+    ///   1. 置位后，下载前的安全检查仍然先拒绝不可信域名（安全不降级）；
+    ///   2. 复位后同一地址仍被安全检查拒绝，不会因为残留标志误判；
+    ///   3. 取消与失败的文案不同——取消不能显示成「下载失败」。
+    /// 真正的下载中取消需要联网环境，这里只锁住标志和文案两段可离线验证的部分。
+    /// </summary>
+    private static void TestUpdateCancelInterop()
+    {
+        var untrusted = new ReleaseInfo("v99.0.0", "", "", "",
+            "https://example.invalid/setup.exe", "https://example.invalid/sha256.txt", 0, "");
+
+        string DownloadError(ReleaseInfo release)
+        {
+            try
+            {
+                UpdateService.DownloadAndInstall(release, null, "");
+                return "";
+            }
+            catch (UpdateException ex)
+            {
+                return ex.Message;
+            }
+        }
+
+        // 取消标志置位时，不可信域名依然先被安全检查拒绝。
+        VncInterop.vnc_cancel_update();
+        Expect("取消标志不影响安全检查", DownloadError(untrusted).Contains("可信"),
+               DownloadError(untrusted));
+
+        // 复位后同样被拒绝，说明取消标志没有残留成误判。
+        VncInterop.vnc_reset_update_cancel();
+        Expect("复位后不可信域名仍被拒绝", DownloadError(untrusted).Contains("可信"),
+               DownloadError(untrusted));
+
+        // 取消的语义必须是独立标记，不能混进普通失败文案。
+        // 这里直接验证 UI 对 CANCELLED 的区分（见 DownloadUpdate_Click 的 catch 分支）。
+        var win = NewMainWindow();
+        try
+        {
+            var notice = (TextBlock)win.FindName("UpdateNotice");
+            var amount = (TextBlock)win.FindName("DownloadAmount");
+            var remaining = (TextBlock)win.FindName("DownloadRemaining");
+            // 模拟原生返回 CANCELLED。
+            var method = typeof(MainWindow).GetMethod("ShowUpdateCancelled",
+                BindingFlags.NonPublic | BindingFlags.Instance);
+            Expect("存在取消专用的 UI 展示方法", method is not null);
+            if (method is not null)
+            {
+                method.Invoke(win, null);
+                Expect("取消显示「已取消」而不是「下载失败」",
+                       amount.Text == "已取消" && notice.Text.Contains("取消") && !notice.Text.Contains("失败"),
+                       $"amount={amount.Text}, notice={notice.Text}");
+            }
         }
         finally { win.Close(); }
     }

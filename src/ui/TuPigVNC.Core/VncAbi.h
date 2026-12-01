@@ -403,6 +403,17 @@ VNC_API int vnc_download_and_install_ex(const char* url, const char* checksumUrl
                                         void* userdata,
                                         char* err, size_t errLen);
 
+/* 请求取消正在进行的下载/校验。可从任意线程调用。
+   置位后下载循环在下一个数据块处停下并删除残缺安装包；
+   校验通过、即将启动安装时取消同样有效（不会拉起安装）。
+   安装脚本启动后再取消无效。
+   取消成功时 vnc_download_and_install_ex 的 err 为 "CANCELLED"。 */
+VNC_API void vnc_cancel_update();
+
+/* 清除取消标志。开始一次新的下载前由 UI 调用——
+   必须在起下载线程之前，否则会吞掉这期间的取消请求。 */
+VNC_API void vnc_reset_update_cancel();
+
 #ifdef __cplusplus
 }  /* extern "C" */
 #endif

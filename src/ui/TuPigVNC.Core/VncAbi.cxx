@@ -653,4 +653,14 @@ VNC_API int vnc_download_and_install_ex(const char* url,
   }
 }
 
+/* 请求取消正在进行的下载/校验。可从任意线程调用（通常 UI 线程）。
+   置位后下载循环在下一个数据块处停下，残缺安装包会被删除；
+   已通过校验、即将启动安装时取消同样有效（不会拉起安装）。
+   安装脚本启动后再取消无效。 */
+VNC_API void vnc_cancel_update() { core::UpdateChecker::requestCancel(); }
+
+/* 清除取消标志。开始一次新的下载前由 UI 调用——
+   必须在起下载线程之前，否则会吞掉这期间的取消请求。 */
+VNC_API void vnc_reset_update_cancel() { core::UpdateChecker::resetCancel(); }
+
 }  // extern "C"
