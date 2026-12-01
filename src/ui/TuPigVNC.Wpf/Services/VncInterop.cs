@@ -284,6 +284,10 @@ internal static class VncInterop
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_test_clear_queue(IntPtr s);
 
+    /* 测试钩子：RTT 测量实际使用的 fence flags。 */
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern uint vnc_test_rtt_fence_flags();
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_measure_rtt(IntPtr s);
 

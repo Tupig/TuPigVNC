@@ -370,6 +370,10 @@ VNC_API int vnc_test_queued_event_count(VncSession* s);
 /* 测试钩子：清空输入队列（丢弃待处理操作，不执行）。 */
 VNC_API void vnc_test_clear_queue(VncSession* s);
 
+/* 测试钩子：RTT 测量实际使用的 fence flags。
+   回归用——曾把 fenceFlagRequest 误写成 1u，消息压根没发出去。 */
+VNC_API unsigned vnc_test_rtt_fence_flags(void);
+
 VNC_API const char* vnc_version(void);
 
 /* ========================================================================

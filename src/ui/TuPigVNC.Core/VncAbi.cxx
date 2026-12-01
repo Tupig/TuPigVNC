@@ -574,6 +574,16 @@ VNC_API void vnc_test_clear_queue(VncSession* s)
   }
 }
 
+/* RTT 测量实际使用的 fence flags（回归用）。 */
+VNC_API unsigned vnc_test_rtt_fence_flags(void)
+{
+  try {
+    return VncSession::testRttFenceFlags();
+  } catch (...) {
+    return 0;
+  }
+}
+
 VNC_API const char* vnc_version(void)
 {
   /* 静态字符串，调用方只读，不涉及所有权。

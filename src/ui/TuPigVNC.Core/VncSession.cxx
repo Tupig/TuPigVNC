@@ -33,6 +33,7 @@
 
 #include <rfb/CMsgWriter.h>
 #include <rfb/clipboardTypes.h>
+#include <rfb/fenceTypes.h>
 #include <rfb/Exception.h>
 #include <rfb/PixelBuffer.h>
 #include <rfb/PixelFormat.h>
@@ -960,21 +961,6 @@ void VncSession::requestScreenLayout(int width, int height,
   if (screens != nullptr && count > 0 && count <= kMaxScreens)
     copy.assign(screens, screens + static_cast<size_t>(count) * 4);
 
-  /* 服务器没通告 SetDesktopSize 能力时，写这个消息必然抛 logic_error
-     （CMsgWriter::writeSetDesktopSize 第一行就检查）。那个异常会被
-     事件循环当成致命协议错误，把整个连接掐断——用户看到的就是
-     「一拉窗口就自动重连、窗口弹回拉伸前的尺寸」。macOS 屏幕共享
-     正是这种不通告能力的服务器。
-
-     检查放在入队之前：压根不往队列里塞这个注定被拒的操作。
-     读的是原子镜像 desktopSizeSupported_（由 setExtendedDesktopSize
-     在事件循环线程上置位），不直接碰 server 成员，避免数据竞争。 */
-  if (!desktopSizeSupported_.load(std::memory_order_relaxed)) {
-    vlog.debug("Server does not support SetDesktopSize, "
-               "ignoring resize request to %dx%d", width, height);
-    return;
-  }
-
   enqueue([this, width, height, copy]() {
     rfb::ScreenSet layout;
     const int screenCount = static_cast<int>(copy.size() / 4);
@@ -983,7 +969,19 @@ void VncSession::requestScreenLayout(int width, int height,
       layout.add_screen(rfb::Screen(static_cast<uint32_t>(i),
                                     s[0], s[1], s[2], s[3], 0));
     }
-    rfb::CConnection::requestScreenLayout(width, height, layout);
+    /* 服务器没通告 SetDesktopSize 能力时，writeSetDesktopSize 会抛
+       logic_error。协议允许服务器忽略这个请求，这不是致命错误。
+       不 catch 的话事件循环会把它当成协议损坏、关连接——用户看到的
+       就是「一拉窗口就重连、窗口弹回拉伸前的尺寸」。
+       注意：这里必须照常发请求、只吞异常。不能像之前那样提前 return
+       ——那会把「服务器支持」的情况也一起禁掉，变成「拖窗口不重连
+       但也永远不自适应」。 */
+    try {
+      rfb::CConnection::requestScreenLayout(width, height, layout);
+    } catch (const std::logic_error&) {
+      vlog.debug("Server does not support SetDesktopSize, "
+                 "ignoring resize request to %dx%d", width, height);
+    }
   });
 }
 
@@ -1097,10 +1095,6 @@ void VncSession::setExtendedDesktopSize(unsigned reason, unsigned result,
                                         int w, int h,
                                         const rfb::ScreenSet& layout)
 {
-  /* 服务器第一次发这个消息 = 它支持 SetDesktopSize（基类也是这么置位的）。
-     镜像到原子标志：UI 线程发 resize 请求前要读它，直接读 server 成员
-     是跨线程访问。这里在事件循环线程上写，无竞争。 */
-  desktopSizeSupported_.store(true, std::memory_order_relaxed);
   /* 基类会在需要时调用 resizeFramebuffer()，由它触发 on_resize。 */
   rfb::CConnection::setExtendedDesktopSize(reason, result, w, h, layout);
 }
@@ -1140,8 +1134,9 @@ void VncSession::bell()
 
 void VncSession::fence(uint32_t flags, unsigned len, const uint8_t data[])
 {
-  /* 收到服务器的 fence 回应：如果手里有一条测量在路上，算 RTT。
-     fenceFlagRequest = 0x1 表示这是请求；回应回来时这个位是 0。 */
+  /* 收到服务器的 fence：如果手里有一条测量在路上，算 RTT。
+     fenceFlagRequest = 1<<31（0x80000000）表示这是「请求」。
+     我们要的是服务器的回应（不带 Request 位）。 */
   if (rttPending_.load(std::memory_order_relaxed) && (flags & 0x1u) == 0) {
     const auto now = std::chrono::steady_clock::now();
     const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1341,8 +1336,13 @@ void VncSession::measureRtt()
 
   rttSentTime_ = std::chrono::steady_clock::now();
   try {
-    /* fenceFlagRequest = 0x00000001（RFB 规范）。 */
-    rfb::CConnection::fence(1u, 0, nullptr);
+    /* 必须传 fenceFlagRequest（1<<31 = 0x80000000），不是 1。
+       CConnection::fence 靠 (flags & fenceFlagRequest) 判断「要回写」，
+       传 1 时这个判断为假，消息压根不会发出去——服务器永远收不到，
+       这边 2 秒后误判「不支持」。之前的 1u 是把 BlockBefore 位
+       当成了 Request 位，两个常量恰好都在 fenceFlagsSupported 里，
+       所以连参数校验都没拦住。 */
+    rfb::CConnection::fence(rfb::fenceFlagRequest, 0, nullptr);
   } catch (...) {
     rttPending_.store(false, std::memory_order_relaxed);
   }

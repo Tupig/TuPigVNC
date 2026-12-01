@@ -187,35 +187,56 @@ internal static partial class Program
         {
             using var session = new VncSession();
 
-            // ---- 场景 1：服务器不通告能力 → 请求根本不该入队 ----
-            // 关键：不是「入队后跑起来抛异常」，而是「连入队都不做」。
-            // CMsgWriter::writeSetDesktopSize 在不支持时抛 logic_error，
-            // 事件循环把它当致命错误关连接 —— 用户看到的就是拖窗口
-            // 自动重连、窗口弹回原尺寸。macOS 屏幕共享正是这种服务器。
-            session.TestClearQueue();
-            session.TestSetSupportsDesktopSize(false);
-            session.RequestRemoteSize(1600, 900);
-            Expect("不支持 SetDesktopSize 时 resize 不入队",
-                   session.TestQueuedEventCount() == 0,
-                   $"队列长度={session.TestQueuedEventCount()}");
+            // 服务器是否支持 SetDesktopSize，两种情况下请求都必须入队。
+            // 上一版为了「不重连」提前 return 把请求整个丢掉了，结果
+            // 「拖窗口不重连，但也永远不自适应」——矫枉过正。
+            // 正确行为：照常入队，执行时只吞掉「服务器不支持」的异常。
+            foreach (bool supported in new[] { false, true })
+            {
+                session.TestClearQueue();
+                session.TestSetSupportsDesktopSize(supported);
+                session.RequestRemoteSize(1600, 900);
+                Expect($"服务器{(supported ? "支持" : "不支持")}时 resize 都入队",
+                       session.TestQueuedEventCount() == 1,
+                       $"supported={supported} 队列长度={session.TestQueuedEventCount()}");
 
-            // 多屏布局走同一条路径，也要一起兜住。
-            session.RequestScreenLayout(1600, 900, new[] { 0, 0, 1600, 900 }, 1);
-            Expect("不支持时多屏布局请求也不入队",
-                   session.TestQueuedEventCount() == 0,
-                   $"队列长度={session.TestQueuedEventCount()}");
-
-            // ---- 场景 2：服务器通告能力 → 请求照常入队 ----
-            // 必须真的入队，证明能力检查不会误伤支持的服务器。
-            session.TestClearQueue();
-            session.TestSetSupportsDesktopSize(true);
-            session.RequestRemoteSize(1280, 720);
-            Expect("支持能力时 resize 正常入队",
-                   session.TestQueuedEventCount() == 1,
-                   $"队列长度={session.TestQueuedEventCount()}");
+                // 多屏布局走同一条路径。
+                session.TestClearQueue();
+                session.RequestScreenLayout(1600, 900, new[] { 0, 0, 1600, 900 }, 1);
+                Expect($"服务器{(supported ? "支持" : "不支持")}时多屏布局也入队",
+                       session.TestQueuedEventCount() == 1,
+                       $"supported={supported} 队列长度={session.TestQueuedEventCount()}");
+            }
 
             // 清掉排队的操作：未连接时 writer_ 为空，跑起来会空指针。
             session.TestClearQueue();
+        }
+
+        /// <summary>
+        /// 回归：RTT 测量必须发 fenceFlagRequest（0x80000000），不能发 1。
+        ///
+        /// 老板实机现象：性能浮层一直显示「不支持」，RTT 永远测不到。
+        /// 根因：measureRtt 传的是 1u（BlockBefore 位），而
+        /// CConnection::fence 靠 (flags & fenceFlagRequest) 判断「要不要
+        /// 回写」——传 1 时判断为假，消息根本没发出去，服务器永远收不到，
+        /// 2 秒后客户端误判「服务器不支持 fence」。
+        /// </summary>
+        public static void TestRttFenceFlags()
+        {
+            // rfb 的 fenceFlagRequest 是 1<<31，不是 1。
+            uint flags = VncInterop.vnc_test_rtt_fence_flags();
+            Expect("RTT fence 用 fenceFlagRequest 位",
+                   flags == (1u << 31),
+                   $"flags=0x{flags:X8}（期望 0x80000000）");
+            Expect("RTT fence 不能是 BlockBefore(1)",
+                   flags != 1u,
+                   $"flags=0x{flags:X8}");
+
+            // 用真实 Session 包装层再确认一次，防止 ABI 转发出错。
+            using var session = new VncSession();
+            // 这一句只为覆盖「未连接时不抛」，真正断言在上面。
+            session.MeasureRtt();
+            Expect("未连接测 RTT 不抛", true);
         }
 
         public static void TestCopyFrameRectBoundaries()

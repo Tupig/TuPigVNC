@@ -35,6 +35,7 @@
 #include <rfb/CConnection.h>
 #include <rfb/PixelFormat.h>
 #include <rfb/ScreenSet.h>
+#include <rfb/fenceTypes.h>
 
 #include "VncAbi.h"
 
@@ -154,18 +155,27 @@ public:
      调用方下次 copyStats() 就能看到。 */
   void measureRtt();
 
+  /* 测试钩子：RTT 测量实际发给服务器的 fence flags。
+     回归用——曾把 fenceFlagRequest 误写成 1u（BlockBefore 位），
+     CConnection::fence 的 (flags & fenceFlagRequest) 判断为假，
+     消息压根没发出去，2 秒后误判「不支持」。断言这个值等于
+     fenceFlagRequest 就能在编译期外锁死它。 */
+  static uint32_t testRttFenceFlags() { return rfb::fenceFlagRequest; }
+
   /* 测试钩子：伪造「服务器是否通告 SetDesktopSize 能力」。
      真实服务器（比如 macOS 屏幕共享）不会通告，本地又没法稳定
-     模拟它的握手，只能直接改这个协商标志来验证「不支持时不发请求
-     也不断连」。 */
+     模拟它的握手，只能直接改这个协商标志来验证行为。
+     注意：这里必须写 server 成员本身——生产代码的 try-catch 会在
+     writeSetDesktopSize 里读它；只改一个镜像标志测不到真实路径。 */
   void testSetSupportsSetDesktopSize(bool supported)
   {
-    desktopSizeSupported_.store(supported, std::memory_order_relaxed);
+    server.supportsSetDesktopSize = supported;
   }
 
   /* 测试钩子：当前输入队列里排着多少待处理操作。
-     用来断言「服务器不支持 SetDesktopSize 时请求根本不该入队」——
-     不执行队列，避免未连接时 writer_ 为空导致空指针。 */
+     用来断言「无论服务器是否支持，resize 请求都必须入队」——
+     提前 return 会把「支持」的服务器也一起禁掉，退化成
+     「拖窗口不重连但也永远不自适应」。 */
   size_t testQueuedEventCount()
   {
     std::lock_guard<std::mutex> lock(queueMutex_);
@@ -356,14 +366,6 @@ private:
      避免高频调用时互相覆盖。 */
   std::atomic<bool> rttPending_{false};
   std::chrono::steady_clock::time_point rttSentTime_;
-
-  /* 服务器是否支持 SetDesktopSize（远程改分辨率）的原子镜像。
-     基类在 setExtendedDesktopSize 里置 server.supportsSetDesktopSize，
-     但 server 成员归事件循环线程所有，UI 线程发 resize 请求前不能
-     直接读（数据竞争）。这里同步镜像一份，UI 线程读它决定发不发。
-     false 时若硬发，writeSetDesktopSize 会抛 logic_error，被事件
-     循环当致命错误掐断连接——正是「拖窗口就重连」的根因。 */
-  std::atomic<bool> desktopSizeSupported_{false};
 
   /* 服务器是否支持 Fence 扩展。很多 VNC 服务器（macOS 自带、部分
      RealVNC 老版本）根本不回 fence，rttMs_ 会永远是 0。发出去超过

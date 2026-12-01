@@ -815,11 +815,12 @@ public partial class SessionWindow : Window
 
     /// <summary>
     /// 窗口尺寸变化：节流后把新尺寸发给服务器（RemoteResize）。
-    /// 全屏时不要改——全屏已经把本地画面铺满，改远程尺寸会来回打架。
+    /// 全屏也要发——否则远程分辨率停在进入全屏前的大小，
+    /// 画面等比缩放后四周留黑边（老板实机现象）。
     /// </summary>
     private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!_remoteResize || _closing || _fullscreen) return;
+        if (!_remoteResize || _closing) return;
         _resizeTimer.Stop();
         _resizeTimer.Start();
     }
@@ -830,7 +831,7 @@ public partial class SessionWindow : Window
     /// </summary>
     private void PushRemoteSize()
     {
-        if (!_remoteResize || _closing || _fullscreen || _bitmap is null) return;
+        if (!_remoteResize || _closing || _bitmap is null) return;
         // 用 DIP 尺寸：WPF 已经按 DPI 缩放过，发远程像素要有意义。
         int width = (int)Math.Round(DesktopViewport.ActualWidth);
         int height = (int)Math.Round(DesktopViewport.ActualHeight);
@@ -983,6 +984,15 @@ public partial class SessionWindow : Window
         {
             StatusText.Text = _fullscreenNotice;
             _fullscreenNotice = "";
+        }
+
+        // 全屏切换会同时改 WindowStyle + WindowState，SizeChanged 未必
+        // 按最终尺寸触发一次。显式补发，保证远程分辨率跟上全屏后的
+        // 客户端尺寸——不发的话画面等比缩放四周留黑边。
+        if (_remoteResize)
+        {
+            _resizeTimer.Stop();
+            _resizeTimer.Start();
         }
     }
 

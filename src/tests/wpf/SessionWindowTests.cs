@@ -273,6 +273,25 @@ internal static partial class Program
             }
             finally { CloseSafely(resizeOn); }
 
+            // 回归：全屏时也必须发 resize 请求。
+            // 老板实机现象：全屏后左右留黑边——远程分辨率停在进入全屏
+            // 前的大小，画面等比缩放留边。之前这里有 `|| _fullscreen`
+            // 提前 return，全屏永远不触发远程改尺寸。
+            var resizeFullscreen = NewWindow(session, remoteResize: true);
+            try
+            {
+                var timer = (System.Windows.Threading.DispatcherTimer)
+                    GetPrivateField(resizeFullscreen, "_resizeTimer")!;
+                timer.Stop();
+                SetPrivateField(resizeFullscreen, "_fullscreen", true);
+                InvokePrivate(resizeFullscreen, "Window_SizeChanged",
+                    new object[] { resizeFullscreen, null! });
+                Expect("全屏时尺寸变化仍启动节流",
+                       timer.IsEnabled, "全屏必须发 SetDesktopSize，否则留黑边");
+                timer.Stop();
+            }
+            finally { CloseSafely(resizeFullscreen); }
+
             // 没开远程调整：改尺寸不应启动定时器（避免无谓的 SetDesktopSize）。
             var resizeOff = NewWindow(session, remoteResize: false);
             try
