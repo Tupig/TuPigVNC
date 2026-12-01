@@ -137,6 +137,23 @@ public sealed record CommandLineOptions
 
         if (string.IsNullOrEmpty(address)) return false;
 
+        // 方括号 IPv6 字面量必须先处理：方括号里本身就有 `::`，
+        // 直接走下面的双冒号分支会把 `]` 后面的内容（甚至方括号内的
+        // 尾段）误当成端口。例如 [::1] 会被拆成 host="[:" port="1]"，
+        // 然后报「端口 1] 越界」——标准 IPv6 写法连不上。
+        if (address[0] == '[')
+        {
+            int close = address.IndexOf(']');
+            if (close < 0) return false;   // 方括号不闭合，交给后续解析报错
+            host = address[..(close + 1)]; // 含方括号，只用于判断非空
+            // `]` 后没有内容 → 纯 IPv6 无显式端口，无需校验。
+            if (close + 1 >= address.Length) return false;
+            // `]` 后必须是 `:port`，否则不是合法端口写法。
+            if (address[close + 1] != ':') return false;
+            portText = address[(close + 2)..];
+            return portText.Length > 0;
+        }
+
         // 双冒号形式：host::port
         int doubleColon = address.LastIndexOf("::", StringComparison.Ordinal);
         if (doubleColon > 0)

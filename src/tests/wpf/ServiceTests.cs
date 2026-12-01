@@ -93,38 +93,38 @@ internal static partial class Program
             // 全关：必须返回空串，由调用方拒绝连接
             Expect("全关返回空串",
                    SecuritySettings.Build(false, false, false, false,
-                                          false, false, false, false) == "");
+                                          false, false, false) == "");
 
             // 只开无加密 + 只开 VncAuth
             Expect("仅 None+VncAuth",
                    SecuritySettings.Build(true, false, false, false,
-                                          false, true, false, false) is "VncAuth",
-                   SecuritySettings.Build(true, false, false, false, false, true, false, false));
+                                          false, true, false) is "VncAuth",
+                   SecuritySettings.Build(true, false, false, false, false, true, false));
 
             // 无加密 + 三种认证 = 3 个
             string none = SecuritySettings.Build(true, false, false, false,
-                                                 true, true, true, false);
+                                                 true, true, true);
             Expect("无加密三种认证", none == "None,VncAuth,Plain", none);
 
             // TLS
             string tls = SecuritySettings.Build(false, true, false, false,
-                                                true, true, true, false);
+                                                true, true, true);
             Expect("TLS 三种", tls == "TLSNone,TLSVnc,TLSPlain", tls);
 
             // X509
             string x509 = SecuritySettings.Build(false, false, true, false,
-                                                 true, true, true, false);
+                                                 true, true, true);
             Expect("X509 三种", x509 == "X509None,X509Vnc,X509Plain", x509);
 
             // RSA 家族（RA2ne / RA2 等，具体名字按实现）
             string rsa = SecuritySettings.Build(false, false, false, true,
-                                                true, true, false, false);
+                                                true, true, false);
             Expect("RSA 组合非空", rsa.Length > 0, rsa);
             Expect("RSA 组合含 RA2", rsa.Contains("RA2", StringComparison.Ordinal), rsa);
 
             // 全开：四种加密 × 三种认证，去重后应大于 10 个
             string all = SecuritySettings.Build(true, true, true, true,
-                                                true, true, true, true);
+                                                true, true, true);
             int count = all.Split(',').Length;
             Expect("全开产生多个类型", count >= 12, $"{count} 个: {all}");
             Expect("全开无重复",

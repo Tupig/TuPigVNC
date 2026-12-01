@@ -43,6 +43,12 @@ internal static class AppPaths
             if (!string.IsNullOrEmpty(parent))
                 return parent;
         }
+        // 裸盘符（如 exe 解压到 E:\ 根目录，exeDir="E:\" 被削成 "E:"）：
+        // 必须补回分隔符。"E:" 是「盘符相对路径」，Path.Combine("E:","logs")
+        // 得到 "E:logs"——相对当前工作目录，不是 E:\logs，历史和日志会
+        // 落到错误位置（用户看到「记录丢了」）。
+        if (trimmed.Length == 2 && trimmed[1] == ':' && char.IsAsciiLetter(trimmed[0]))
+            return trimmed + Path.DirectorySeparatorChar;
         return trimmed;
     }
 

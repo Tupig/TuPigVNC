@@ -105,6 +105,17 @@ internal static partial class Program
                    Path.Combine(app, "User") == userDir, userDir);
             Expect("logs 目录拼在根下",
                    Path.Combine(app, "logs") == logDir, logDir);
+
+            // 回归：exe 解压到盘符根目录（绿色版放 U 盘根）。
+            // "E:\" 被 TrimEnd 削成 "E:"，Path.Combine("E:","logs")
+            // 得到 "E:logs"——那是盘符相对路径（相对当前工作目录），
+            // 不是 E:\logs，历史/日志会落错地方。
+            string driveRoot = TuPigVNC.Wpf.Services.AppPaths.ResolveRoot("E:\\");
+            Expect("盘符根目录补回分隔符",
+                   driveRoot == "E:\\", driveRoot);
+            Expect("盘符根下 logs 是绝对路径",
+                   Path.IsPathRooted(Path.Combine(driveRoot, "logs")),
+                   Path.Combine(driveRoot, "logs"));
         }
 
         /// <summary>

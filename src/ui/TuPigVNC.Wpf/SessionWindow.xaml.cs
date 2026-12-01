@@ -455,10 +455,10 @@ public partial class SessionWindow : Window
         }
         catch (Exception ex)
         {
-            // 统计失败不该影响会话本身，停掉定时器即可。
+            // 统计失败不该影响会话本身，也**不能停掉定时器**——一次瞬时
+            // 异常（比如某一帧 GetStats 撞上重连）就永久停摆，浮层会
+            // 一直卡在最后一帧的旧数据上，看起来像卡死。下个 tick 重试即可。
             Debug.WriteLine($"[stats] {ex.GetType().Name}");
-            _statsTimer.Stop();
-            StatsCollapsed.Text = "统计不可用";
         }
     }
 

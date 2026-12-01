@@ -703,6 +703,9 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   std::string exePath = executablePath();
   if (exePath.empty())
   {
+    /* 安装包已下载并校验通过，但走不到安装。不删的话几十 MB
+       临时文件永远留在 %TEMP%，每次检查都攒一个。 */
+    DeleteFileW(widen(installer).c_str());
     if (error)
       *error = "无法确定当前程序路径";
     return false;
@@ -742,6 +745,8 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   FILE* file = _wfopen(widen(batchPath).c_str(), L"wb");
   if (!file)
   {
+    /* 脚本建不出来就装不了，安装包留着没用。 */
+    DeleteFileW(widen(installer).c_str());
     if (error)
       *error = "无法创建更新脚本";
     return false;
@@ -761,6 +766,9 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   sei.nShow = SW_HIDE;
   if (!ShellExecuteExW(&sei))
   {
+    /* 更新脚本没启动，安装包和脚本都是垃圾，一起清掉。 */
+    DeleteFileW(widen(installer).c_str());
+    DeleteFileW(wbatch.c_str());
     if (error)
       *error = "无法启动更新程序";
     return false;

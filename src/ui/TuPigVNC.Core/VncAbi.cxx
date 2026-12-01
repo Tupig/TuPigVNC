@@ -536,7 +536,10 @@ VNC_API void vnc_test_set_rtt_stats(VncSession* s, unsigned rttMs, int measured)
 VNC_API int vnc_test_add(int a, int b)
 {
   try {
-    return a + b;
+    /* 用 unsigned 相加再转回：有符号 int 溢出是 UB（编译器可做
+       任意优化），而 ABI 是公开边界，测试钩子也不该留 UB。
+       unsigned 回绕是良定义的，转回 int 时按位截断。 */
+    return static_cast<int>(static_cast<unsigned>(a) + static_cast<unsigned>(b));
   } catch (...) {
     return -5;
   }

@@ -952,9 +952,11 @@ void VncSession::setX509CRL(const char* path)
 void VncSession::requestScreenLayout(int width, int height,
                                      const int* screens, int count)
 {
-  /* screens 是调用方给的非托管数组，C ABI 拿不到真实长度。
-     count 传错（或被恶意值撑大）就是越界读，直接读进别人的内存。
-     现实里屏幕数不可能超过 64 个（每屏 4 个 int），超过的一律拒绝。 */
+  /* count = **屏幕数**（不是 int 个数）；screens 数组每屏 4 个 int
+     (x, y, w, h)，所以实际读取 count*4 个 int。C ABI 拿不到真实长度，
+     count 传错或被恶意值撑大就是越界读，直接读进别人的内存。
+     现实里屏幕数不可能超过 64 个，超过的一律拒绝。
+     （vnc_request_remote_size 内部传 count=1，即单屏 4 个 int，与语义一致。） */
   constexpr int kMaxScreens = 64;
 
   std::vector<int> copy;
@@ -1405,7 +1407,14 @@ void VncSession::clipboardProvide(uint32_t flags, const size_t* lengths,
                                   const uint8_t* const* data)
 {
   /* 保存远端提供的各格式数据。flags 的 bit i 对应第 i 种格式，
-     lengths/data 按「有数据的格式」紧凑排列，所以要自己走一遍。 */
+     lengths/data 按「有数据的格式」紧凑排列，所以要自己走一遍。
+
+     先清掉 action 位（clipboardProvide=1<<28 等）：CMsgReader 只处理
+     低 16 位、用大小 16 的 lengths/buffers 紧凑填充，但传进来的 flags
+     是带 action 位的原始值。若不清掉，i 会走到 16..28，index 被推高，
+     全靠 `i < 5` 的短路才没越界——一旦有人把边界改成 `i < 32` 就是
+     栈越界。mask 掉之后 index 恒在 [0,16)，从源头消除隐患。 */
+  flags &= rfb::clipboardFormatMask;
   {
     std::lock_guard<std::mutex> guard(remoteClipboard_.lock);
 
@@ -1419,7 +1428,7 @@ void VncSession::clipboardProvide(uint32_t flags, const size_t* lengths,
         continue;
       /* 只认前 5 种（UTF8/RTF/HTML/DIB/Files），其余格式跳过，
          但仍要消耗 index 保持对齐。 */
-      if (i < 5 && data[index] != nullptr && lengths[index] > 0) {
+      if (i < 5 && index < 16 && data[index] != nullptr && lengths[index] > 0) {
         remoteClipboard_.data[i].assign(data[index], data[index] + lengths[index]);
         remoteClipboard_.mask |= (1u << i);
       }

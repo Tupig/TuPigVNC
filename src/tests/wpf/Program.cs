@@ -197,6 +197,20 @@ internal static partial class Program
         Expect("-via 解析网关", via.Via == "gateway.example", via.Via);
         Expect("-via 缺参数报错",
                CommandLineOptions.Parse(new[] { "-via" }).Error is not null);
+
+        // 回归：方括号 IPv6 字面量不能被当成「端口越界」。
+        // 之前 TrySplitExplicitPort 的 LastIndexOf("::") 命中方括号内的
+        // "::"，把 "1]" 当端口，报「端口 1] 越界」——标准 IPv6 写法连不上。
+        foreach (string ipv6 in new[] { "[::1]", "[::1]:5900", "[2001:db8::1]:5900", "[fe80::1]" })
+        {
+            var r = CommandLineOptions.Parse(new[] { ipv6 });
+            Expect($"IPv6 地址 {ipv6} 被接受", r.Error is null, r.Error ?? "");
+            Expect($"IPv6 地址 {ipv6} 原样保留", r.Server == ipv6, r.Server ?? "null");
+        }
+
+        // 方括号 IPv6 带非法端口仍要报错，不能因为放行 IPv6 就放过坏端口。
+        var badV6Port = CommandLineOptions.Parse(new[] { "[::1]:99999" });
+        Expect("IPv6 非法端口被拒", badV6Port.Error is not null, badV6Port.Error);
     }
 
     private static void TestHistory()

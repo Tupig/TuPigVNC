@@ -542,7 +542,10 @@ public partial class MainWindow : Window
                 }
             };
             // 只有真实帧到达并绘制后才隐藏工作台，不用认证成功冒充桌面已显示。
+            // 60ms 轮询；30 秒还没等到首帧就停掉并提示——否则连到
+            // 「接受连接但永不推帧」的服务器时，这个定时器会一直空转。
             var firstFrame = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+            var firstFrameStart = Stopwatch.GetTimestamp();
             firstFrame.Tick += (_, _) =>
             {
                 if (remote.FindName("DesktopImage") is Image { Source: not null } && remote.IsVisible)
@@ -550,6 +553,14 @@ public partial class MainWindow : Window
                     firstFrame.Stop();
                     SetStatus("已连接", "OkBrush");
                     Hide();
+                    return;
+                }
+                if ((Stopwatch.GetTimestamp() - firstFrameStart) / Stopwatch.Frequency > 30)
+                {
+                    firstFrame.Stop();
+                    SetStatus("已连接 · 未收到画面", "WarnBrush");
+                    ShowInfo("已连上服务器，但 30 秒内没收到任何画面。对方可能处于锁屏、"
+                             + "没有可显示的桌面，或服务端异常。");
                 }
             };
             remote.Closed += (_, _) => firstFrame.Stop();
@@ -856,7 +867,10 @@ public partial class MainWindow : Window
         else if (_sessionWindow is not null)
         {
             // 关闭工作台时先按现有 SessionWindow 的异步清理流程断开。
+            // 守卫防重入：SessionWindow 异步关闭较慢时用户连点 X，
+            // 每次都会 += 一个 Close 处理器，造成订阅泄漏（虽幂等不崩）。
             e.Cancel = true;
+            if (_closeWhenIdle) return;   // 已经在关闭流程里，别再叠加处理器。
             _closeWhenIdle = true;
             _sessionWindow.Closed += (_, _) => Close();
             _sessionWindow.Close();
@@ -1949,7 +1963,6 @@ public partial class MainWindow : Window
             _draft.AuthNone = selected.Contains("None") || selected.Contains("TLSNone") || selected.Contains("X509None");
             _draft.AuthVnc = selected.Contains("VncAuth") || selected.Contains("TLSVnc") || selected.Contains("X509Vnc");
             _draft.AuthPlain = selected.Contains("Plain") || selected.Contains("TLSPlain") || selected.Contains("X509Plain");
-            _draft.AuthRsa = _draft.EncRsa;
         }
         _draft.Ca = _configuration.Get("X509CA") ?? "";
         _draft.Crl = _configuration.Get("X509CRL") ?? "";
@@ -2228,10 +2241,15 @@ public partial class MainWindow : Window
         try
         {
             var progress = new Progress<UpdateService.DownloadProgress>(p => _downloadProgress = p);
+            // 在 UI 线程先求值成局部变量再传进后台线程：DownloadMirrorPrefix
+            // 读 _configuration（内部是 List），若在 Task.Run 里求值，就变成
+            // 后台线程读、UI 线程可能同时 Set 的并发访问，偶发
+            // InvalidOperationException / 读到半更新的数据。
+            string mirror = DownloadMirrorPrefix;
             await Task.Run(() =>
                 UpdateService.DownloadAndInstall(release,
                     p => ((IProgress<UpdateService.DownloadProgress>)progress).Report(p),
-                    DownloadMirrorPrefix), cancellation.Token);
+                    mirror), cancellation.Token);
 
             uiTimer.Stop();
             UpdateProgress.IsIndeterminate = false;
@@ -2425,7 +2443,6 @@ public partial class MainWindow : Window
         public bool AuthNone { get; set; } = true;
         public bool AuthVnc { get; set; } = true;
         public bool AuthPlain { get; set; } = true;
-        public bool AuthRsa { get; set; } = true;
         public bool ViewOnly { get; set; }
         public bool EmulateMiddle { get; set; }
         public bool AlwaysCursor { get; set; }
@@ -2588,7 +2605,7 @@ public partial class MainWindow : Window
                 Field("CA 证书文件", nameof(UiSettings.Ca), span: false); Field("证书吊销列表（CRL）", nameof(UiSettings.Crl), span: false);
                 Heading("身份认证");
                 Check("无认证", nameof(UiSettings.AuthNone), span: false); Check("VNC 密码", nameof(UiSettings.AuthVnc), span: false);
-                Check("用户名与密码", nameof(UiSettings.AuthPlain), span: false); Check("RSA 用户名与密码", nameof(UiSettings.AuthRsa), span: false);
+                Check("用户名与密码", nameof(UiSettings.AuthPlain), span: false);
                 Note(SecurityNote());
                 break;
             case "输入":
@@ -2752,7 +2769,7 @@ public partial class MainWindow : Window
             // 这时必须拒绝保存，否则连接阶段会因为「没有任何可用安全类型」失败。
             string security = SecuritySettings.Build(
                 _draft.EncNone, _draft.EncTls, _draft.EncX509, _draft.EncRsa,
-                _draft.AuthNone, _draft.AuthVnc, _draft.AuthPlain, _draft.AuthRsa);
+                _draft.AuthNone, _draft.AuthVnc, _draft.AuthPlain);
             if (security.Length == 0)
             {
                 SelectSettingsCategory("安全");

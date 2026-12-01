@@ -529,8 +529,15 @@ internal sealed class VncSession : IDisposable
         if (targetWidth <= 0 || targetHeight <= 0) return false;
         int stride = checked(targetWidth * 4);
         if (target.Length < checked((long)stride * targetHeight)) return false;
+        /* destX/destY 传 (rectX, rectY)：矩形写回整帧缓冲的「原位」。
+           调用方随后用 offset = rectY*stride + rectX*4 调 WritePixels，
+           两边必须对「矩形在哪」有同一个假设。
+           之前传 (0,0) 把矩形写到缓冲左上角，而 WritePixels 从
+           (rectX,rectY) 读——只因核心当前 framebufferUpdateEnd 永远
+           发整帧 (0,0,w,h)（rectX/rectY 恒为 0）才碰巧正确。一旦
+           启用了真正的脏矩形（X/Y≠0），画面就会错位。 */
         return VncInterop.vnc_copy_frame_rect(_handle, target, (UIntPtr)target.Length,
-            stride, 0, 0, rectX, rectY, rectW, rectH) == 0;
+            stride, rectX, rectY, rectX, rectY, rectW, rectH) == 0;
     }
 
     public void StartLoop()

@@ -14,7 +14,7 @@ internal static class SecuritySettings
     /// </summary>
     public static string Build(
         bool encNone, bool encTls, bool encX509, bool encRsa,
-        bool authNone, bool authVnc, bool authPlain, bool authRsa)
+        bool authNone, bool authVnc, bool authPlain)
     {
         var types = new List<string>();
 

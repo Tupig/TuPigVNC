@@ -21,6 +21,13 @@ public sealed class VncConfiguration
     public const int MaxLineBytes = 16 * 1024;
     public const int MaxValueBytes = 8 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
+
+    /// <summary>
+    /// 只能经 Create/Parse/Load 构造。空的 lines 调 Set 会在
+    /// candidate[^1] 处抛 IndexOutOfRangeException（不是预期的
+    /// InvalidDataException），对外隐藏无参构造避免误用。
+    /// </summary>
+    private VncConfiguration() { }
     private sealed record Line(string Text, string Ending, string? Key = null, string? Value = null);
     private readonly List<Line> lines = new();
     private bool bom;
