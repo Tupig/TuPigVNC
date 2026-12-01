@@ -46,6 +46,7 @@ internal static partial class Program
                 Run("深色下拉框选中值颜色", TestComboSelectionForeground);
                 Run("窗口自适应高度", TestAdaptiveHeight);
                 Run("窗口最小宽度装得下全部内容", TestMinimumWindowWidth);
+                Run("记录列表按高度分页", TestHistoryPaging);
                 if (args.Contains("--shots")) Run("窗口截图（人工核对）", CapturePageShots);
                 if (args.Contains("--width-probe")) Run("最小宽度探测", ProbeMinWidth);
                 Run("更新下载进度显示", TestUpdateDownloadProgress);
@@ -762,6 +763,64 @@ internal static partial class Program
             foreach (string name in new[] { "TitleBarRow", "AddressRow", "StatusBarRow", "RecordsHeader" })
                 Console.WriteLine($"  [PROBE] {name} 自然宽 = {Natural((FrameworkElement)win.FindName(name)):F1}");
             Console.WriteLine($"  [PROBE] Window.MinWidth = {win.MinWidth:F1}，ActualWidth = {win.ActualWidth:F1}");
+        }
+        finally { win.Close(); }
+    }
+
+    /// <summary>
+    /// 回归：记录列表必须按可用高度分页，不能靠滚动条（老板明确不要）。
+    ///   1. 条目数超过一页时出现分页器；
+    ///   2. 每页只渲染放得下的条数，不是全部塞进列表；
+    ///   3. 翻页能拿到不同的记录，不丢数据。
+    /// </summary>
+    private static void TestHistoryPaging()
+    {
+        var win = NewMainWindow();
+        try
+        {
+            void SettleLayout()
+            {
+                win.UpdateLayout();
+                Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Loaded, new Action(() => { }));
+                win.UpdateLayout();
+            }
+            SettleLayout();
+
+            var store = (HistoryStore)typeof(MainWindow)
+                .GetField("_history", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(win)!;
+            // 塞够多的记录，保证超过一页。
+            for (int i = 0; i < 40; i++)
+                store.AddOrTouch($"192.0.2.{i}");
+
+            var refresh = typeof(MainWindow).GetMethod("RefreshHistory",
+                BindingFlags.NonPublic | BindingFlags.Instance)!;
+            refresh.Invoke(win, null);
+            SettleLayout();
+
+            var list = (ListBox)win.FindName("HistoryList");
+            var pager = (FrameworkElement)win.FindName("HistoryPager");
+            var pageInfo = (TextBlock)win.FindName("HistoryPageInfo");
+
+            Expect("记录超过一页时分页器可见", pager.Visibility == Visibility.Visible);
+            Expect("每页条数受高度限制", list.Items.Count > 0 && list.Items.Count < store.Entries.Count,
+                   $"每页 {list.Items.Count} 条，共 {store.Entries.Count} 条");
+            Expect("分页信息显示总页数", pageInfo.Text.Contains('/'), pageInfo.Text);
+
+            // 翻到第二页必须拿到不同的记录。
+            var firstPage = list.Items.Cast<HistoryEntry>().Select(e => e.Host).ToList();
+            ((Button)win.FindName("HistoryNext")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            SettleLayout();
+            var secondPage = list.Items.Cast<HistoryEntry>().Select(e => e.Host).ToList();
+            Expect("第二页与第一页不同", !firstPage.SequenceEqual(secondPage),
+                   $"第一页首条 {firstPage.FirstOrDefault()}，第二页首条 {secondPage.FirstOrDefault()}");
+            Expect("两页不重复", !firstPage.Intersect(secondPage).Any());
+
+            // 上一页能回来。
+            ((Button)win.FindName("HistoryPrev")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            SettleLayout();
+            Expect("上一页回到第一页",
+                   list.Items.Cast<HistoryEntry>().Select(e => e.Host).SequenceEqual(firstPage));
         }
         finally { win.Close(); }
     }

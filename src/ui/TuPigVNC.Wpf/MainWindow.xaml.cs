@@ -130,6 +130,13 @@ public partial class MainWindow : Window
         ShareAddressText.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWindowFit(); };
         UpdateNotice.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWindowFit(); };
         DownloadRemaining.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWindowFit(); };
+        // 列表高度变了才重算每页条数；翻页不重算，避免跳条。
+        HistoryList.SizeChanged += (_, _) =>
+        {
+            int before = _historyPageSize;
+            UpdateHistoryPageSize();
+            if (_historyPageSize != before) RefreshHistory();
+        };
         if (options is not null) ApplyCommandLine(options);
     }
 
@@ -1546,24 +1553,94 @@ public partial class MainWindow : Window
         }
     }
 
+    /* 记录列表分页：按可用高度算每页几条，不用滚动条（老板明确不要）。
+       每页条数只在窗口尺寸变化时重算，翻页用缓存——避免渲染状态影响分页。 */
+    private const double DefaultRecordItemHeight = 56;
+    private const int MinHistoryPageSize = 3;
+    private int _historyPage;
+    private int _historyPageSize = 8;
+
     private void RefreshHistory()
     {
         string query = SearchInput.Text.Trim();
         IEnumerable<HistoryEntry> entries = _history.Entries.OrderByDescending(entry => entry.LastUsed);
         if (_page == "recent") entries = entries.Take(12);
-        var visible = entries.Where(entry => entry.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || entry.Host.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        var matched = entries.Where(entry => entry.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || entry.Host.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        // 按可用高度算每页几条：条目全部要能完整显示，不靠滚动条。
+        // 只在「窗口尺寸变化」时更新每页条数（见 UpdateHistoryPageSize），
+        // 翻页时用缓存值——否则列表渲染状态变化会让同一份数据跳条。
+        int perPage = _historyPageSize;
+        int pageCount = Math.Max(1, (matched.Count + perPage - 1) / perPage);
+        _historyPage = Math.Clamp(_historyPage, 0, pageCount - 1);
+        var visible = matched.Skip(_historyPage * perPage).Take(perPage).ToList();
+
         _refreshing = true;
         HistoryList.ItemsSource = visible;
         if (_selected is null || !visible.Contains(_selected)) _selected = visible.FirstOrDefault();
         HistoryList.SelectedItem = _selected;
         _refreshing = false;
         ListTitle.Text = _page == "all" ? "全部记录" : "最近连接";
-        VisibleCount.Text = visible.Count.ToString();
+        VisibleCount.Text = $"{_historyPage * perPage + (visible.Count > 0 ? 1 : 0)}–{_historyPage * perPage + visible.Count} / {matched.Count}";
         RecordTotal.Text = $"{_history.Entries.Count} 条连接记录";
-        EmptyRecords.Visibility = visible.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        HistoryList.Visibility = visible.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        EmptyRecords.Visibility = matched.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        HistoryList.Visibility = matched.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         EmptyRecords.Text = query.Length > 0 ? "没有匹配的记录。\n换个名称或地址试试。" : "还没有连接记录。\n在顶部输入地址开始连接。";
+        HistoryPager.Visibility = pageCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+        HistoryPageInfo.Text = pageCount > 1 ? $"{_historyPage + 1} / {pageCount}" : "";
+        HistoryPrev.IsEnabled = _historyPage > 0;
+        HistoryNext.IsEnabled = _historyPage < pageCount - 1;
         RefreshDetail();
+    }
+
+    /// <summary>
+    /// 按当前窗口高度重算每页条数。只在列表尺寸真正变化时调用，
+    /// 翻页不调用——否则列表渲染状态变化会让同一份数据跳条。
+    /// </summary>
+    private void UpdateHistoryPageSize()
+    {
+        if (HistoryList is null) return;
+        double listHeight = HistoryList.ActualHeight;
+        if (listHeight <= 0) return;
+
+        double itemHeight = DefaultRecordItemHeight;
+        for (int i = 0; i < HistoryList.Items.Count; i++)
+        {
+            if (HistoryList.ItemContainerGenerator.ContainerFromIndex(i) is ListBoxItem item &&
+                item.ActualHeight > 0)
+            {
+                itemHeight = item.ActualHeight;
+                break;
+            }
+        }
+        _historyPageSize = Math.Max(MinHistoryPageSize, (int)Math.Floor(listHeight / itemHeight));
+    }
+
+    private void HistoryPrev_Click(object sender, RoutedEventArgs e)
+    {
+        if (_historyPage <= 0) return;
+        _historyPage--;
+        RefreshHistory();
+    }
+
+    /// <summary>当前搜索条件下匹配的记录数（和 RefreshHistory 的口径一致）。</summary>
+    private int MatchedHistoryCount()
+    {
+        string query = SearchInput.Text.Trim();
+        IEnumerable<HistoryEntry> entries = _history.Entries;
+        if (_page == "recent") entries = entries.Take(12);
+        return entries.Count(entry =>
+            entry.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            entry.Host.Contains(query, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void HistoryNext_Click(object sender, RoutedEventArgs e)
+    {
+        // 先算总页数再翻，避免越界后 Clamp 把页码悄悄改回去。
+        int pageCount = Math.Max(1, (MatchedHistoryCount() + _historyPageSize - 1) / _historyPageSize);
+        if (_historyPage >= pageCount - 1) return;
+        _historyPage++;
+        RefreshHistory();
     }
     private void History_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {

@@ -239,7 +239,7 @@
                     </DockPanel>
                 </Border>
                 <Grid x:Name="RecordsPage" Grid.Column="1" Margin="8,15,8,15">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <!-- 标题和计数各占一列：同格并排时父控件只报较宽的那个，
                          窄窗口下两者会叠在一起。 -->
                     <Grid x:Name="RecordsHeader" Margin="0,0,0,9">
@@ -251,10 +251,17 @@
                         <TextBox x:Name="SearchInput" Style="{StaticResource DarkTextBox}" FontSize="13" Height="30" AutomationProperties.Name="搜索连接" ToolTip="搜索连接" TextChanged="Search_TextChanged"/>
                         <TextBlock x:Name="SearchPlaceholder" Text="搜索连接" Foreground="{StaticResource Text3Brush}" FontSize="13" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0"/>
                     </Grid>
-                    <ListBox x:Name="HistoryList" Grid.Row="2" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource RecordItem}" SelectionChanged="History_SelectionChanged" MouseDoubleClick="History_DoubleClick" KeyDown="History_KeyDown" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="连接记录">
+                    <ListBox x:Name="HistoryList" Grid.Row="2" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource RecordItem}" SelectionChanged="History_SelectionChanged" MouseDoubleClick="History_DoubleClick" KeyDown="History_KeyDown" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="连接记录">
                         <ListBox.ItemTemplate><DataTemplate><StackPanel><TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontSize="13" FontWeight="Medium"/><TextBlock Text="{Binding Host}" FontFamily="Consolas" FontSize="12" Foreground="{StaticResource Text2Brush}" TextWrapping="Wrap" Margin="0,6,0,0"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
                     </ListBox>
                     <TextBlock x:Name="EmptyRecords" Grid.Row="2" Text="还没有连接记录。&#10;在顶部输入地址开始连接。" Foreground="{StaticResource Text2Brush}" FontSize="13" TextWrapping="Wrap" Margin="4,10,4,0" Visibility="Collapsed"/>
+                    <!-- 记录分页器：条目放不下时按页翻，不用滚动条。
+                         单独占一行，不盖住列表最后一条。 -->
+                    <WrapPanel x:Name="HistoryPager" Grid.Row="3" HorizontalAlignment="Right" Margin="0,6,2,0" Visibility="Collapsed">
+                        <Button x:Name="HistoryPrev" Content="上一页" Style="{StaticResource LinkButton}" Click="HistoryPrev_Click" ToolTip="上一页记录"/>
+                        <TextBlock x:Name="HistoryPageInfo" Foreground="{StaticResource Text3Brush}" FontSize="11" VerticalAlignment="Center" Margin="8,0"/>
+                        <Button x:Name="HistoryNext" Content="下一页" Style="{StaticResource LinkButton}" Click="HistoryNext_Click" ToolTip="下一页记录"/>
+                    </WrapPanel>
                 </Grid>
                 <Border x:Name="Inspector" Grid.Column="2" Background="{StaticResource NavBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1,0,0,0" Padding="12,17">
                     <StackPanel x:Name="InspectorContent" VerticalAlignment="Top">
