@@ -272,6 +272,18 @@ internal static class VncInterop
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_test_set_rtt_stats(IntPtr s, uint rttMs, int measured);
 
+    /* 测试钩子：伪造服务器是否通告 SetDesktopSize 能力。 */
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_test_set_supports_desktop_size(IntPtr s, int supported);
+
+    /* 测试钩子：输入队列里排着多少待处理操作。 */
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int vnc_test_queued_event_count(IntPtr s);
+
+    /* 测试钩子：清空输入队列（丢弃，不执行）。 */
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_test_clear_queue(IntPtr s);
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_measure_rtt(IntPtr s);
 
@@ -701,6 +713,30 @@ internal sealed class VncSession : IDisposable
         try { VncInterop.vnc_request_remote_size(_handle, width, height); }
         catch (EntryPointNotFoundException) { /* 旧核心：忽略。 */ }
         catch (DllNotFoundException) { }
+    }
+
+    /* ---- 测试钩子 ---- */
+
+    /// <summary>
+    /// 伪造「服务器是否通告 SetDesktopSize 能力」。
+    /// 真实服务器不会通告时，客户端应静默忽略 resize 请求而不是断连。
+    /// </summary>
+    internal void TestSetSupportsDesktopSize(bool supported)
+    {
+        if (_handle == IntPtr.Zero) return;
+        VncInterop.vnc_test_set_supports_desktop_size(_handle, supported ? 1 : 0);
+    }
+
+    /// <summary>输入队列里排着多少待处理操作（-1 表示句柄无效）。</summary>
+    internal int TestQueuedEventCount()
+    {
+        return _handle == IntPtr.Zero ? -1 : VncInterop.vnc_test_queued_event_count(_handle);
+    }
+
+    /// <summary>清空输入队列（丢弃，不执行）。</summary>
+    internal void TestClearQueue()
+    {
+        if (_handle != IntPtr.Zero) VncInterop.vnc_test_clear_queue(_handle);
     }
 
     private void TrySetX509(string path, bool isCrl)

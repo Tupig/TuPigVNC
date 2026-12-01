@@ -117,6 +117,7 @@ internal static partial class Program
             Run("VncSession 配置调用", InteropTests.TestVncSessionConfiguration);
             Run("VncSession 释放后空操作", InteropTests.TestVncSessionMethodsAfterDispose);
             Run("脏矩形拷贝边界", InteropTests.TestCopyFrameRectBoundaries);
+            Run("不支持 SetDesktopSize 时不断连", InteropTests.TestResizeIgnoredWhenUnsupported);
             Run("远程光标 CUR 格式", InteropTests.TestRemoteCursorImage);
             Run("远程光标边界", InteropTests.TestRemoteCursorImageBoundaries);
             Run("发行版信息与版本比较", InteropTests.TestReleaseInfo);

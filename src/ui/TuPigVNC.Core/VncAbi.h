@@ -357,6 +357,19 @@ VNC_API int vnc_test_add(int a, int b);
    只给回归测试用，验证「0ms 也是已测到」这个语义——
    真实网络连接无法稳定复现 0ms 往返。 */
 VNC_API void vnc_test_set_rtt_stats(VncSession* s, unsigned rttMs, int measured);
+
+/* 测试钩子：伪造服务器「是否通告 SetDesktopSize 能力」。
+   真实服务器（macOS 屏幕共享等）不会通告，本地没法稳定复现它的握手；
+   用它验证「不支持时 resize 请求不发、也不断连」。 */
+VNC_API void vnc_test_set_supports_desktop_size(VncSession* s, int supported);
+
+/* 测试钩子：当前输入队列里排着多少待处理操作。
+   用来断言「服务器不支持 SetDesktopSize 时请求根本不该入队」。 */
+VNC_API int vnc_test_queued_event_count(VncSession* s);
+
+/* 测试钩子：清空输入队列（丢弃待处理操作，不执行）。 */
+VNC_API void vnc_test_clear_queue(VncSession* s);
+
 VNC_API const char* vnc_version(void);
 
 /* ========================================================================

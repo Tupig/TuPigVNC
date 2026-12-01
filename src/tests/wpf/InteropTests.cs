@@ -174,6 +174,50 @@ internal static partial class Program
             Expect("X509 设置不抛异常", true);
         }
 
+        /// <summary>
+        /// 回归：服务器没通告 SetDesktopSize 能力时，resize 请求必须
+        /// 静默忽略，绝不能抛致命异常把连接掐断。
+        ///
+        /// 老板实机现象：拖窗口 → 自动重连 → 窗口弹回拉伸前的尺寸。
+        /// 根因是 CMsgWriter::writeSetDesktopSize 在服务器不支持时抛
+        /// logic_error，被事件循环当致命错误关连接，MainWindow 再自动
+        /// 重连。macOS 屏幕共享服务正是这种「不通告」的服务器。
+        /// </summary>
+        public static void TestResizeIgnoredWhenUnsupported()
+        {
+            using var session = new VncSession();
+
+            // ---- 场景 1：服务器不通告能力 → 请求根本不该入队 ----
+            // 关键：不是「入队后跑起来抛异常」，而是「连入队都不做」。
+            // CMsgWriter::writeSetDesktopSize 在不支持时抛 logic_error，
+            // 事件循环把它当致命错误关连接 —— 用户看到的就是拖窗口
+            // 自动重连、窗口弹回原尺寸。macOS 屏幕共享正是这种服务器。
+            session.TestClearQueue();
+            session.TestSetSupportsDesktopSize(false);
+            session.RequestRemoteSize(1600, 900);
+            Expect("不支持 SetDesktopSize 时 resize 不入队",
+                   session.TestQueuedEventCount() == 0,
+                   $"队列长度={session.TestQueuedEventCount()}");
+
+            // 多屏布局走同一条路径，也要一起兜住。
+            session.RequestScreenLayout(1600, 900, new[] { 0, 0, 1600, 900 }, 1);
+            Expect("不支持时多屏布局请求也不入队",
+                   session.TestQueuedEventCount() == 0,
+                   $"队列长度={session.TestQueuedEventCount()}");
+
+            // ---- 场景 2：服务器通告能力 → 请求照常入队 ----
+            // 必须真的入队，证明能力检查不会误伤支持的服务器。
+            session.TestClearQueue();
+            session.TestSetSupportsDesktopSize(true);
+            session.RequestRemoteSize(1280, 720);
+            Expect("支持能力时 resize 正常入队",
+                   session.TestQueuedEventCount() == 1,
+                   $"队列长度={session.TestQueuedEventCount()}");
+
+            // 清掉排队的操作：未连接时 writer_ 为空，跑起来会空指针。
+            session.TestClearQueue();
+        }
+
         public static void TestCopyFrameRectBoundaries()
         {
             // 未连接时没有帧快照，CopyFrameRect 必须返回 false 而不是崩。
