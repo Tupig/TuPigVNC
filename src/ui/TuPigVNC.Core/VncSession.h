@@ -138,8 +138,17 @@ public:
     unsigned lastFrameGapMs; /* 上一帧到这一帧的间隔（毫秒） */
     unsigned droppedFrames;  /* 应用层跳过的帧数（脏矩形过大时的整帧重画不算丢） */
     unsigned rttUnsupported; /* 1 = 服务器不回 fence，测不出延迟 */
+    unsigned rttMeasured;    /* 1 = 至少成功测到过一次 RTT（0ms 也算测到） */
   };
   Stats copyStats() const;
+
+  /* 测试钩子：直接写入 RTT 统计。只给回归测试用，
+     验证「0ms 也是已测到」——真实网络无法稳定复现 0ms 往返。 */
+  void testSetRttStats(unsigned rttMs, bool measured)
+  {
+    rttMs_.store(rttMs, std::memory_order_relaxed);
+    rttMeasured_.store(measured, std::memory_order_relaxed);
+  }
 
   /* 发一个 fence 测往返延迟。异步——结果写进 stats.rttMs，
      调用方下次 copyStats() 就能看到。 */
@@ -298,9 +307,16 @@ private:
   /* ---- 性能浮层用的扩展统计 ---- */
 
   /* 往返延迟（毫秒）。用 Fence 测：发一条带时间戳的 fence，
-     服务器原样返回，收到时算差值。0 表示还没测到。
-     只在事件循环线程写，任意线程读。 */
+     服务器原样返回，收到时算差值。
+     只在事件循环线程写，任意线程读。
+     注意：0 是合法的 RTT（本地/局域网连接 < 1ms 取整就是 0）。
+     判断「测没测到」不能看这个值，要看 rttMeasured_。 */
   std::atomic<unsigned> rttMs_{0};
+
+  /* 是否至少成功测到过一次 RTT。
+     本地连接 RTT 取整为 0ms，若用 rttMs_ > 0 判断「测到没」，
+     UI 会永远显示「测量中…」——这是真实踩过的坑。 */
+  std::atomic<bool> rttMeasured_{false};
 
   /* 上一帧到这一帧的间隔（毫秒）。 */
   std::atomic<unsigned> frameGapMs_{0};

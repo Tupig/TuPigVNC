@@ -417,6 +417,18 @@ VNC_API void vnc_get_extended_stats(VncSession* s, unsigned* rttMs,
   }
 }
 
+VNC_API int vnc_rtt_measured(VncSession* s)
+{
+  try {
+    if (s == nullptr)
+      return 0;
+    const VncSession::Stats stats = s->copyStats();
+    return stats.rttMeasured != 0 ? 1 : 0;
+  } catch (...) {
+    return 0;
+  }
+}
+
 VNC_API void vnc_measure_rtt(VncSession* s)
 {
   try {
@@ -511,6 +523,15 @@ VNC_API void vnc_request_remote_size(VncSession* s, int width, int height)
 }
 
 //////////////////////////// 测试 / 元信息 ////////////////////////////
+
+VNC_API void vnc_test_set_rtt_stats(VncSession* s, unsigned rttMs, int measured)
+{
+  try {
+    if (s != nullptr)
+      s->testSetRttStats(rttMs, measured != 0);
+  } catch (...) {
+  }
+}
 
 VNC_API int vnc_test_add(int a, int b)
 {

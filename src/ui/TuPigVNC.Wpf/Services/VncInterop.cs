@@ -266,6 +266,13 @@ internal static class VncInterop
         out uint rttUnsupported);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int vnc_rtt_measured(IntPtr s);
+
+    /* 测试钩子：直接写入 RTT 统计（只给回归测试用）。 */
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_test_set_rtt_stats(IntPtr s, uint rttMs, int measured);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_measure_rtt(IntPtr s);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -648,6 +655,19 @@ internal sealed class VncSession : IDisposable
         }
         catch (EntryPointNotFoundException) { return (0, 0, 0, false); }
         catch (DllNotFoundException) { return (0, 0, 0, false); }
+    }
+
+    /// <summary>
+    /// 是否至少成功测到过一次 RTT。
+    /// 本地/局域网 RTT 取整为 0ms 是合法的，不能靠 RttMs &gt; 0 判断。
+    /// 旧核心没有这个符号时退回 RttMs &gt; 0 的旧判断。
+    /// </summary>
+    public bool IsRttMeasured()
+    {
+        if (_handle == IntPtr.Zero) return false;
+        try { return VncInterop.vnc_rtt_measured(_handle) != 0; }
+        catch (EntryPointNotFoundException) { return GetExtendedStats().RttMs > 0; }
+        catch (DllNotFoundException) { return false; }
     }
 
     /// <summary>发一个 fence 测往返延迟。异步，结果下次 <see cref="GetExtendedStats"/> 可见。</summary>

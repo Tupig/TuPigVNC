@@ -1130,6 +1130,9 @@ void VncSession::fence(uint32_t flags, unsigned len, const uint8_t data[])
     /* 超过 60 秒的算无效（时钟跳变或连接卡死），丢弃。 */
     if (elapsedMs >= 0 && elapsedMs < 60000) {
       rttMs_.store(static_cast<unsigned>(elapsedMs), std::memory_order_relaxed);
+      /* 0ms 也是有效测量（本地/局域网），单独记标志，
+         UI 不能靠 rttMs_ > 0 判断「测到没」。 */
+      rttMeasured_.store(true, std::memory_order_relaxed);
     }
     /* 服务器回了 fence，说明支持，清掉「不支持」标记。 */
     rttUnsupported_.store(false, std::memory_order_relaxed);
@@ -1288,6 +1291,7 @@ VncSession::Stats VncSession::copyStats() const
   stats.lastFrameGapMs = frameGapMs_.load(std::memory_order_relaxed);
   stats.droppedFrames = droppedFrames_.load(std::memory_order_relaxed);
   stats.rttUnsupported = rttUnsupported_.load(std::memory_order_relaxed) ? 1u : 0u;
+  stats.rttMeasured = rttMeasured_.load(std::memory_order_relaxed) ? 1u : 0u;
   return stats;
 }
 

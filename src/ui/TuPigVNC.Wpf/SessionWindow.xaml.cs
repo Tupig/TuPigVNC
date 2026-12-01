@@ -402,10 +402,14 @@ public partial class SessionWindow : Window
             // 传输方式：VNC 走 TCP。以后加了 UDP relay 再改这里。
             const string transport = "TCP";
 
+            // RTT 是否测到：不能用 RttMs > 0 判断——本地/局域网连接
+            // 往返 < 1ms 取整就是 0，那样会永远显示「测量中…」。
+            bool rttMeasured = _session.IsRttMeasured();
+
             // 还没收到任何帧时，所有指标都是无意义的默认值（带宽估算
             // 初始 20 Mbps、帧率 0）。显示「等待远程画面」，别让人误以为
             // 真的在跑 20 Mbps。
-            bool hasData = now.Updates > 0 || ext.RttMs > 0;
+            bool hasData = now.Updates > 0 || rttMeasured;
 
             if (!hasData)
             {
@@ -424,8 +428,8 @@ public partial class SessionWindow : Window
             }
 
             // 收起态：一行，最关键的三项（和截图对齐）。
-            string rttText = ext.RttMs > 0 ? $"{ext.RttMs} ms"
-                : ext.RttUnsupported ? "—" : "…";
+            string rttText = rttMeasured ? $"{ext.RttMs} ms"
+                : ext.RttUnsupported ? "不支持" : "测量中…";
             StatsCollapsed.Text =
                 $"{transport} · {fps:0} fps · {mbps:0.0} Mbps · {rttText}";
 
@@ -434,7 +438,7 @@ public partial class SessionWindow : Window
             {
                 StatsFps.Text = $"{fps:0.0} fps";
                 StatsBandwidth.Text = $"{mbps:0.0} Mbps ({transport})";
-                StatsRtt.Text = ext.RttMs > 0
+                StatsRtt.Text = rttMeasured
                     ? $"{ext.RttMs} ms"
                     : ext.RttUnsupported ? "不支持" : "测量中…";
                 StatsFrameGap.Text = ext.FrameGapMs > 0 ? $"{ext.FrameGapMs} ms" : "—";

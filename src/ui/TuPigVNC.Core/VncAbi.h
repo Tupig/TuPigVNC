@@ -264,6 +264,12 @@ VNC_API void vnc_get_extended_stats(VncSession* s, unsigned* rttMs,
                                     unsigned* droppedFrames,
                                     unsigned* rttUnsupported);
 
+/* 是否至少成功测到过一次 RTT。
+   必须单独查询：本地/局域网连接 RTT 取整为 0ms 是合法的，
+   用 rttMs > 0 判断「测到没」会让 UI 永远停在「测量中…」。
+   旧核心没有这个符号时，C# 侧退回 rttMs > 0 的旧判断。 */
+VNC_API int vnc_rtt_measured(VncSession* s);
+
 /* 发一个 fence 测量往返延迟。异步——结果写进扩展统计的 rttMs，
    调用方下次 vnc_get_extended_stats 就能看到。 */
 VNC_API void vnc_measure_rtt(VncSession* s);
@@ -346,6 +352,11 @@ VNC_API int vnc_copy_frame_rect(VncSession* s, uint8_t* data, size_t capacity,
                                  int destStride, int destX, int destY,
                                  int rectX, int rectY, int rectW, int rectH);
 VNC_API int vnc_test_add(int a, int b);
+
+/* 测试钩子：直接写入 RTT 统计（rttMs + rttMeasured）。
+   只给回归测试用，验证「0ms 也是已测到」这个语义——
+   真实网络连接无法稳定复现 0ms 往返。 */
+VNC_API void vnc_test_set_rtt_stats(VncSession* s, unsigned rttMs, int measured);
 VNC_API const char* vnc_version(void);
 
 /* ========================================================================

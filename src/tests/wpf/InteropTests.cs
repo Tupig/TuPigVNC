@@ -60,6 +60,25 @@ internal static partial class Program
                 Expect("未连接扩展统计全零",
                        ext == (0u, 0u, 0u, false), ext.ToString());
 
+                // 回归：0ms 是合法 RTT（本地/局域网连接）。判断「测到没」
+                // 必须走独立标志，不能看 RttMs > 0——否则本地连接永远
+                // 显示「测量中…」。未连接时必须是「没测到」。
+                Expect("未连接时 RTT 未测到", !session.IsRttMeasured());
+
+                // 关键回归：注入「0ms 但已测到」——这正是本地连接的真实状态。
+                // 用 RttMs > 0 判断的实现会在这里失败（返回 false）。
+                var handle = (IntPtr)typeof(VncSession)
+                    .GetField("_handle", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .GetValue(session)!;
+                VncInterop.vnc_test_set_rtt_stats(handle, 0, 1);
+                Expect("0ms 也算已测到（本地连接不能卡在测量中）",
+                       session.IsRttMeasured(), "RttMs=0 但 rttMeasured=1");
+                Expect("0ms 时 RTT 值就是 0", session.GetExtendedStats().RttMs == 0);
+
+                // 没测到必须是 false（对照，防止实现恒返回 true）。
+                VncInterop.vnc_test_set_rtt_stats(handle, 0, 0);
+                Expect("没测到时返回 false", !session.IsRttMeasured());
+
                 // 未连接时调 MeasureRtt 必须安全空操作（句柄有效但没 socket）。
                 session.MeasureRtt();
                 Expect("未连接测 RTT 不抛", true);
