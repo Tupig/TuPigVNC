@@ -24,7 +24,9 @@ AppVersion=@VERSION@
 AppPublisher=TuPigVNC 团队
 AppPublisherURL=https://github.com/TuPig/TuPigVNC
 AppSupportURL=https://github.com/TuPig/TuPigVNC/issues
-DefaultDirName={pf}\TuPigVNC
+; {autopf} 是 Inno 6+ 的自动架构感知形式（x64 时等价 commonpf），
+; 写 {pf} 会报 "Constant pf has been renamed" 警告。
+DefaultDirName={autopf}\TuPigVNC
 DefaultGroupName=TuPigVNC
 ; 许可页用 RTF（居中排版）：纯文本 LicenseFile 在 Inno 的现代样式里
 ; 左对齐且不换行，右侧留一大片空白。RTF 能控制对齐，把 GPL 文本

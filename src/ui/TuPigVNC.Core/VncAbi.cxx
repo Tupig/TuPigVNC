@@ -723,10 +723,18 @@ VNC_API int vnc_download_and_install_ex(const char* url,
    置位后下载循环在下一个数据块处停下，残缺安装包会被删除；
    已通过校验、即将启动安装时取消同样有效（不会拉起安装）。
    安装脚本启动后再取消无效。 */
-VNC_API void vnc_cancel_update() { core::UpdateChecker::requestCancel(); }
+VNC_API void vnc_cancel_update()
+{
+  /* 当前实现只是 atomic::store（noexcept），但文件头约定所有 C ABI
+     入口都做异常边界——将来实现变化也不能让异常穿出边界（std::terminate）。 */
+  try { core::UpdateChecker::requestCancel(); } catch (...) {}
+}
 
 /* 清除取消标志。开始一次新的下载前由 UI 调用——
    必须在起下载线程之前，否则会吞掉这期间的取消请求。 */
-VNC_API void vnc_reset_update_cancel() { core::UpdateChecker::resetCancel(); }
+VNC_API void vnc_reset_update_cancel()
+{
+  try { core::UpdateChecker::resetCancel(); } catch (...) {}
+}
 
 }  // extern "C"

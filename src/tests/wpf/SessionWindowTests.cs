@@ -189,6 +189,27 @@ internal static partial class Program
                    MouseButton.XButton2) == 256);
         }
 
+        public static void TestMonitorInfoLayout()
+        {
+            // 回归：MonitorInfo 漏了 CharSet=Unicode 时，ByValTStr 按 ANSI
+            // 算，结构体只有 72 字节；x64 的 MONITORINFOEXW 是 104 字节。
+            // GetMonitorInfo 校验 cbSize 不匹配直接返回 False → 枚举不到
+            // 任何显示器，「选定显示器全屏」彻底不可用。
+            Type? mi = null;
+            foreach (var nested in typeof(SessionWindow).GetNestedTypes(
+                         System.Reflection.BindingFlags.NonPublic))
+            {
+                if (nested.Name == "MonitorInfo") { mi = nested; break; }
+            }
+            Expect("找到 MonitorInfo 结构体", mi is not null);
+            if (mi is null) return;
+
+            int size = System.Runtime.InteropServices.Marshal.SizeOf(mi);
+            // x64 下 MONITORINFOEXW = 4 + 16 + 16 + 4 + 64(32 个 wchar) = 104。
+            Expect("MonitorInfo 大小是 104 字节（Unicode）", size == 104,
+                   $"实际 {size} 字节（漏 CharSet=Unicode 时会变 72）");
+        }
+
         public static void TestReleaseAllKeys()
         {
             using var session = new VncSession();

@@ -182,6 +182,12 @@ bool httpGet(const std::string& url, std::string* response, std::string* error)
    * 响应当成完整内容写盘；若发布没有 .sha256 资产，残缺的安装包
    * 会被直接执行。
    */
+  /* 响应体上限：更新检查读的是 release JSON、校验文件，正常远小于
+     1MB；32MB 足够覆盖边缘情况。不设上限的话，异常/恶意服务器返回
+     超大响应会把内存吃光（OOM）。用累计长度判断，兼容 chunked
+     编码（此时没有 Content-Length）。 */
+  constexpr size_t kMaxResponseBytes = 32u * 1024u * 1024u;
+
   bool failed = false;
   std::string failReason;
   for (;;)
@@ -196,6 +202,12 @@ bool httpGet(const std::string& url, std::string* response, std::string* error)
     }
     if (available == 0)
       break; /* 正常结束 */
+    if (response->size() + available > kMaxResponseBytes)
+    {
+      failed = true;
+      failReason = "响应超过 " + std::to_string(kMaxResponseBytes) + " 字节上限";
+      break;
+    }
     std::string buffer(available, '\0');
     DWORD read = 0;
     if (!WinHttpReadData(request, &buffer[0], available, &read))
@@ -440,14 +452,21 @@ bool UpdateChecker::openInBrowser(const std::string& url)
 
 std::string UpdateChecker::tempDirectory()
 {
-  wchar_t path[MAX_PATH];
-  DWORD len = GetTempPathW(MAX_PATH, path);
-  if (len == 0 || len >= MAX_PATH)
-    return ".";
-  std::wstring wdir(path);
-  while (!wdir.empty() && (wdir.back() == L'\\' || wdir.back() == L'/'))
-    wdir.pop_back();
-  return narrow(wdir);
+  /* 两步调用：先用 0 长度问需要多大，再动态分配。
+     固定 MAX_PATH 缓冲的话，路径超长时 GetTempPathW 返回需要的长度
+     （>= MAX_PATH），旧实现直接回退 "."（当前工作目录）——安装包和
+     更新脚本会写到可能不可写、还会污染程序目录的位置。 */
+  DWORD len = GetTempPathW(0, nullptr);
+  if (len == 0)
+    return std::string();
+  std::wstring path(len, L'\0');
+  DWORD written = GetTempPathW(len, path.data());
+  if (written == 0 || written >= len)
+    return std::string();
+  path.resize(written);
+  while (!path.empty() && (path.back() == L'\\' || path.back() == L'/'))
+    path.pop_back();
+  return narrow(path);
 }
 
 std::string UpdateChecker::executablePath()
@@ -537,11 +556,24 @@ bool isTrustedDownloadUrl(const std::string& url)
   return false;
 }
 
+/* 镜像前缀必须是 HTTPS。镜像不是 GitHub 域名（ghproxy 等第三方代理），
+   没法套 isTrustedDownloadUrl 的白名单，但至少强制加密传输——否则
+   「正在更新到某版本」这种元信息会走明文，是纵深防御缺口。内容本身
+   还有官方 SHA-256 兜底，投毒装不进去。 */
+bool isSecureMirror(const std::string& mirrorPrefix)
+{
+  detail::UrlParts parts;
+  return detail::parseUrl(mirrorPrefix, &parts) && parts.https;
+}
+
 /* 给 URL 加镜像前缀：镜像做纯前缀拼接（如 https://ghproxy.com/https://github.com/...）。
-   镜像只用于加速，SHA-256 校验仍用官方 checksum 文件，安全不降级。 */
+   镜像只用于加速，SHA-256 校验仍用官方 checksum 文件，安全不降级。
+   非 HTTPS 的镜像前缀直接忽略（退回直连），不让明文镜像悄悄生效。 */
 std::string applyMirror(const std::string& url, const std::string& mirrorPrefix)
 {
   if (mirrorPrefix.empty())
+    return url;
+  if (!isSecureMirror(mirrorPrefix))
     return url;
   std::string prefix = mirrorPrefix;
   // 前缀末尾保证有 /
@@ -600,6 +632,14 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
      点取消会被清掉，取消就丢了。 */
 
   std::string tempDir = tempDirectory();
+  if (tempDir.empty())
+  {
+    /* 拿不到临时目录时绝不能退回当前工作目录——那多半不可写，还会
+       把安装包撒到程序目录里。直接报错，让调用方提示用户。 */
+    if (error)
+      *error = "无法确定临时目录，更新下载中止。";
+    return false;
+  }
   std::string installer = tempDir + "\\TuPigVNC-" + version + "-setup.exe";
 
   /* 2. 流式下载安装包（带进度）。默认走镜像加速，镜像失败自动回退直连。

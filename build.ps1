@@ -86,7 +86,29 @@ function Test-Toolchain {
         'libjpeg'     = Join-Path $depsDir 'lib/libjpeg.a'
         'pixman'      = Join-Path $depsDir 'lib/libpixman-1.a'
     }
-    if ($Installer) { $required['Inno Setup'] = $isccExe }
+    if ($Installer) {
+        # Inno Setup 只入库了安装器（innosetup-*.exe），ISCC.exe 等运行时
+        # 文件由安装器解压出来、体积大且可复现，被 .gitignore 排除。
+        # 干净 clone 后第一次 -Installer 时自动静默解压，避免「请重新
+        # clone」这种空头支票（重新 clone 也还是没有）。
+        if (-not (Test-Path -LiteralPath $isccExe -PathType Leaf)) {
+            $installerExe = Get-ChildItem -LiteralPath (Split-Path -Parent $isccExe) `
+                -Filter 'innosetup-*.exe' -File -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+            if ($null -eq $installerExe) {
+                throw "Inno Setup 安装器缺失：$(Split-Path -Parent $isccExe)\innosetup-*.exe"
+            }
+            Write-Host "=== 首次解压 Inno Setup（$($installerExe.Name)）===" -ForegroundColor Cyan
+            $innoDir = Split-Path -Parent $isccExe
+            $proc = Start-Process -FilePath $installerExe.FullName -ArgumentList @(
+                '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NOICONS', "/DIR=`"$innoDir`""
+            ) -Wait -PassThru
+            if ($proc.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $isccExe -PathType Leaf)) {
+                throw "Inno Setup 解压失败（退出码 $($proc.ExitCode)）"
+            }
+        }
+        $required['Inno Setup'] = $isccExe
+    }
 
     $missing = @()
     foreach ($name in $required.Keys) {
@@ -160,20 +182,36 @@ function Restore-BuildEnvironment {
 # ============================================================
 
 function Invoke-NativeConfigure {
-    # 构建目录已存在就完全跳过手动 configure。
+    # 构建目录已存在就跳过手动 configure。
     #
     # 为什么：每次 `cmake -S -B` 都会重写 build.ninja，ninja 于是认为
     # 所有目标都过期 → 全量重编 75 个编译单元（约 30 秒）。
     # 而 ninja 的 build.ninja 里本来就带 Re-running CMake 规则——
     # CMakeLists / *.cmake 变了，`cmake --build` 会自己触发重配。
     # 所以除非是全新构建（没有 CMakeCache.txt），不需要手动跑 configure。
+    #
+    # 但有一个例外必须强制重配：TUPIGVNC_PUBLISH_DIR 是 CACHE 变量，
+    # 一旦写进 cache 就锁死——ninja 的自动重配**不携带** build.ps1 里
+    # 的 -D 参数，所以错值会永远跟着（安装包 Source 指向不存在的目录）。
+    # 这里读一下 cache，路径和期望不一致就删掉它触发重配。
     $cacheFile = Join-Path $nativeBuildDir 'CMakeCache.txt'
     if (Test-Path -LiteralPath $cacheFile) {
-        Write-Host '=== 原生构建已配置，跳过 configure（ninja 自动检测变更）===' -ForegroundColor DarkGray
-        return
+        $expected = (ConvertTo-CMakePath $publishDir)
+        $cached = Select-String -LiteralPath $cacheFile -Pattern '^TUPIGVNC_PUBLISH_DIR:PATH=(.*)$' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value }
+        if ($cached -eq $expected) {
+            Write-Host '=== 原生构建已配置，跳过 configure（ninja 自动检测变更）===' -ForegroundColor DarkGray
+            return
+        }
+        Write-Host "=== 发布目录配置过期（cache=$cached，期望=$expected），强制重配 ===" -ForegroundColor Yellow
+        # 删掉 cache 里的这一项，让 -D 重新生效。
+        $content = Get-Content -LiteralPath $cacheFile -Raw
+        $content = [regex]::Replace($content,
+            '^TUPIGVNC_PUBLISH_DIR:PATH=.*$', "TUPIGVNC_PUBLISH_DIR:PATH=", 'Multiline')
+        Set-Content -LiteralPath $cacheFile -Value $content -NoNewline
     }
 
-    Write-Host '=== 配置原生构建（首次）===' -ForegroundColor Cyan
+    Write-Host '=== 配置原生构建 ===' -ForegroundColor Cyan
 
     # CMake 参数值统一转正斜杠，否则反斜杠会被当成转义序列
     $cmakeArgs = @(
@@ -195,6 +233,19 @@ function Invoke-NativeConfigure {
         "-DJPEG_LIBRARY=$(ConvertTo-CMakePath (Join-Path $depsDir 'lib/libjpeg.a'))"
         "-DPIXMAN_INCLUDE_DIRS=$(ConvertTo-CMakePath (Join-Path $depsDir 'include/pixman-1'))"
         "-DPIXMAN_LIBRARIES=$(ConvertTo-CMakePath (Join-Path $depsDir 'lib/libpixman-1.a'))"
+        # 发布目录必须和 Invoke-WpfPublish 的 --output 一致（$publishDir =
+        # tmp/build/publish）。CMake 的默认值是 ${CMAKE_BINARY_DIR}/publish，
+        # 即 tmp/build/native/publish——和实际发布位置差一个 native 层级。
+        # 不显式传的话：CMakeCache 一旦被首次配置写死成错误值就永不再看
+        # 默认，干净 clone / -Clean / 新机器构建安装包时 iscc 找不到
+        # publish\bin\*，安装包打不出来。CI 用 ci-native 目录天然一致，所以
+        # 一直是「本地挂、CI 正常」。
+        #
+        # 必须配 -U 一起用：CACHE 变量一旦有值，-D 不会覆盖它（CMake 只在
+        # 变量「未设」时采用 -D 的值）。-U 先删掉旧 cache 项，-D 才生效，
+        # 否则改过路径的机器上残留的错值会一直跟着。
+        '-UTUPIGVNC_PUBLISH_DIR'
+        "-DTUPIGVNC_PUBLISH_DIR=$(ConvertTo-CMakePath $publishDir)"
     )
 
     & $cmakeExe @cmakeArgs
@@ -233,11 +284,24 @@ function Invoke-WpfPublish {
 
     $csproj = Join-Path $root 'src/ui/TuPigVNC.Wpf/TuPigVNC.Wpf.csproj'
 
+    # 版本号的唯一事实来源是 CMakeLists.txt 的 set(VERSION x.y.z)；
+    # Directory.Build.props 里的 fallback 只是给 IDE 单独打开 csproj 时
+    # 用的。两者不会自动同步——不传 -p:Version 的话，改 CMakeLists 版本
+    # 后本地构建的 TuPigVNC.dll 版本号不变，「检查更新」会拿旧版本号
+    # 误判（以为线上更新而反复提示，或反过来不提示）。
+    $versionMatch = Select-String -LiteralPath (Join-Path $root 'CMakeLists.txt') `
+        -Pattern '^\s*set\(VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)\)' | Select-Object -First 1
+    if (-not $versionMatch) {
+        throw '无法从 CMakeLists.txt 解析 VERSION，请检查 set(VERSION x.y.z) 行。'
+    }
+    $buildVersion = $versionMatch.Matches[0].Groups[1].Value
+
     & $dotnetExe publish $csproj `
         --configuration Release `
         --runtime win-x64 `
         --self-contained true `
         -p:Platform=x64 `
+        "-p:Version=$buildVersion" `
         "-p:TupigVncBuildDir=$nativeBuildDir" `
         "-p:RestoreConfigFile=$(Join-Path $root 'NuGet.Config')" `
         --output $publishDir
@@ -260,8 +324,11 @@ function Invoke-WpfPublish {
 function Restructure-PublishLayout {
     Write-Host "=== 重排发布目录（bin/ + lib/）===" -ForegroundColor Cyan
     $script = Join-Path $root "build-support/restructure-publish.ps1"
+    # 不要判断 $LASTEXITCODE：PowerShell 脚本（.ps1）不设置它，读到的是
+    # 上一条原生命令（dotnet publish）的残留退出码。重排脚本自己用
+    # $ErrorActionPreference='Stop' + throw 保证失败会抛异常，这里直接
+    # 让异常向上冒泡即可。
     & $script -PublishDir $publishDir
-    if ($LASTEXITCODE -ne 0) { throw "发布目录重排失败（退出码 $LASTEXITCODE）" }
 }
 
 # ============================================================
@@ -306,6 +373,17 @@ function Test-PublishOutput {
         throw 'deps.json 没有 ../lib/ 路径，重排未生效'
     }
     Write-Host '  [OK] lib\ 运行时程序集齐全，deps.json 路径已重写' -ForegroundColor Green
+
+    # 版本号必须等于 CMakeLists 的 VERSION。构建期就拦住版本漂移——
+    # 否则 exe 带着旧版本号出包，「检查更新」会拿错误版本比对。
+    $versionMatch = Select-String -LiteralPath (Join-Path $root 'CMakeLists.txt') `
+        -Pattern '^\s*set\(VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)\)' | Select-Object -First 1
+    $expectedVersion = $versionMatch.Matches[0].Groups[1].Value
+    $exeVersion = (Get-Item -LiteralPath (Join-Path $binDir 'TuPigVNC.exe')).VersionInfo.FileVersion
+    if ($exeVersion -ne $expectedVersion) {
+        throw "版本号不一致：exe 是 $exeVersion，CMakeLists 是 $expectedVersion"
+    }
+    Write-Host "  [OK] 版本号 $exeVersion 与 CMakeLists 一致" -ForegroundColor Green
 }
 
 # ============================================================
@@ -403,6 +481,13 @@ try {
             Step '产物校验' { Test-PublishOutput }
         }
         if ($Test) {
+            # -Target Core 只编核心、不发布 WPF，但 WPF 功能测试要加载
+            # 发布目录里的 TuPigVNC.dll——那样跑的是上次的旧产物，结果
+            # 不可信（假通过）。明确拒绝这个组合，别让人以为测过了。
+            if ($Target -eq 'Core') {
+                throw "-Target Core 不能和 -Test 一起用：WPF 功能测试需要完整的发布产物，" +
+                      "只编核心会加载旧 DLL。改用 -Target Wpf -Test 或 -Test。"
+            }
             Step '自动化测试' { Invoke-Tests }
         }
         if ($Installer) {

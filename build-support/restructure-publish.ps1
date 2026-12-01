@@ -45,7 +45,7 @@ $keepInBin = [System.Collections.Generic.HashSet[string]]::new(
         'hostfxr.dll','hostpolicy.dll','msquic.dll',
         'System.Private.CoreLib.dll','System.IO.Compression.Native.dll',
         'Microsoft.DiaSymReader.Native.amd64.dll','mscordaccore.dll',
-        'mscordaccore_amd64_amd64_11.0.26.53018.dll','mscordbi.dll','createdump.exe',
+        'mscordbi.dll','createdump.exe',
         # WPF 原生渲染
         'D3DCompiler_47_cor3.dll','PenImc_cor3.dll','PresentationNative_cor3.dll',
         'vcruntime140_cor3.dll','wpfgfx_cor3.dll','ijwhost.dll',
@@ -53,6 +53,21 @@ $keepInBin = [System.Collections.Generic.HashSet[string]]::new(
         'TuPigVNC.exe','TuPigVNC.dll','TuPigVNC.Core.dll',
         'TuPigVNC.deps.json','TuPigVNC.runtimeconfig.json','TuPigVNC.pdb'
     ))
+
+# 带版本号的运行时文件：名字里的版本串随 .NET SDK 升级变化，不能写死。
+# mscordaccore_amd64_amd64_<version>.dll 是诊断用 DAC，被 host 按名字
+# 加载，必须和 exe 同目录（bin\）。
+$keepInBinPatterns = @(
+    '^mscordaccore_amd64_amd64_.*\.dll$'
+)
+
+function Test-KeepInBin([string]$name) {
+    if ($keepInBin.Contains($name)) { return $true }
+    foreach ($pattern in $keepInBinPatterns) {
+        if ($name -match $pattern) { return $true }
+    }
+    return $false
+}
 
 # 幂等判断：只有根目录完全没有平铺的 .dll（说明已经重排过）才跳过。
 # 注意不能只看 bin\TuPigVNC.exe 存不存在——dotnet publish 不知道 bin/lib
@@ -77,7 +92,7 @@ New-Item -ItemType Directory -Path $libDir -Force | Out-Null
 # 1) 顶层文件：keepInBin 的进 bin\，其余 .dll 进 lib\，其他进 bin\。
 $moved = 0
 Get-ChildItem -LiteralPath $PublishDir -File | ForEach-Object {
-    if ($keepInBin.Contains($_.Name)) {
+    if (Test-KeepInBin $_.Name) {
         Move-Item -LiteralPath $_.FullName -Destination $binDir -Force
     }
     elseif ($_.Extension -eq '.dll') {
@@ -137,7 +152,7 @@ Write-Host "  deps.json 重写: $rewritten 条 runtime 路径 → ../lib/" -Fore
 
 # 3) 校验。
 $leftover = Get-ChildItem -LiteralPath $binDir -File -Filter '*.dll' |
-            Where-Object { -not $keepInBin.Contains($_.Name) }
+            Where-Object { -not (Test-KeepInBin $_.Name) }
 if ($leftover) {
     throw "bin\ 仍残留未重排的 DLL：$($leftover.Name -join ', ')"
 }

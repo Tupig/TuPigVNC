@@ -384,6 +384,12 @@ private:
   std::thread loopThread_;
   std::atomic<bool> stop_{false};
   std::atomic<bool> loopStarted_{false};
+  /* 事件循环线程自己的 id。isOnEventLoopThread() 从别的线程调用，
+     不能直接读 loopThread_（std::thread 对象非线程安全，且 runLoop
+     退出时会对它 detach()，并发读是 UB）。runLoop 进入时写入、退出时
+     清空（default id），isOnEventLoopThread 只读这个原子。
+     std::atomic<std::thread::id> 是 C++20 的合法特化。 */
+  std::atomic<std::thread::id> loopThreadId_{};
   /* 事件循环线程请求「退出后自己 delete 自己」。
      用于「在回调线程里销毁会话」这条危险路径。 */
   std::atomic<bool> deferredDelete_{false};

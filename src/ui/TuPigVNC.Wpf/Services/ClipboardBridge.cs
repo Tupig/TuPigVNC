@@ -107,9 +107,20 @@ internal sealed class ClipboardBridge : IDisposable
     /// <summary>服务器要求我们发送本地剪贴板，语义同 <see cref="PushLocalClipboard"/>。</summary>
     private void OnRemoteRequest()
     {
-        // 服务器主动要，说明它确实需要这份数据，焦点检查仍需遵守——
-        // 失焦期间不能把用户后来复制的内容泄露出去。
-        PushLocalClipboard();
+        // 必须切回 Dispatcher：本回调由原生核心在网络线程（MTA）触发，
+        // 而 PushLocalClipboard → GetLocalText → Clipboard.GetDataObject
+        // 要求 STA，MTA 线程直接调会抛 ThreadStateException，被
+        // PushLocalClipboard 的 catch 吞成静默 no-op——服务器主动索取
+        // 剪贴板（TigerVNC 新版默认走这条路）永远推不上去且无日志。
+        // 和 OnRemoteClipboard 保持一致。
+        if (_disposed || !_accept) return;
+        _dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed) return;
+            // 服务器主动要，说明它确实需要这份数据，焦点检查仍需遵守——
+            // 失焦期间不能把用户后来复制的内容泄露出去。
+            PushLocalClipboard();
+        });
     }
 
     /// <summary>会话窗口获得/失去焦点。失焦期间本地变化不同步到远端。</summary>

@@ -386,8 +386,11 @@ bool VncSession::listenAndAccept(int port, int acceptTimeoutMs, std::string* err
 
 bool VncSession::isOnEventLoopThread() const
 {
-  return loopThread_.joinable() &&
-         std::this_thread::get_id() == loopThread_.get_id();
+  /* 只读原子 id，绝不碰 loopThread_ 对象本身：runLoop 退出时会 detach()
+     它，并发读 std::thread 是标准未定义行为。default id 表示事件循环
+     还没起来或已经退出，此时任何线程都不算「在循环上」。 */
+  const std::thread::id id = loopThreadId_.load(std::memory_order_relaxed);
+  return id != std::thread::id{} && std::this_thread::get_id() == id;
 }
 
 void VncSession::markForDeferredDelete()
@@ -415,6 +418,11 @@ void VncSession::startLoop()
 
   stop_.store(false);  /* 复用句柄重连时，清掉上一轮的停止标志 */
 
+  /* 先置 true 再起线程：反过来的话，若新线程瞬间跑完 runLoop
+     （socket 已断 → flushOutput 失败 → 立刻退出），runLoop 里的
+     store(false) 会先执行，随后这里的 store(true) 把它覆盖成 true，
+     之后 connectTo/listenAndAccept 看到 true 拒绝重连，会话卡死。 */
+  loopStarted_.store(true);
   try {
     loopThread_ = std::thread([this]() { runLoop(); });
   } catch (...) {
@@ -423,7 +431,6 @@ void VncSession::startLoop()
     loopStarted_.store(false);
     throw;
   }
-  loopStarted_.store(true);
 }
 
 void VncSession::requestStop()
@@ -462,6 +469,11 @@ void VncSession::requestStop()
 
 void VncSession::runLoop()
 {
+  /* 先登记自己的线程 id，isOnEventLoopThread() 靠它判断调用方是谁。
+     必须在循环之前写：vnc_destroy 可能在任何时刻从别的线程问
+     「我是不是在事件循环线程上」。 */
+  loopThreadId_.store(std::this_thread::get_id(), std::memory_order_relaxed);
+
   vlog.debug("Event loop started");
 
   while (!stop_.load()) {
@@ -518,6 +530,9 @@ void VncSession::runLoop()
      注意这里只能用原子 store，不能去拿 loopMutex_——
      requestStop() 正持着那把锁在 join 本线程，抢锁必然死锁。 */
   loopStarted_.store(false);
+  /* 清掉线程 id：之后 isOnEventLoopThread() 从任何线程都应返回 false。
+     必须在可能 delete this 之前做。 */
+  loopThreadId_.store(std::thread::id{}, std::memory_order_relaxed);
 
   /* 有人在回调里销毁了会话：现在循环已经退出，由本线程负责释放。
      detach 再 delete —— joinable 的 thread 直接析构会 terminate，
@@ -665,10 +680,13 @@ void VncSession::copyToExternal()
     return;
 
   // 发布独立快照，UI 不读取仍在解码的缓冲。
+  // 上限必须和 ManagedPixelBuffer 的 16384×16384 一致：核心允许的
+  // 合法桌面，快照就不能拒绝，否则 8192×8192 以上的多屏拼接会在
+  // 第一帧抛异常被判致命断连（握手成功、画面永远不来）。
   const int sw = internalFb_->width();
   const int sh = internalFb_->height();
-  if (sw <= 0 || sh <= 0 || sw > 32768 || sh > 32768 ||
-      static_cast<size_t>(sw) * sh > 67108864)
+  constexpr int kMaxSnapshotSide = 16384;
+  if (sw <= 0 || sh <= 0 || sw > kMaxSnapshotSide || sh > kMaxSnapshotSide)
     throw std::runtime_error("framebuffer exceeds supported size");
   int sourceStride = 0;
   const uint8_t* pixels = internalFb_->getBuffer(internalFb_->getRect(), &sourceStride);

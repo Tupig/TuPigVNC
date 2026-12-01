@@ -92,6 +92,10 @@ public partial class SessionWindow : Window
         DispatcherTimer? resizeTimer = null;
         resizeTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(100),
             DispatcherPriority.Background, (_, _) => { resizeTimer?.Stop(); PushRemoteSize(); }, Dispatcher);
+        // 4 参构造会自动 Start。不立刻停的话，窗口构造约 100ms 后就
+        // 触发一次 PushRemoteSize——那时首帧可能已经到了，会给服务器
+        // 发一条用户没操作的 SetDesktopSize，把远程分辨率改成当前视口。
+        resizeTimer.Stop();
         _resizeTimer = resizeTimer;
         // 修饰键组合来自设置；空组合表示不拦截任何按键（全部直接发给远端）。
         if (shortcutModifiers != ShortcutHandler.Modifier.None)
@@ -108,6 +112,7 @@ public partial class SessionWindow : Window
         {
             _middleTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(MiddleButtonEmulator.TimeoutMs),
                 DispatcherPriority.Input, (_, _) => { _middleTimer!.Stop(); _middle?.HandleTimeout(); }, Dispatcher);
+            _middleTimer.Stop();   // 4 参构造会自动 Start，先停掉，等状态机真正延迟时才启动
             _middle = new MiddleButtonEmulator(
                 (x, y, mask) => _session.SendPointer(x, y, mask),
                 _ => _middleTimer.Start(),
@@ -127,6 +132,9 @@ public partial class SessionWindow : Window
         // 网络统计 1 秒刷新一次：太频繁只会让界面抖动，看不出趋势。
         _statsTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background,
             (_, _) => RefreshStats(), Dispatcher);
+        // 4 参构造会自动 Start，但统计要等首帧到了才有意义（InitializeBitmap
+        // 里才 Start）。这里先停，否则首帧前就开始轮询全 0 数据。
+        _statsTimer.Stop();
         SourceInitialized += (_, _) => App.ApplyDarkTitleBar(this);
         SourceInitialized += (_, _) => _clipboard.Start(this);
         Loaded += (_, _) => DesktopImage.Focus();
@@ -638,12 +646,17 @@ public partial class SessionWindow : Window
       MouseButton.XButton1 => 128, MouseButton.XButton2 => 256, _ => 0 };
     private void Desktop_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (_closing || _viewOnly || !MapPoint(e, out _, out _)) return;
+        if (_closing || _viewOnly || !MapPoint(e, out int x, out int y)) return;
         DesktopImage.Focus();
         DesktopImage.CaptureMouse();
         _buttons |= ButtonMask(e.ChangedButton);
-        // 左/右键按下只是状态变化：开了中键模拟时由状态机决定延迟还是合并成中键。
-        Desktop_MouseMove(sender, e);
+        _lastPoint = (x, y);
+        // 按下是**按键状态变化**，必须跑模拟状态机（Update），不能走
+        // Move。Move 会把左右键位（& ~0x5）清成 0 只发位置——开了中键
+        // 模拟时左键单击按下这一位永远发不出去，远端收不到点击。
+        // 状态机负责决定：延迟 50ms 后补发左键，还是合并成中键。
+        if (_middle is not null) _middle.Update(x, y, _buttons);
+        else _pointer.Move(x, y, _buttons);
         e.Handled = true;
     }
     private void Desktop_MouseUp(object sender, MouseButtonEventArgs e)
@@ -814,7 +827,9 @@ public partial class SessionWindow : Window
                 // 否则远端会停留在按住状态。
                 ReleaseAllKeys();
                 if (key == Key.G) _grabber?.Start();
-                else if (key == Key.Enter && _fullscreen) Fullscreen_Click(this, new RoutedEventArgs());
+                // Enter 是双向切换（原版 fullscreen_active() 真假各走一支）：
+                // 不能加 && _fullscreen，否则窗口态按不出全屏。
+                else if (key == Key.Enter) Fullscreen_Click(this, new RoutedEventArgs());
                 else if (key == Key.M) WindowState = WindowState.Minimized;
                 break;
 
@@ -1093,7 +1108,14 @@ public partial class SessionWindow : Window
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private struct NativeRect { public int Left, Top, Right, Bottom; }
 
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    // CharSet=Unicode 必须给：Device 是 ByValTStr，默认按 ANSI 算会让
+    // 结构体大小变成 72 字节，而 x64 的 MONITORINFOEXW 是 104 字节。
+    // GetMonitorInfo 校验 cbSize 不匹配直接返回 False → 枚举不到任何
+    // 显示器，「选定显示器全屏」完全不可用。MainWindow 里同名结构体
+    // 是带 CharSet 的，这里漏了。
+    [System.Runtime.InteropServices.StructLayout(
+        System.Runtime.InteropServices.LayoutKind.Sequential,
+        CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private struct MonitorInfo
     {
         public int Size;

@@ -135,6 +135,7 @@ internal static partial class Program
             Run("会话窗口缩放切换", SessionWindowTests.TestScaleToggle);
             Run("会话窗口全屏切换", SessionWindowTests.TestFullscreenToggle);
             Run("鼠标按钮掩码", SessionWindowTests.TestMouseButtonMask);
+            Run("MonitorInfo 结构体布局", SessionWindowTests.TestMonitorInfoLayout);
             Run("释放所有按键", SessionWindowTests.TestReleaseAllKeys);
             Run("键盘抓取转发", SessionWindowTests.TestKeyboardGrabberForward);
             Run("刷新与断开", SessionWindowTests.TestRefreshAndDisconnect);
