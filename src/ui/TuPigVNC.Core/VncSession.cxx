@@ -1130,6 +1130,21 @@ void VncSession::resizeFramebuffer()
   if (width <= 0 || height <= 0)
     return;
 
+  /* 尺寸超出 ManagedPixelBuffer 上限时，基类 setExtendedDesktopSize 已经
+     把 server 尺寸改成新值，这里 new 会抛 out_of_range。若直接让异常
+     冒出去，server 和 framebuffer 尺寸不一致，基类末尾的 assert 会失败
+     （release 下被跳过 → 后续解码按错误尺寸越界）。回滚 server 到旧
+     framebuffer 尺寸，保持画面可用，并记录错误。 */
+  constexpr int kMaxSide = 16384;
+  if (width > kMaxSide || height > kMaxSide) {
+    if (internalFb_ != nullptr) {
+      server.setDimensions(internalFb_->width(), internalFb_->height());
+      vlog.error("Requested framebuffer size %dx%d exceeds %d, ignored",
+                 width, height, kMaxSide);
+    }
+    return;
+  }
+
   auto* fb = new rfb::ManagedPixelBuffer(fixedPF, width, height);
   rfb::CConnection::setFramebuffer(fb);
   internalFb_ = fb;
