@@ -115,6 +115,9 @@ function Set-BuildEnvironment {
                              (Join-Path $toolDir 'build/cmake/bin'),
                              (Join-Path $toolDir 'build/ninja'),
                              (Join-Path $toolDir 'sdk/dotnet/11.0.100'),
+                             # CMake 的 installer 目标用裸命令名 iscc，
+                             # 必须让它在 PATH 里找到仓库内装的 Inno Setup。
+                             (Join-Path $toolDir 'packaging/innosetup'),
                              'C:\Windows\system32',
                              'C:\Windows') -join ';'
 
@@ -347,14 +350,15 @@ function Invoke-Installer {
         throw "缺少配置后的安装脚本：$iss"
     }
 
-    Push-Location (Split-Path -Parent $iss)
-    try {
-        & $isccExe '/o.' '/DWIN64' '/FTuPigVNC_x64' $iss
-        if ($LASTEXITCODE -ne 0) {
-            throw "Inno Setup 编译失败（退出码 $LASTEXITCODE）"
-        }
-    } finally {
-        Pop-Location
+    # 走 CMake 的 installer 目标，不要直接调 ISCC。
+    # 原因：安装包依赖 i18n 的 .mo 翻译文件、被控端 TuPigVNCServer.exe、
+    # wm_hooks.dll 等产物，这些由各自的目标生成。CMake 的 installer
+    # add_custom_target 已经声明了 DEPENDS，会自动按顺序构建它们
+    # （见 build-support/release/CMakeLists.txt）；直接调 ISCC 会因
+    # 缺少 {#TUPIGVNC_*} 定义、缺 .mo 文件而失败。CI 也是这么走的。
+    & $cmakeExe --build $nativeBuildDir --target installer
+    if ($LASTEXITCODE -ne 0) {
+        throw "Inno Setup 编译失败（退出码 $LASTEXITCODE）"
     }
 
     $setup = Join-Path $nativeBuildDir 'release/TuPigVNC_x64.exe'

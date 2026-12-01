@@ -107,6 +107,11 @@ desktop.ini
 !/tool/packages/**/*.nupkg
 # 打包工具
 !/tool/packaging/**/*
+# Inno Setup 解压出来的运行时文件（ISCC.exe 及各种 dll/isl/chm），
+# 由安装器 innosetup-*.exe 在首次构建时生成，体积大且可从安装器复现。
+# 仓库只保留安装器本体（已跟踪），解压产物不入库。
+/tool/packaging/innosetup/*
+!/tool/packaging/innosetup/innosetup-*.exe
 # 依赖清单
 !/tool/manifests/**/*
 # 构建脚本

@@ -26,7 +26,11 @@ AppPublisherURL=https://github.com/TuPig/TuPigVNC
 AppSupportURL=https://github.com/TuPig/TuPigVNC/issues
 DefaultDirName={pf}\TuPigVNC
 DefaultGroupName=TuPigVNC
-LicenseFile=@CMAKE_SOURCE_DIR@\LICENCE.TXT
+; 许可页用 RTF（居中排版）：纯文本 LicenseFile 在 Inno 的现代样式里
+; 左对齐且不换行，右侧留一大片空白。RTF 能控制对齐，把 GPL 文本
+; 排成居中的窄条。LICENCE.rtf 是 LICENCE.TXT 的居中版，两者内容
+; 必须同步——改 GPL 正文时两份都要更新。
+LicenseFile=@CMAKE_SOURCE_DIR@\LICENCE.rtf
 SetupIconFile=@CMAKE_SOURCE_DIR@\src\assets\icons\tupigvnc.ico
 UninstallDisplayIcon={app}\bin\TuPigVNC.exe
 CloseApplications=yes
@@ -80,11 +84,14 @@ Source: "@CMAKE_SOURCE_DIR@\doc\README.rst"; DestDir: "{app}"; Flags: ignorevers
 Source: "@CMAKE_SOURCE_DIR@\LICENCE.TXT"; DestDir: "{app}"; Flags: ignoreversion
 
 ; ---- share/locale：i18n ----
+; skipifsourcedoesntexist：本地构建若没装 gettext（ENABLE_NLS 关），
+; .mo 翻译文件不会生成。这里跳过而不是报错中止——少了翻译只是界面
+; 退回英文，不该让整个安装包打不出来。CI 装了 gettext 会正常打包。
 #define LINGUAS
 #define Lang
 #sub AddLanguage
   #define Lang = FileRead(LINGUAS)
-  Source: "@CMAKE_BINARY_DIR@\i18n\{#Lang}.mo"; DestDir: "{app}\share\locale\{#Lang}\LC_MESSAGES"; DestName: "tigervnc.mo"; Flags: ignoreversion
+  Source: "@CMAKE_BINARY_DIR@\i18n\{#Lang}.mo"; DestDir: "{app}\share\locale\{#Lang}\LC_MESSAGES"; DestName: "tigervnc.mo"; Flags: ignoreversion skipifsourcedoesntexist
 #endsub
 #for {LINGUAS = FileOpen("@CMAKE_SOURCE_DIR@\src\i18n\LINGUAS"); !FileEof(LINGUAS); ""} AddLanguage
 
