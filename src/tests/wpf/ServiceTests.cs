@@ -516,6 +516,18 @@ internal static partial class Program
             Expect("纯移动立即发位置",
                    sentMove.Count == 1 && sentMove[0].X == 33 && sentMove[0].Y == 44,
                    $"共 {sentMove.Count} 个");
+
+            // 回归：Move 会清掉左右键位（& ~0x5），所以「按下鼠标键」绝不能
+            // 走 Move——否则开了中键模拟时左键单击按下这一位发不出去，远端
+            // 收不到点击。SessionWindow.Desktop_MouseDown 必须调 Update。
+            // 这里锁住 Move 的清位语义：传左键位(1)，发出去的是 0。
+            var sentClear = new List<(int X, int Y, ushort Mask)>();
+            var emuClear = new MiddleButtonEmulator(
+                (x, y, m) => sentClear.Add((x, y, m)), _ => { }, () => { });
+            emuClear.Move(5, 5, 1);
+            Expect("Move 清掉左键位（按下必须走 Update）",
+                   sentClear.Count == 1 && (sentClear[0].Mask & 0x5) == 0,
+                   $"发出去的掩码 0x{(sentClear.Count > 0 ? sentClear[0].Mask : 0):X2}");
         }
 
         // ============================================================
