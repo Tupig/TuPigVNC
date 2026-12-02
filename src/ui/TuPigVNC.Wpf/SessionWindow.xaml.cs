@@ -71,6 +71,14 @@ public partial class SessionWindow : Window
     /// 只会变成死循环）。见 <see cref="Services.ReconnectPolicy.IsRetryable"/>。
     /// </summary>
     internal bool TerminationRetryable { get; private set; }
+
+    /// <summary>
+    /// 是否已经收到过至少一帧画面。用来区分「握手阶段的失败」和「运行中
+    /// 断线」：握手没完成就失败，重试也是连同一台服务器、同样失败，绝不
+    /// 该自动重连——不管错误消息看起来像不像网络断线。
+    /// </summary>
+    private bool _receivedFrame;
+
     private ushort _buttons;
     private (int X, int Y) _lastPoint;
 
@@ -222,7 +230,13 @@ public partial class SessionWindow : Window
             if (fatal)
             {
                 TerminationError = message;
-                TerminationRetryable = Services.ReconnectPolicy.IsRetryable(message);
+                // 握手阶段（还没收到任何画面）的失败一律不重连：重试也是
+                // 连同一台服务器、同样失败。只有「已经正常出画、之后才断」
+                // 才值得按网络断线重连。这比只看错误消息文本可靠——
+                // 服务器直接关连接时客户端只会看到 End of stream，分不清
+                // 是网络抖动还是「服务器根本不支持我们」。
+                TerminationRetryable = _receivedFrame
+                    && Services.ReconnectPolicy.IsRetryable(message);
                 Close();
             }
         }));
@@ -369,6 +383,7 @@ public partial class SessionWindow : Window
     /// <summary>首次拿到画面（或分辨率变化）时建立位图并初始化界面状态。</summary>
     private void InitializeBitmap(byte[] pixels, int w, int h)
     {
+        _receivedFrame = true;
         _bitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgr32, null);
         _frameBuffer = pixels;
         _frameWidth = w;

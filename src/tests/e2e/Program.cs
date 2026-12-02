@@ -255,14 +255,17 @@ internal static class Program
     /// 注意：vnc_connect 只负责建 TCP 连接，握手（含安全类型协商）在
     /// StartLoop 的事件循环里做。所以错误通过 Error 事件抛出，而不是
     /// Connect 的返回值。
+    ///
+    /// 断言核心是 SessionWindow.TerminationRetryable == false（不应自动
+    /// 重连），**不是**错误消息的具体文本。为什么：服务器直接关连接时，
+    /// 客户端可能拿到 End of stream 而不是 No matching security types
+    /// （取决于 [1,30] 和 FIN 谁先到），这是 TCP 层的正常竞态。产品该
+    /// 保证的是「握手没出画就失败 → 绝不重连」，不依赖错误文案。
     /// </summary>
     private static void TestUnsupportedSecurityNoReconnect()
     {
         using var server = new UnsupportedSecurityRfbServer();
         using var session = new VncSession();
-        var errorEvent = new TaskCompletionSource<(string Msg, bool Fatal)>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        session.Error += (msg, fatal) => errorEvent.TrySetResult((msg, fatal));
 
         var rc = session.Connect("127.0.0.1", server.Port, out string connectError);
         Check("TCP 连接建立（握手错误在 loop 里）", rc == VncConnectResult.Ok, $"{rc}: {connectError}");
@@ -275,16 +278,26 @@ internal static class Program
             return;
         }
 
-        // StartLoop 启动客户端事件循环（回版本、读安全类型 [1,30]）。
-        session.StartLoop();
-
-        var completed = errorEvent.Task.Wait(10_000);
-        Check("握手中止并报错", completed);
-        if (completed)
+        // 用 SessionWindow 包一层，才能断言 TerminationRetryable。
+        var win = new SessionWindow(session, "E2E", viewOnly: false);
+        win.Show();
+        try
         {
-            var (msg, fatal) = errorEvent.Task.Result;
-            Check("错误是「没有匹配的安全类型」", msg.Contains("security", StringComparison.OrdinalIgnoreCase), msg);
-            Check("错误标记为致命（不可重试）", fatal, $"fatal={fatal}");
+            // StartLoop 后握手推进，服务器只给 [1,30]，客户端必然失败断线。
+            session.StartLoop();
+
+            try { PumpUntil(() => win.TerminationError is { Length: > 0 }, 10_000, "握手失败"); }
+            catch (TimeoutException) { }
+
+            Check("握手中止并报错", win.TerminationError is { Length: > 0 },
+                win.TerminationError ?? "（无错误）");
+            // 核心断言：握手阶段（未出画）的失败绝不自动重连。
+            Check("不自动重连（握手失败不可重试）", !win.TerminationRetryable,
+                $"Retryable={win.TerminationRetryable}，错误：{win.TerminationError}");
+        }
+        finally
+        {
+            if (win.IsVisible) win.Close();
         }
     }
 
