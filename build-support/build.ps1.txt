@@ -1,54 +1,20 @@
-<#
-.SYNOPSIS
-    TuPigVNC 一键构建（零环境配置）
-
-.DESCRIPTION
-    把仓库 clone 下来，直接运行本脚本即可，不需要预装任何工具：
-
-      pwsh -File build.ps1                 # 构建（原生核心 + WPF 前端）
-      pwsh -File build.ps1 -Installer     # 额外生成 Inno 安装包
-      pwsh -File build.ps1 -Clean         # 先清空构建目录再构建
-
-    所有工具链都在仓库内：
-      tool/build/mingw64/    MinGW-w64 GCC 16.1（C/C++ 编译器 + 运行时）
-      tool/build/cmake/      CMake 4.4
-      tool/build/ninja/      Ninja 1.13
-      tool/sdk/dotnet/       .NET 11 SDK（WPF 前端）
-      tool/deps/x64/         预编译第三方静态库（zlib / libjpeg / pixman）
-      tool/packaging/        Inno Setup（仅 -Installer 需要）
-
-    构建产物全部落在 tmp/build/，不污染源码目录，也不写入仓库外任何位置。
-
-.PARAMETER Installer
-    构建完成后生成 Windows 安装包。
-
-.PARAMETER Clean
-    构建前清空 tmp/build/。
-
-.PARAMETER Target
-    只构建指定目标（默认构建全部）。可用值：Core / Wpf。
-
-.PARAMETER Test
-    构建完成后跑全部自动化测试：原生单元测试（ctest）+ WPF 功能测试。
-    任何一项失败，脚本以非 0 退出码结束。
-#>
-[CmdletBinding()]
-param(
-    [switch]$Installer,
-    [switch]$Clean,
-    [switch]$Test,
-    [ValidateSet('', 'Core', 'Wpf')]
-    [string]$Target = ''
-)
-
-Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# 参数从环境变量读取（由 build.cmd 设置）
+$Installer = ($env:BUILD_INSTALLER -eq '1')
+$Clean     = ($env:BUILD_CLEAN -eq '1')
+$Test      = ($env:BUILD_TEST -eq '1')
+$Coverage  = ($env:BUILD_COVERAGE -eq '1')
+$Target    = if ($env:BUILD_TARGET) { $env:BUILD_TARGET } else { '' }
+if ($Target -notin @('', 'Core', 'Wpf')) { throw "无效的 Target：$Target（可选 Core / Wpf）" }
+$root      = $env:BUILD_ROOT
+
+
+
 
 # ============================================================
 # 0. 路径初始化
 # ============================================================
 
-$root      = $PSScriptRoot
 $toolDir   = Join-Path $root 'tool'
 $buildRoot = Join-Path $root 'tmp/build'
 
@@ -319,16 +285,80 @@ function Invoke-WpfPublish {
 # 5. 产物重排：bin/ + lib/ 分层
 # ============================================================
 
-# 重排逻辑抽到 build-support/restructure-publish.ps1，本地和 CI 共用。
-# 详细说明见该脚本头部注释。
+# 重排逻辑内联（避免 bat 转义）。原理：自包含 .NET 的 hostpolicy/coreclr
+# 等被 host 硬编码从 exe 同目录加载，挪走就报「找不到 hostpolicy」；
+# 其余纯托管程序集进 lib\，deps.json 的 runtime 路径改 ../lib/xxx.dll。
+# 与 build-support/restructure-publish.cmd 保持同一份逻辑（CI 用那个）。
 function Restructure-PublishLayout {
     Write-Host "=== 重排发布目录（bin/ + lib/）===" -ForegroundColor Cyan
-    $script = Join-Path $root "build-support/restructure-publish.ps1"
-    # 不要判断 $LASTEXITCODE：PowerShell 脚本（.ps1）不设置它，读到的是
-    # 上一条原生命令（dotnet publish）的残留退出码。重排脚本自己用
-    # $ErrorActionPreference='Stop' + throw 保证失败会抛异常，这里直接
-    # 让异常向上冒泡即可。
-    & $script -PublishDir $publishDir
+    if (-not (Test-Path -LiteralPath $publishDir -PathType Container)) {
+        throw "发布目录不存在：$publishDir"
+    }
+    $dir = (Resolve-Path -LiteralPath $publishDir).Path
+    $keepInBin = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
+        'clretwrc.dll','clrgc.dll','clrgcexp.dll','clrjit.dll','coreclr.dll',
+        'hostfxr.dll','hostpolicy.dll','msquic.dll',
+        'System.Private.CoreLib.dll','System.IO.Compression.Native.dll',
+        'Microsoft.DiaSymReader.Native.amd64.dll','mscordaccore.dll',
+        'mscordbi.dll','createdump.exe',
+        'D3DCompiler_47_cor3.dll','PenImc_cor3.dll','PresentationNative_cor3.dll',
+        'vcruntime140_cor3.dll','wpfgfx_cor3.dll','ijwhost.dll',
+        'TuPigVNC.exe','TuPigVNC.dll','TuPigVNC.Core.dll',
+        'TuPigVNC.deps.json','TuPigVNC.runtimeconfig.json','TuPigVNC.pdb'
+    ))
+    $keepPatterns = @('^mscordaccore_amd64_amd64_.*\.dll$')
+    function _Keep([string]$n) {
+        if ($keepInBin.Contains($n)) { return $true }
+        foreach ($pat in $keepPatterns) { if ($n -match $pat) { return $true } }
+        return $false
+    }
+    $binDir = Join-Path $dir 'bin'
+    $libDir = Join-Path $dir 'lib'
+    $rootDlls = @(Get-ChildItem -LiteralPath $dir -File -Filter '*.dll')
+    if ($rootDlls.Count -eq 0 -and (Test-Path -LiteralPath (Join-Path $binDir 'TuPigVNC.exe')) -and (Test-Path -LiteralPath $libDir)) {
+        Write-Host '  已是 bin\ + lib\ 结构，跳过重排。' -ForegroundColor DarkGray
+        return
+    }
+    if (Test-Path -LiteralPath $binDir) { Remove-Item -LiteralPath $binDir -Recurse -Force }
+    if (Test-Path -LiteralPath $libDir) { Remove-Item -LiteralPath $libDir -Recurse -Force }
+    New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+    New-Item -ItemType Directory -Path $libDir -Force | Out-Null
+    $moved = 0
+    Get-ChildItem -LiteralPath $dir -File | ForEach-Object {
+        if (_Keep $_.Name) { Move-Item -LiteralPath $_.FullName -Destination $binDir -Force }
+        elseif ($_.Extension -eq '.dll') { Move-Item -LiteralPath $_.FullName -Destination $libDir -Force; $moved++ }
+        else { Move-Item -LiteralPath $_.FullName -Destination $binDir -Force }
+    }
+    Write-Host "  移入 lib\: $moved 个托管 DLL" -ForegroundColor Green
+    $cultureDirs = @(Get-ChildItem -LiteralPath $dir -Directory | Where-Object { $_.Name -ne 'bin' -and $_.Name -ne 'lib' })
+    foreach ($cd in $cultureDirs) { Move-Item -LiteralPath $cd.FullName -Destination $binDir -Force }
+    $depsPath = Join-Path $binDir 'TuPigVNC.deps.json'
+    if (-not (Test-Path -LiteralPath $depsPath -PathType Leaf)) { throw "找不到 deps.json：$depsPath" }
+    $deps = Get-Content -LiteralPath $depsPath -Raw | ConvertFrom-Json
+    $target = $deps.targets.PSObject.Properties | Where-Object { $_.Name -like '*win-x64*' } | Select-Object -First 1
+    if (-not $target) { throw 'deps.json 里找不到 win-x64 目标' }
+    $rewritten = 0
+    foreach ($pkg in $target.Value.PSObject.Properties) {
+        foreach ($section in @('runtime', 'resources')) {
+            if (-not $pkg.Value.PSObject.Properties[$section]) { continue }
+            $entries = $pkg.Value.PSObject.Properties[$section].Value
+            if (-not $entries) { continue }
+            $newEntries = [ordered]@{}
+            foreach ($prop in $entries.PSObject.Properties) {
+                if ($prop.Name.StartsWith('../lib/')) { $newEntries[$prop.Name] = $prop.Value }
+                else { $newEntries["../lib/$($prop.Name)"] = $prop.Value; $rewritten++ }
+            }
+            $pkg.Value.PSObject.Properties[$section].Value = [pscustomobject]$newEntries
+        }
+    }
+    $deps | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $depsPath -Encoding UTF8
+    Write-Host "  deps.json 重写: $rewritten 条 runtime 路径 → ../lib/" -ForegroundColor Green
+    $leftover = Get-ChildItem -LiteralPath $binDir -File -Filter '*.dll' | Where-Object { -not (_Keep $_.Name) }
+    if ($leftover) { throw "bin\ 仍残留未重排的 DLL：$($leftover.Name -join ', ')" }
+    $libCount = (Get-ChildItem -LiteralPath $libDir -File -Filter '*.dll').Count
+    if ($libCount -eq 0) { throw 'lib\ 为空，重排失败' }
+    $binCount = (Get-ChildItem -LiteralPath $binDir -File).Count
+    Write-Host "  [OK] bin\ 有 $binCount 个文件，lib\ 有 $libCount 个 DLL" -ForegroundColor Green
 }
 
 # ============================================================
@@ -424,6 +454,29 @@ function Invoke-Tests {
     & $dotnetExe run --project $e2eProj -c Release "-p:WpfPublishDir=$publishDir"
     if ($LASTEXITCODE -ne 0) {
         throw "端到端测试失败（退出码 $LASTEXITCODE）"
+    }
+
+    # 真行覆盖率（opt-in）：dotnet-coverage 采集 e2e + wpf 的真实执行行，
+    # 合并生成报告。之前 tmp/verification 那个是 IL 可达性（假的），
+    # 这个才是「哪些行真被测试跑过」。需要全局工具 dotnet-coverage。
+    if ($Coverage) {
+        $covExe = Join-Path $env:USERPROFILE '.dotnet/tools/dotnet-coverage.exe'
+        if (-not (Test-Path -LiteralPath $covExe)) {
+            Write-Host '  [WARN] 未安装 dotnet-coverage，跳过覆盖率。' -ForegroundColor Yellow
+            Write-Host '         安装：dotnet tool install --global dotnet-coverage' -ForegroundColor Gray
+        } else {
+            Write-Host '=== 真行覆盖率 (e2e + wpf) ===' -ForegroundColor Cyan
+            $covE2e = Join-Path $buildRoot '../coverage-e2e.xml'
+            $covWpf = Join-Path $buildRoot '../coverage-wpf.xml'
+            $covMerged = Join-Path $buildRoot '../coverage-merged.xml'
+            $env:DOTNET_COVERAGE_NOLOGO = '1'
+            & $covExe collect -o $covE2e -f cobertura -- $dotnetExe run `
+                --project $e2eProj -c Release "-p:WpfPublishDir=$publishDir"
+            & $covExe collect -o $covWpf -f cobertura -- $dotnetExe run `
+                --project (Join-Path $root 'src/tests/wpf/WpfFunctionalTests.csproj') -c Release
+            & $covExe merge $covE2e $covWpf -o $covMerged -f cobertura
+            Write-Host "  报告: $covMerged" -ForegroundColor Gray
+        }
     }
 }
 

@@ -172,28 +172,25 @@ WPF 功能测试（需要先 `dotnet publish` 出 `tmp/build/publish/TuPigVNC.dl
 dotnet run --project src/tests/wpf/WpfFunctionalTests.csproj -c Release
 ```
 
-> 一次跑完原生 + WPF 全部测试：`pwsh ./build.ps1 -Test`。
+> 一次跑完原生 + WPF 全部测试：`build.cmd -Test`。
 
 ### 3.1 测量代码覆盖率
 
-覆盖率测量器用 IL 调用图可达性分析（只用 SDK 自带程序集，不联网拉包）：
+用 [dotnet-coverage](https://learn.microsoft.com/dotnet/core/additional-tools/dotnet-coverage)
+采集**真实执行行覆盖**（不是方法可达性——方法被调到不等于行为正确）：
 
 ```bat
-dotnet run --project tmp/verification/coverage/Coverage.csproj -c Release
+dotnet tool install --global dotnet-coverage
+build.cmd -Test -Coverage
 ```
 
-报告写到 `tmp/verification/coverage-report.md`。统计口径说明：
+跑 e2e + wpf 两个测试程序集，合并生成 `tmp/coverage-merged.xml`（Cobertura 格式）。
+统计口径：只算业务类，排除编译器生成类（`<>c`、`<...>d__` 等）和测试程序集自身。
 
-- 只算**有 IL 体的真实方法**，排除 P/Invoke 声明和 abstract 方法。
-- 排除编译器生成的样板：自动属性访问器、事件订阅器、record 的
-  `Equals`/`GetHashCode`/`PrintMembers`/`Deconstruct`、XAML 的
-  `IComponentConnector.Connect` 转发。
-- 反射场景（`Activator.CreateInstance`、`nameof` + `GetProperty`）
-  靠扫描测试源码里的类型/成员名补充。
-
-当前基线：**99.15%（350/353）**。未覆盖的 3 个是系统文件对话框
-（`NativeFileDialog` 两个方法，需要真实弹窗交互，自动化测试不操作）
-和 `UiSettings` 的合成构造函数（编译器产物）。
+> 历史教训：早期 `tmp/verification/coverage` 用的是「IL 调用图可达性」——
+> 方法被调到就算覆盖，哪怕断言是空的。它把「`new VncSession()` + 反射调私有
+> 方法」也算成覆盖，所以号称 99%，真实功能却是坏的（连服务器 3 秒断）。
+> 现在改用真实行覆盖，数字诚实反映「哪些代码真的被测试跑过」。
 
 ### 4. 构建安装包（可选）
 

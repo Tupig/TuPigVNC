@@ -81,6 +81,7 @@ internal static partial class Program
             Run("设置页六个分类", TestSettingsTabs);
             Run("关于页版本与更新入口", TestAboutPage);
             Run("更新说明格式化", TestReleaseVersionFormatting);
+            Run("设置值纯函数（URL/显示器/等级）", TestSettingsPureHelpers);
             Run("更新下载按钮资格", TestUpdateDownloadEligibility);
             Run("记录操作面板", TestRecordPanels);
             Run("认证面板两列布局", TestAuthPanelLayout);
@@ -466,6 +467,43 @@ internal static partial class Program
         var fallback = fallbackObj.Cast<object>().ToList();
         Expect("空说明有兜底", fallback.Count == 1 && TextOf(fallback[0]) == "该版本没有提供更新说明。",
                TextOf(fallback[0]));
+    }
+
+    /// <summary>
+    /// 设置相关的纯函数：ExtractFirstUrl / ParseMonitorIndices / IsLevel。
+    /// 这些是 UI 事件处理器内部用到的值解析，纯逻辑无副作用，最容易
+    /// 也是最该补测的覆盖率缺口。
+    /// </summary>
+    private static void TestSettingsPureHelpers()
+    {
+        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+
+        // ExtractFirstUrl：从文本里揪第一个 http(s) 链接，遇空白/括号/方括号截断。
+        var extract = typeof(MainWindow).GetMethod("ExtractFirstUrl", flags)!;
+        Expect("提取 https 链接",
+            (string?)extract.Invoke(null, new[] { "详见 https://example.com/x 说明" }) == "https://example.com/x",
+            (string?)extract.Invoke(null, new[] { "详见 https://example.com/x 说明" }) ?? "");
+        Expect("提取 http 链接（无 https 时）",
+            (string?)extract.Invoke(null, new[] { "see http://a.b/c" }) == "http://a.b/c");
+        Expect("右括号前截断",
+            (string?)extract.Invoke(null, new[] { "(https://a.b/c)" }) == "https://a.b/c");
+        Expect("无链接返回 null", extract.Invoke(null, new[] { "没有链接" }) is null);
+
+        // IsLevel：设置等级是单个 0-9 数字。
+        var isLevel = typeof(MainWindow).GetMethod("IsLevel", flags)!;
+        Expect("IsLevel 接受 \"5\"", (bool)isLevel.Invoke(null, new[] { "5" })!);
+        Expect("IsLevel 拒绝 \"10\"", !(bool)isLevel.Invoke(null, new[] { "10" })!);
+        Expect("IsLevel 拒绝空", !(bool)isLevel.Invoke(null, new[] { "" })!);
+        Expect("IsLevel 拒绝字母", !(bool)isLevel.Invoke(null, new[] { "a" })!);
+
+        // ParseMonitorIndices：逗号分隔的显示器编号（1 起），去重、过滤非法。
+        var parseMon = typeof(MainWindow).GetMethod("ParseMonitorIndices", flags)!;
+        int[] Parse(string? s) => (int[])parseMon.Invoke(null, new object?[] { s })!;
+        Expect("显示器解析 \"1,2,3\"", Parse("1,2,3").SequenceEqual(new[] { 1, 2, 3 }));
+        Expect("显示器去重 \"1,1,2\"", Parse("1,1,2").SequenceEqual(new[] { 1, 2 }));
+        Expect("显示器过滤非法 \"0,1,99\"", Parse("0,1,99").SequenceEqual(new[] { 1 }));
+        Expect("显示器空输入为空数组", Parse("").Length == 0);
+        Expect("显示器 null 为空数组", Parse(null).Length == 0);
     }
 
     private static void TestUpdateDownloadEligibility()
