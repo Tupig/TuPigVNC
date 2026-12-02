@@ -64,6 +64,13 @@ public partial class SessionWindow : Window
     private readonly DispatcherTimer _resizeTimer;
     private string _fullscreenNotice = "";
     internal string? TerminationError { get; private set; }
+
+    /// <summary>
+    /// 会话因致命错误结束时，这条错误是否值得自动重连。
+    /// 网络断线→true；协议/认证/安全类型不支持→false（重试也没用，
+    /// 只会变成死循环）。见 <see cref="Services.ReconnectPolicy.IsRetryable"/>。
+    /// </summary>
+    internal bool TerminationRetryable { get; private set; }
     private ushort _buttons;
     private (int X, int Y) _lastPoint;
 
@@ -215,6 +222,7 @@ public partial class SessionWindow : Window
             if (fatal)
             {
                 TerminationError = message;
+                TerminationRetryable = Services.ReconnectPolicy.IsRetryable(message);
                 Close();
             }
         }));
@@ -349,6 +357,9 @@ public partial class SessionWindow : Window
         }
         catch (Exception ex)
         {
+            // 必须写日志：渲染异常会关窗，主窗口随后自动重连，日志里
+            // 只剩「连接成功」没有任何错误，排查时完全看不出是渲染崩了。
+            RunLog.Error($"渲染失败（窗口将关闭并重连）：{ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
             TerminationError = "显示失败：" + ex.Message;
             StatusText.Text = TerminationError;
             Close();

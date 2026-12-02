@@ -414,6 +414,17 @@ function Invoke-Tests {
     if ($LASTEXITCODE -ne 0) {
         throw "WPF 功能测试失败（退出码 $LASTEXITCODE）"
     }
+
+    # 端到端测试：真连接进程内假 RFB 服务器、真收帧、回读像素、
+    # 真实点击、量布局。这是唯一能抓住「测试全绿但功能是坏的」的防线——
+    # 上面的功能测试用的是未连接会话 + 反射调私有方法，覆盖不到协议、
+    # 渲染和真实交互。必须跑本轮刚发布的产物，否则测的是旧 DLL。
+    Write-Host '=== 端到端测试 (e2e) ===' -ForegroundColor Cyan
+    $e2eProj = Join-Path $root 'src/tests/e2e/E2ETests.csproj'
+    & $dotnetExe run --project $e2eProj -c Release "-p:WpfPublishDir=$publishDir"
+    if ($LASTEXITCODE -ne 0) {
+        throw "端到端测试失败（退出码 $LASTEXITCODE）"
+    }
 }
 
 # ============================================================

@@ -74,6 +74,11 @@ internal sealed class SharingService : IDisposable
         if (IsRunning)
             return "共享已经在运行了。";
 
+        // 启动前先探端口：已经被别的程序占用就明确报错，别等启动后
+        // 靠进程是否退出来猜（端口被占时服务端会继续跑但不监听）。
+        if (IsPortListening(port))
+            return $"端口 {port} 已被其他程序占用，换一个端口再试。";
+
         // VNC 传统认证只认 8 字节密码，超长部分会被静默截断——
         // 与其让用户以为设了长密码，不如在 UI 层就明确拦住。
         if (Encoding.UTF8.GetByteCount(password) > 8)
@@ -83,12 +88,24 @@ internal sealed class SharingService : IDisposable
         {
             "-noconsole",
             $"PortNumber={port}",
+            // 显式关掉托盘图标：无交互桌面（服务/远程会话）下创建托盘
+            // 线程可能失败，且托盘对共享毫无用处。也避免它去抢一个
+            // 根本不存在的系统托盘。
+            "ShowTrayIcon=0",
+            // 只监听回环 + 本机地址，不要绑到所有网卡上暴露出去。
+            // 用户如果确实要对外共享，应该用 SSH 隧道或防火墙规则，
+            // 而不是让 VNC 服务端直接监听公网。
+            "LocalHost=1",
         };
 
-        // 有密码就传 DES 混淆后的十六进制。TigerVNC 用这种方式把口令
-        // 交给服务端，比明文参数好，但也不是强加密——真正的机密性靠
-        // 连接层的 RSA-AES/TLS。
-        if (!string.IsNullOrEmpty(password))
+        // 没设密码时必须显式关掉认证——否则服务端默认要求 VncAuth，
+        // 客户端连上来会因为「要密码但没密码」握手失败。
+        if (string.IsNullOrEmpty(password))
+            args.Add("SecurityTypes=None");
+        else
+            // 有密码就传 DES 混淆后的十六进制。TigerVNC 用这种方式把口令
+            // 交给服务端，比明文参数好，但也不是强加密——真正的机密性靠
+            // 连接层的 RSA-AES/TLS。
             args.Add($"Password={ObfuscatePassword(password)}");
 
         // 只读共享：服务端用 -ViewOnly 跳过键鼠事件。
@@ -111,15 +128,43 @@ internal sealed class SharingService : IDisposable
             if (_process is null)
                 return "启动被控端失败：系统未能创建进程。";
 
-            // 等一小会儿看它有没有秒退（端口被占、参数错都会立刻退）。
-            if (_process.WaitForExit(600))
-                return $"被控端启动后立即退出（退出码 {_process.ExitCode}），端口可能已被占用。";
-
-            return null;
+            // 不能只靠 WaitForExit 猜：端口被占用时 ManagedListener 只记
+            // 日志、进程继续跑但永远不接受连接——WaitForExit 会一直为
+            // false，用户以为共享开好了，实际连不上。必须主动探测端口
+            // 是否真的在监听；退出和「在跑但不监听」都要明确报错。
+            var deadline = Environment.TickCount64 + 3000;
+            while (Environment.TickCount64 < deadline)
+            {
+                if (_process.HasExited)
+                    return $"被控端启动后立即退出（退出码 {_process.ExitCode}），端口可能已被占用。";
+                if (IsPortListening(port))
+                    return null;
+                Thread.Sleep(100);
+            }
+            return $"被控端已启动但没有监听端口 {port}，端口可能已被其他程序占用。";
         }
         catch (Exception ex)
         {
             return $"启动被控端失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// 探测本机端口是否已经有程序在监听。
+    /// 用 TCP 连接试探：连得上说明有监听者，连不上说明没起来。
+    /// </summary>
+    private static bool IsPortListening(int port)
+    {
+        try
+        {
+            using var client = new TcpClient();
+            var task = client.ConnectAsync(IPAddress.Loopback, port);
+            if (!task.Wait(500)) return false;
+            return client.Connected;
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 

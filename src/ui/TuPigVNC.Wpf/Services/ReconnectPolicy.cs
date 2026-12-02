@@ -47,4 +47,61 @@ internal sealed class ReconnectPolicy
 
     /// <summary>用户手动重连或连接成功后复位，下一次断线重新从 2 秒开始。</summary>
     public void Reset() => _attempts = 0;
+
+    /// <summary>
+    /// 判断一条断线错误是否值得自动重连。
+    ///
+    /// 只有<strong>网络层</strong>的断线才值得重试（连接被重置、超时、
+    /// 管道断开、流结束）。协议错误、认证失败、安全类型不匹配这类
+    /// 「服务器本身就不支持我们」的错误，重试多少次结果都一样——
+    /// 用户看到的只会是「连上 → 断 → 重连」的死循环，而不是可操作的提示。
+    ///
+    /// 之前这里不区分，任何 fatal 错误都重连，导致连到只提供私有安全类型
+    /// 的服务器（如 Apple Remote Desktop 的 30-36）时无限重连。
+    /// </summary>
+    public static bool IsRetryable(string? error)
+    {
+        if (string.IsNullOrWhiteSpace(error)) return false;
+        var e = error.ToLowerInvariant();
+
+        // 不可重试：协议 / 认证 / 安全类型 / 不支持——重试也是同样结果。
+        // 这些关键词来自原生 reportError 和 CConnection 抛出的消息。
+        string[] permanent =
+        {
+            "security",        // No matching security types
+            "authentication",  // 认证失败
+            "auth",            // auth_error / auth_cancelled
+            "protocol",        // unknown protocol error / 协议损坏
+            "unknown message", // Unknown message type N（服务器发私有扩展）
+            "not supported",   // 不支持
+            "unsupported",
+            "certificate",     // 证书
+            "hostkey",         // SSH 主机密钥
+            "fingerprint",     // 指纹
+            "证书",
+            "不支持",
+        };
+        foreach (var kw in permanent)
+            if (e.Contains(kw, StringComparison.Ordinal)) return false;
+
+        // 可重试：网络层断线。这里用「包含」而不是穷举，因为不同平台
+        // 的 socket 错误文案不同；只要不是上面的永久错误，就当成网络抖动。
+        string[] transient =
+        {
+            "end of stream",
+            "connection reset",
+            "connection closed",
+            "connection aborted",
+            "broken pipe",
+            "timed out",
+            "timeout",
+            "网络",
+        };
+        foreach (var kw in transient)
+            if (e.Contains(kw, StringComparison.Ordinal)) return true;
+
+        // 兜底：未知错误按可重试处理（保守——宁可多试一次，也不吞掉
+        // 本可恢复的瞬时故障）。永久错误已经在上面被拦掉了。
+        return true;
+    }
 }

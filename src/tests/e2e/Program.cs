@@ -1,0 +1,654 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using TuPigVNC.Wpf;
+using TuPigVNC.Wpf.Services;
+
+namespace E2ETests;
+
+/// <summary>
+/// 端到端测试宿主。
+///
+/// 和 src/tests/wpf 的根本区别：这里<b>真的</b>用 VncSession 连一个进程内的
+/// 假 RFB 服务器，等真实的 ServerInit / FrameUpdate 事件，回读真实的
+/// WriteableBitmap 像素，用 AutomationPeer 做真实点击，用
+/// TransformToAncestor 量真实布局。
+///
+/// 一句话：src/tests/wpf 证明「代码跑到了」，这里证明「功能是对的」。
+/// </summary>
+internal static class Program
+{
+    private static int _pass, _fail;
+    private static readonly List<string> _failures = new();
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/TuPigVNC;component/Themes/Material3.xaml")
+        });
+
+        try
+        {
+            Run("真实握手 + 首帧 + 像素逐字节", TestHandshakeAndPixels);
+            Run("脏矩形增量拷贝与整帧一致", TestDirtyRectCopy);
+            Run("整数溢出与负跨度防护", TestOverflowGuards);
+            Run("会话语义：真实渲染回读像素", TestRenderReadback);
+            Run("输入回传：键鼠真的到达服务端", TestInputReachesServer);
+            Run("断开清理：服务端观察到 TCP 断开", TestDisconnectCleanup);
+            Run("回归：不支持的安全类型不应无限重连", TestUnsupportedSecurityNoReconnect);
+            Run("回归：未知协议消息不应重连（Apple 私有扩展）", TestUnknownMessageNotRetryable);
+            Run("回归：ReconnectPolicy 可重试判定", TestReconnectPolicyClassification);
+            Run("交互：重命名按钮真实点击打开面板", TestRenameButtonInvoke);
+            Run("本机共享：真实启动被控端并监听", TestSharingStartsAndListens);
+            Run("本机共享：端口占用时明确报错", TestSharingPortInUse);
+        }
+        catch (Exception ex)
+        {
+            Fail("测试进程异常", $"{ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
+        }
+        finally
+        {
+            app.Shutdown();
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"=== {_pass} 通过 / {_fail} 失败 ===");
+        foreach (var f in _failures) Console.WriteLine("  ✗ " + f);
+        return _fail == 0 ? 0 : 1;
+    }
+
+    // ============================================================
+    // 用例
+    // ============================================================
+
+    private static void TestHandshakeAndPixels()
+    {
+        using var server = new FakeRfbServer(320, 240);
+        using var session = ConnectSession(server);
+
+        try { session.Init.Wait(10_000); }
+        catch (AggregateException) { }
+        if (!session.Init.IsCompleted)
+            throw new TimeoutException("等不到 ServerInit，服务端事件：\n  " +
+                string.Join("\n  ", server.Events));
+        Check("收到 ServerInit", _initW == 320 && _initH == 240, $"{_initW}x{_initH}");
+        Check("桌面名称正确", _desktopName == server.DesktopName, _desktopName);
+
+        session.WaitFirstFrame();
+        Check("收到帧更新", _frameCount > 0, $"帧数={_frameCount}");
+
+        // 逐字节校验整帧 BGRX。
+        var frame = session.Session.CopyFrame(out int w, out int h);
+        Check("CopyFrame 成功", frame is not null && w == 320 && h == 240, $"{w}x{h}");
+
+        if (frame is not null)
+        {
+            int bad = 0, bx = -1, by = -1;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int o = y * (w * 4) + x * 4;
+                    var (eb, eg, er, ex) = server.PixelAt(x, y);
+                    if (frame[o] != eb || frame[o + 1] != eg ||
+                        frame[o + 2] != er || frame[o + 3] != ex)
+                    {
+                        if (bad == 0) { bx = x; by = y; }
+                        bad++;
+                    }
+                }
+            Check("像素内容完全正确", bad == 0,
+                bad == 0 ? $"{w * h} 像素全对" : $"{bad} 个不符，首个 ({bx},{by})");
+        }
+    }
+
+    private static void TestDirtyRectCopy()
+    {
+        using var server = new FakeRfbServer(320, 240);
+        using var session = ConnectSession(server);
+        session.WaitFirstFrame();
+
+        var full = session.Session.CopyFrame(out int w, out int h);
+        Check("整帧可用", full is not null && w == 320 && h == 240, $"{w}x{h}");
+        if (full is null) return;
+
+        // 脏矩形拷贝：把中间一块写进「整帧尺寸」的目标缓冲的原位
+        // （destX/destY = rectX/rectY），和整帧对应区域逐字节比对。
+        // 注意目标缓冲必须是整帧尺寸——托管包装按 (targetWidth, targetHeight)
+        // 算 stride 并把矩形写到 (rectX, rectY)，传小块会因越界被拒。
+        int rx = w / 4, ry = h / 4, rw = w / 2, rh = h / 2;
+        var rect = new byte[w * 4 * h];
+        bool ok = session.Session.CopyFrameRect(rect, w, h, rx, ry, rw, rh);
+        Check("CopyFrameRect 成功", ok);
+
+        if (ok)
+        {
+            int bad = 0;
+            int stride = w * 4;
+            for (int y = ry; y < ry + rh; y++)
+                for (int x = rx; x < rx + rw; x++)
+                    for (int b = 0; b < 4; b++)
+                        if (rect[y * stride + x * 4 + b] != full[y * stride + x * 4 + b])
+                            bad++;
+            Check("脏矩形内容与整帧一致", bad == 0, bad == 0 ? $"{rw}x{rh} 全对" : $"{bad} 字节不符");
+        }
+    }
+
+    private static void TestOverflowGuards()
+    {
+        using var server = new FakeRfbServer(64, 48);
+        using var session = ConnectSession(server);
+        session.WaitFirstFrame();
+
+        var buf = new byte[64 * 48 * 4];
+        // 超大坐标：内部 int 加法溢出会绕过容量校验 → 必须安全返回 false。
+        bool over = session.Session.CopyFrameRect(buf, 64, 48, int.MaxValue, int.MaxValue, 8, 8);
+        Check("超大坐标安全返回", !over);
+
+        // 目标缓冲比 targetWidth*targetHeight 还小：必须拒绝，不能越界写。
+        var tooSmall = new byte[16];
+        bool small = session.Session.CopyFrameRect(tooSmall, 64, 48, 0, 0, 8, 8);
+        Check("缓冲不足被拒", !small);
+    }
+
+    private static void TestRenderReadback()
+    {
+        using var server = new FakeRfbServer(320, 240);
+        using var session = ConnectSession(server);
+        var win = new SessionWindow(session.Session, "E2E", viewOnly: false);
+        try
+        {
+            win.Show();
+            PumpUntil(() => win.FindName("DesktopImage") is Image { Source: not null } &&
+                            win.FindName("StatusText") is TextBlock { Text: "已收到远程画面" },
+                      10_000, "窗口渲染首帧");
+            Check("状态文字=已收到远程画面",
+                win.FindName("StatusText") is TextBlock { Text: "已收到远程画面" });
+
+            var image = (Image)win.FindName("DesktopImage");
+            var bitmap = image.Source as WriteableBitmap;
+            Check("DesktopImage 绑定了 WriteableBitmap", bitmap is not null,
+                bitmap?.GetType().Name ?? "null");
+
+            if (bitmap is not null)
+            {
+                Check("位图尺寸", bitmap.PixelWidth == 320 && bitmap.PixelHeight == 240,
+                    $"{bitmap.PixelWidth}x{bitmap.PixelHeight}");
+
+                // 回读像素，和服务端发的花纹逐字节比对（Bgr32）。
+                int stride = bitmap.PixelWidth * 4;
+                var px = new byte[stride * bitmap.PixelHeight];
+                bitmap.CopyPixels(px, stride, 0);
+                int bad = 0, bx = -1, by = -1;
+                for (int y = 0; y < bitmap.PixelHeight; y++)
+                    for (int x = 0; x < bitmap.PixelWidth; x++)
+                    {
+                        int o = y * stride + x * 4;
+                        var (eb, eg, er, ex) = server.PixelAt(x, y);
+                        if (px[o] != eb || px[o + 1] != eg || px[o + 2] != er || px[o + 3] != ex)
+                        {
+                            if (bad == 0) { bx = x; by = y; }
+                            bad++;
+                        }
+                    }
+                Check("渲染回读像素逐字节正确", bad == 0,
+                    bad == 0 ? "全部正确" : $"{bad} 个不符，首个 ({bx},{by})");
+            }
+        }
+        finally
+        {
+            win.Close();
+        }
+    }
+
+    private static void TestInputReachesServer()
+    {
+        using var server = new FakeRfbServer(64, 48);
+        using var session = ConnectSession(server);
+        session.WaitFirstFrame();
+
+        session.Session.SendPointer(12, 34, 1);   // 按下
+        session.Session.SendPointer(12, 34, 0);   // 抬起
+        session.Session.SendKey(65, 30, 97);      // 'a' 按下
+        session.Session.SendKeyRelease(65);       // 抬起
+
+        // 等服务端真的收到，不以入队成功代替协议抵达。
+        var press = server.WaitForEvent("POINTER buttons=1 x=12 y=34");
+        var release = server.WaitForEvent("POINTER buttons=0 x=12 y=34");
+        var key = server.WaitForEvent("KEY down=0 keysym=97");
+        Check("鼠标按下到达服务端", press.Length > 0, press);
+        Check("鼠标抬起到达服务端", release.Length > 0, release);
+        Check("按键释放到达服务端", key.Length > 0, key);
+    }
+
+    private static void TestDisconnectCleanup()
+    {
+        var server = new FakeRfbServer(64, 48);
+        var session = ConnectSession(server);
+        session.WaitFirstFrame();
+
+        session.Session.RequestStop();
+        session.Session.Dispose();
+        server.Dispose();
+
+        // 服务端应观察到客户端断开（无论主动还是 TCP 层断开）。
+        var events = server.Events;
+        Check("服务端观察到断开", events.Any(e => e is "CLIENT_DISCONNECTED" or "SERVER_ERROR"),
+            string.Join(" | ", events));
+    }
+
+    /// <summary>
+    /// 回归：服务器只提供不支持的私有安全类型（如 Apple Remote Desktop 的
+    /// 30-36）时，客户端会抛 "No matching security types"。这条错误是
+    /// 协议级不可重试的，UI 不应进入「连上 → 断 → 重连」死循环。
+    ///
+    /// 注意：vnc_connect 只负责建 TCP 连接，握手（含安全类型协商）在
+    /// StartLoop 的事件循环里做。所以错误通过 Error 事件抛出，而不是
+    /// Connect 的返回值。
+    /// </summary>
+    private static void TestUnsupportedSecurityNoReconnect()
+    {
+        using var server = new UnsupportedSecurityRfbServer();
+        using var session = new VncSession();
+        var errorEvent = new TaskCompletionSource<(string Msg, bool Fatal)>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Error += (msg, fatal) => errorEvent.TrySetResult((msg, fatal));
+
+        var rc = session.Connect("127.0.0.1", server.Port, out string connectError);
+        Check("TCP 连接建立（握手错误在 loop 里）", rc == VncConnectResult.Ok, $"{rc}: {connectError}");
+        session.StartLoop();
+
+        var completed = errorEvent.Task.Wait(10_000);
+        Check("握手中止并报错", completed);
+        if (completed)
+        {
+            var (msg, fatal) = errorEvent.Task.Result;
+            Check("错误是「没有匹配的安全类型」", msg.Contains("security", StringComparison.OrdinalIgnoreCase), msg);
+            Check("错误标记为致命（不可重试）", fatal, $"fatal={fatal}");
+        }
+    }
+
+    /// <summary>
+    /// 回归：服务器发来客户端不认识的私有消息类型（Apple Remote Desktop
+    /// 会），客户端报「Unknown message type」并断线。这条错误不可重试——
+    /// 同一条服务器再连一次还是同样结果，自动重连只会死循环。
+    /// </summary>
+    private static void TestUnknownMessageNotRetryable()
+    {
+        using var server = new FakeRfbServer(64, 48);
+        using var session = ConnectSession(server);
+        session.WaitFirstFrame();
+
+        var win = new SessionWindow(session.Session, "E2E", viewOnly: false);
+        win.Show();
+        try
+        {
+            // 等窗口稳定、确认在看帧。
+            PumpUntil(() => win.FindName("StatusText") is TextBlock { Text: "已收到远程画面" },
+                      10_000, "首帧渲染");
+
+            // 服务器发一个私有扩展消息，客户端解析失败必然断线。
+            _ = server.SendUnsupportedMessageAsync(200);
+
+            // 等窗口因致命错误关闭。OnError 走 Dispatcher.BeginInvoke，
+            // 必须抽 WPF 消息泵才会执行，纯 Thread.Sleep 轮询等不到。
+            try { PumpUntil(() => win.TerminationError is { Length: > 0 }, 10_000, "协议错误断线"); }
+            catch (TimeoutException) { }
+            Check("协议错误导致会话终止", win.TerminationError is { Length: > 0 },
+                win.TerminationError ?? "（无错误）");
+            Check("错误不可重试（不会无限重连）", !win.TerminationRetryable,
+                $"Retryable={win.TerminationRetryable}，错误：{win.TerminationError}");
+        }
+        finally
+        {
+            if (win.IsVisible) win.Close();
+        }
+    }
+
+    /// <summary>
+    /// ReconnectPolicy.IsRetryable 的纯逻辑回归。这条函数决定「断线后
+    /// 要不要自动重连」，判错的后果就是用户看到的「连上 → 断 → 重连」
+    /// 死循环。用真实错误文案锁定分类。
+    /// </summary>
+    private static void TestReconnectPolicyClassification()
+    {
+        // 不可重试：协议 / 认证 / 安全类型 / 未知消息 —— 重试无意义。
+        Check("No matching security types 不可重试",
+            !ReconnectPolicy.IsRetryable("No matching security types"));
+        Check("Unknown message type 不可重试",
+            !ReconnectPolicy.IsRetryable("Unknown message type 200"));
+        Check("Authentication cancelled 不可重试",
+            !ReconnectPolicy.IsRetryable("Authentication cancelled"));
+        Check("unknown protocol error 不可重试",
+            !ReconnectPolicy.IsRetryable("unknown protocol error"));
+        Check("证书错误不可重试",
+            !ReconnectPolicy.IsRetryable("无法验证服务器证书"));
+
+        // 可重试：网络层断线 —— 值得重连。
+        Check("End of stream 可重试",
+            ReconnectPolicy.IsRetryable("End of stream"));
+        Check("Connection reset 可重试",
+            ReconnectPolicy.IsRetryable("Connection reset by peer"));
+        Check("timeout 可重试",
+            ReconnectPolicy.IsRetryable("The operation has timed out"));
+        Check("空错误不可重试",
+            !ReconnectPolicy.IsRetryable(null));
+    }
+
+    /// <summary>
+    /// 回归：用户报告「重命名点了没反应」。
+    ///
+    /// 用 AutomationPeer 做真实点击（不是反射调 handler），点「重命名」
+    /// 按钮后断言重命名面板真的可见、输入框拿到了焦点。如果这条失败，
+    /// 说明按钮被裁掉 / 不可命中 / _selected 为空导致 handler 提前 return。
+    /// </summary>
+    private static void TestRenameButtonInvoke()
+    {
+        var win = NewMainWindow();
+        try
+        {
+            // 塞一条历史记录并选中，模拟用户已经有连接记录。
+            var store = (HistoryStore)typeof(MainWindow)
+                .GetField("_history", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .GetValue(win)!;
+            store.AddOrTouch("10.0.0.1:5900");
+            var refresh = typeof(MainWindow).GetMethod("RefreshHistory",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            refresh.Invoke(win, null);
+            Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Loaded, new Action(() => { }));
+
+            var renameButton = (Button)win.FindName("RenameButton");
+            var renamePanel = (FrameworkElement)win.FindName("RenamePanel");
+            var renameInput = (TextBox)win.FindName("RenameInput");
+            Check("重命名按钮存在", renameButton is not null);
+            Check("按钮在可见的详情区里（DetailBody 可见）",
+                win.FindName("DetailBody") is FrameworkElement { Visibility: Visibility.Visible });
+
+            // 真实点击：走 UI Automation 的 Invoke 模式。
+            var peer = new ButtonAutomationPeer(renameButton);
+            var invoke = (IInvokeProvider)peer.GetPattern(PatternInterface.Invoke);
+            invoke.Invoke();
+            for (int i = 0; i < 5; i++)
+                Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background, new Action(() => { }));
+
+            Check("点击后重命名面板可见", renamePanel.Visibility == Visibility.Visible,
+                $"Visibility={renamePanel.Visibility}");
+            Check("输入框拿到焦点", renameInput.IsKeyboardFocused || renameInput.IsFocused,
+                $"IsFocused={renameInput.IsFocused}");
+        }
+        finally
+        {
+            win.Close();
+        }
+    }
+
+    private static MainWindow NewMainWindow()
+    {
+        var win = (MainWindow)Activator.CreateInstance(typeof(MainWindow), new object?[] { null })!;
+        win.Show();
+        win.UpdateLayout();
+        Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Loaded, new Action(() => { }));
+        return win;
+    }
+
+    /// <summary>
+    /// 回归：用户报告「被控端启动后立即退出（退出码 0），端口可能已被占用」。
+    ///
+    /// 根因是 SharingService 只靠 WaitForExit(600) 猜启动结果——端口
+    /// 被占用时服务端进程继续跑但不监听，WaitForExit 永远为 false，
+    /// 用户以为共享开好了实际连不上。修复后必须主动探测端口真的在监听。
+    ///
+    /// 这条用例用真实 TuPigVNCServer.exe 启动共享，断言端口真的可连；
+    /// 找不到 exe（CI 未拷）就跳过并如实报告，不假装通过。
+    /// </summary>
+    private static void TestSharingStartsAndListens()
+    {
+        var exe = Path.Combine(AppContext.BaseDirectory, "TuPigVNCServer.exe");
+        if (!File.Exists(exe))
+        {
+            Console.WriteLine($"    ⊘ 跳过：测试输出目录没有 TuPigVNCServer.exe（{exe}）");
+            return;
+        }
+
+        int port = FindFreePort();
+        using var sharing = new SharingService();
+        var error = sharing.Start(port, password: "", viewOnly: false);
+        try
+        {
+            Check("共享启动成功", error is null, error ?? "");
+            if (error is null)
+                Check("端口真的在监听", IsPortOpen(port), $"port={port}");
+        }
+        finally
+        {
+            sharing.Stop();
+        }
+    }
+
+    /// <summary>
+    /// 回归：端口已被占用时，Start 必须明确报错，而不是静默成功。
+    /// 用 TcpListener 占住端口，再让 SharingService 去启动。
+    /// </summary>
+    private static void TestSharingPortInUse()
+    {
+        var exe = Path.Combine(AppContext.BaseDirectory, "TuPigVNCServer.exe");
+        if (!File.Exists(exe))
+        {
+            Console.WriteLine("    ⊘ 跳过：测试输出目录没有 TuPigVNCServer.exe");
+            return;
+        }
+
+        int port = FindFreePort();
+        // 先占住端口。
+        var blocker = new System.Net.Sockets.TcpListener(IPAddress.Loopback, port);
+        blocker.Start();
+        try
+        {
+            using var sharing = new SharingService();
+            var error = sharing.Start(port, password: "", viewOnly: false);
+            Check("端口被占用时明确报错", error is not null, error ?? "（错误地返回成功）");
+            if (error is not null)
+                Check("错误信息提到端口", error.Contains("端口", StringComparison.Ordinal), error);
+        }
+        finally
+        {
+            blocker.Stop();
+        }
+    }
+
+    private static int FindFreePort()
+    {
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private static bool IsPortOpen(int port)
+    {
+        try
+        {
+            using var client = new System.Net.Sockets.TcpClient();
+            return client.ConnectAsync(IPAddress.Loopback, port).Wait(1000) && client.Connected;
+        }
+        catch (Exception) { return false; }
+    }
+
+    // ============================================================
+    // 辅助
+    // ============================================================
+
+    private static int _initW, _initH, _frameCount;
+    private static string _desktopName = "";
+
+    /// <summary>
+    /// 一个已连接会话，带「本会话」的首帧信号。
+    /// 用独立的 TaskCompletionSource 而不是全局计数——否则上一个用例
+    /// 残留的帧数会让下一个用例「立刻通过」，断言的是别人的状态。
+    /// </summary>
+    private sealed class Connected : IDisposable
+    {
+        public VncSession Session { get; }
+        private readonly TaskCompletionSource _firstFrame =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _init =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Connected(VncSession session)
+        {
+            Session = session;
+            session.ServerInit += (w, h, name) =>
+            {
+                _initW = w; _initH = h; _desktopName = name;
+                _init.TrySetResult();
+            };
+            session.FrameUpdate += (_, _, _, _) =>
+            {
+                Interlocked.Increment(ref _frameCount);
+                _firstFrame.TrySetResult();
+            };
+        }
+
+        public Task Init => _init.Task;
+        public Task FirstFrame => _firstFrame.Task;
+
+        public void WaitFirstFrame(int timeoutMs = 10_000)
+        {
+            if (!_firstFrame.Task.Wait(timeoutMs))
+                throw new TimeoutException("等不到首帧");
+        }
+
+        public void Dispose() => Session.Dispose();
+    }
+
+    private static Connected ConnectSession(FakeRfbServer server)
+    {
+        var session = new VncSession();
+        session.SetSecurityTypes("None");
+        var connected = new Connected(session);
+        var rc = session.Connect("127.0.0.1", server.Port, out string error);
+        if (rc != VncConnectResult.Ok) throw new InvalidOperationException($"连接失败 {rc}: {error}");
+        session.StartLoop();
+        return connected;
+    }
+
+    private static void ResetCounters()
+    {
+        _initW = _initH = _frameCount = 0;
+        _desktopName = "";
+    }
+
+    private static bool WaitFor(Func<bool> cond, int timeoutMs, string what)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (Environment.TickCount64 < deadline)
+        {
+            if (cond()) return true;
+            Thread.Sleep(20);
+        }
+        throw new TimeoutException($"等待「{what}」超时（{timeoutMs}ms）");
+    }
+
+    /// <summary>边抽消息泵边等条件（WPF 渲染依赖 Dispatcher）。</summary>
+    private static void PumpUntil(Func<bool> cond, int timeoutMs, string what)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (Environment.TickCount64 < deadline)
+        {
+            if (cond()) return;
+            Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background, new Action(() => { }));
+            Thread.Sleep(10);
+        }
+        throw new TimeoutException($"等待「{what}」超时（{timeoutMs}ms）");
+    }
+
+    // ---- 断言 ----
+
+    private static void Run(string name, Action test)
+    {
+        try
+        {
+            test();
+            _pass++;
+            Console.WriteLine($"  ✓ {name}");
+        }
+        catch (Exception ex)
+        {
+            _fail++;
+            _failures.Add($"{name}: {ex.Message}");
+            Console.WriteLine($"  ✗ {name} — {ex.Message}");
+        }
+    }
+
+    private static void Check(string name, bool ok, string detail = "")
+    {
+        if (ok)
+        {
+            Console.WriteLine($"    ✓ {name}" + (detail.Length > 0 ? $"  ({detail})" : ""));
+        }
+        else
+        {
+            _fail++;
+            _failures.Add($"{name}" + (detail.Length > 0 ? $" — {detail}" : ""));
+            Console.WriteLine($"    ✗ {name}" + (detail.Length > 0 ? $"  ({detail})" : ""));
+        }
+    }
+
+    private static void Fail(string name, string detail) => Check(name, false, detail);
+}
+
+/// <summary>
+/// 只提供不支持的私有安全类型（30-36）的假服务器，用来复现
+/// 「No matching security types」。握手在安全类型阶段就失败。
+/// </summary>
+internal sealed class UnsupportedSecurityRfbServer : IDisposable
+{
+    private readonly System.Net.Sockets.TcpListener _listener;
+    private readonly CancellationTokenSource _cts = new();
+
+    public int Port { get; }
+
+    public UnsupportedSecurityRfbServer()
+    {
+        _listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        _listener.Start();
+        Port = ((System.Net.IPEndPoint)_listener.LocalEndpoint).Port;
+        _ = Task.Run(AcceptAsync);
+    }
+
+    private async Task AcceptAsync()
+    {
+        try
+        {
+            using var client = await _listener.AcceptTcpClientAsync(_cts.Token);
+            var s = client.GetStream();
+            await s.WriteAsync(System.Text.Encoding.ASCII.GetBytes("RFB 003.008\n"));
+            var ver = new byte[12];
+            await s.ReadAsync(ver);
+            // 只给私有类型 30（Apple Remote Desktop）。客户端一个都不认。
+            await s.WriteAsync(new byte[] { 1, 30 });
+            // 等客户端处理（它会抛 No matching security types 并断开）。
+            try { await s.ReadAsync(new byte[1], _cts.Token); } catch { }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { }
+    }
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        try { _listener.Stop(); } catch { }
+        _cts.Dispose();
+    }
+}

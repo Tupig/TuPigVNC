@@ -528,10 +528,21 @@ public partial class MainWindow : Window
                     if (remote.TerminationError is { Length: > 0 } reason)
                     {
                         SetStatus("连接中断", "ErrBrush");
-                        ShowError("远程会话已中断：" + reason);
-                        // 断线（不是用户主动断开）才按配置重连；
-                        // 主动断开或关闭工作台都不该自动连回去。
-                        if (reconnectOnError) _ = TryReconnectAsync(server);
+                        // 只有网络层断线才值得重连。协议/认证/安全类型
+                        // 不支持这类错误重试也是同样结果，自动重连只会
+                        // 变成「连上 → 断 → 重连」的死循环。给用户明确
+                        // 提示，让他们自己判断，而不是无限重连。
+                        if (remote.TerminationRetryable)
+                        {
+                            ShowError("远程会话已中断：" + reason);
+                            if (reconnectOnError) _ = TryReconnectAsync(server);
+                        }
+                        else
+                        {
+                            ShowError("无法建立远程会话：" + reason
+                                + "\n服务器可能不支持当前协议版本或安全类型，请核对服务器配置。");
+                            SetStatus("连接失败", "ErrBrush");
+                        }
                     }
                     else
                     {
@@ -1759,13 +1770,22 @@ public partial class MainWindow : Window
     private void History_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_refreshing) return;
-        _selected = HistoryList.SelectedItem as HistoryEntry;
+        var selected = HistoryList.SelectedItem as HistoryEntry;
+        // 选择没真的变（例如重命名输入框抢焦点引起的伪 SelectionChanged）
+        // 就不要刷新详情——RefreshDetail 会无条件收起重命名/删除面板，
+        // 把用户刚点开的面板又关掉，表现就是「点了没反应」。
+        if (ReferenceEquals(selected, _selected)) return;
+        _selected = selected;
         if (!_connecting && _selected is not null) ServerInput.Text = _selected.Host;
-        RefreshDetail();
+        RefreshDetail(resetEditors: true);
     }
-    private void RefreshDetail()
+    private void RefreshDetail(bool resetEditors = false)
     {
-        RenamePanel.Visibility = DeletePanel.Visibility = Visibility.Collapsed;
+        // 只有用户真的切换记录 / 点取消时才收起重命名、删除面板。
+        // 布局变化（打开面板让窗口变高 → SizeChanged → RefreshHistory）
+        // 也会走到这里，若无条件收起，就会把用户刚点开的面板又关掉，
+        // 表现就是「点了没反应」。
+        if (resetEditors) RenamePanel.Visibility = DeletePanel.Visibility = Visibility.Collapsed;
         DetailBody.Visibility = _selected is null ? Visibility.Collapsed : Visibility.Visible;
         DetailName.Text = _selected?.Name ?? "选择一条连接记录";
         DetailHost.Text = _selected?.Host ?? "在左侧选择记录，查看详情。";
@@ -1806,7 +1826,7 @@ public partial class MainWindow : Window
         RefreshHistory();
         Notice("名称已修改，只影响这条连接记录。");
     }
-    private void RecordCancel_Click(object sender, RoutedEventArgs e) => RefreshDetail();
+    private void RecordCancel_Click(object sender, RoutedEventArgs e) => RefreshDetail(resetEditors: true);
     private void Delete_Click(object sender, RoutedEventArgs e)
     { RenamePanel.Visibility = Visibility.Collapsed; DeletePanel.Visibility = Visibility.Visible; DeleteCancel.Focus(); }
     private void DeleteConfirm_Click(object sender, RoutedEventArgs e)
