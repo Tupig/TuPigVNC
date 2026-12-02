@@ -1830,6 +1830,9 @@ public partial class MainWindow : Window
         // 明确动作，面板该收——否则用户点完保存看到面板还挂着，
         // 以为没保存成功。
         RenamePanel.Visibility = Visibility.Collapsed;
+        // 顺手复位错误提示（对称于 Rename_Click 的重置），避免旧错误
+        // 样式残留到下次打开面板。
+        RenameError.Visibility = Visibility.Collapsed;
         RefreshHistory();
         Notice("名称已修改，只影响这条连接记录。");
     }
@@ -1850,6 +1853,10 @@ public partial class MainWindow : Window
         }
         _deleted = removed;
         _selected = null;
+        // 删除成功必须收起面板：此时 _selected 已被 RefreshHistory 改成
+        // 下一条记录，而 DeletePanel 还开着——用户再点一次「删除」就会
+        // 删掉下一条，且没有二次确认。这是数据丢失级风险。
+        DeletePanel.Visibility = Visibility.Collapsed;
         RefreshHistory();
         Notice("记录已删除，可以撤销这次删除。", true);
     }
@@ -1883,12 +1890,15 @@ public partial class MainWindow : Window
             return;
         }
         _deleted = null;
+        DeletePanel.Visibility = Visibility.Collapsed;
         RefreshHistory();
         Notice("已恢复连接记录。");
     }
     private bool SaveHistorySafe()
     {
-        try { _history.Save(); return true; }
+        // Save() 返回 false 表示「载入失败，跳过写盘」——没写就是没成功，
+        // 不能返回 true 让界面提示「已保存」而磁盘没动。
+        try { return _history.Save(); }
         catch (Exception ex) { Debug.WriteLine($"[history] 保存失败：{ex.GetType().Name}"); return false; }
     }
     private void Notice(string text, bool undo = false)

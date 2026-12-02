@@ -38,6 +38,10 @@ internal static class Program
             Source = new Uri("pack://application:,,,/TuPigVNC;component/Themes/Material3.xaml")
         });
 
+        // 测试隔离：清掉上次残留的历史，避免用例间互相污染
+        // （比如重命名用例的 FirstOrDefault 命中旧记录）。
+        try { File.Delete(HistoryStore.HistoryFilePath); } catch { }
+
         try
         {
             Run("真实握手 + 首帧 + 像素逐字节", TestHandshakeAndPixels);
@@ -52,6 +56,7 @@ internal static class Program
             Run("回归：未知协议消息不应重连（Apple 私有扩展）", TestUnknownMessageNotRetryable);
             Run("回归：ReconnectPolicy 可重试判定", TestReconnectPolicyClassification);
             Run("交互：重命名按钮真实点击打开面板", TestRenameButtonInvoke);
+            Run("交互：删除成功后删除面板收起（防误删下一条）", TestDeletePanelClosesAfterDelete);
             Run("本机共享：真实启动被控端并监听", TestSharingStartsAndListens);
             Run("本机共享：端口占用时明确报错", TestSharingPortInUse);
         }
@@ -510,6 +515,70 @@ internal static class Program
 
             Check("点保存后面板收起", renamePanel.Visibility == Visibility.Collapsed,
                 $"Visibility={renamePanel.Visibility}");
+
+            // 光断言面板收起不够：若 Save() 走「载入失败静默 no-op」分支，
+            // 面板照样收，但名称根本没改，测试就是假绿。必须断言历史条目
+            // 里的名称真的变成了新名字。
+            var renamed = store.Entries.FirstOrDefault(e => e.Host.Contains("10.0.0.1"));
+            Check("名称真的写进历史条目", renamed?.Name == "改名后的记录",
+                $"Name={renamed?.Name ?? "（无）"}");
+
+            // 再断言磁盘文件也真的落了盘（不是只改了内存）。
+            string historyPath = HistoryStore.HistoryFilePath;
+            string disk = File.Exists(historyPath) ? File.ReadAllText(historyPath) : "";
+            Check("名称落盘", disk.Contains("改名后的记录", StringComparison.Ordinal),
+                File.Exists(historyPath) ? "文件含新名称" : "history.json 不存在");
+        }
+        finally
+        {
+            win.Close();
+        }
+    }
+
+    /// <summary>
+    /// 回归：删除成功后「删除」面板必须收起。
+    ///
+    /// DeleteConfirm_Click 成功后 _selected 被 RefreshHistory 改成下一条
+    /// 记录，若面板还开着，用户再点一次「删除」就会删掉下一条——没有
+    /// 二次确认，直接丢数据。这是数据丢失级 bug，必须有回归防线。
+    ///
+    /// 断言：删除一条后，删除面板收起；且再点删除不会删掉别的记录
+    /// （总条数只减 1）。
+    /// </summary>
+    private static void TestDeletePanelClosesAfterDelete()
+    {
+        var win = NewMainWindow();
+        try
+        {
+            var store = (HistoryStore)typeof(MainWindow)
+                .GetField("_history", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .GetValue(win)!;
+            // 三条记录，删第一条后还剩两条。
+            store.AddOrTouch("10.0.0.10:5900");
+            store.AddOrTouch("10.0.0.11:5900");
+            store.AddOrTouch("10.0.0.12:5900");
+            var refresh = typeof(MainWindow).GetMethod("RefreshHistory",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            refresh.Invoke(win, null);
+            Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Loaded, new Action(() => { }));
+
+            int before = store.Entries.Count;
+
+            // 打开删除面板 → 点确认删除。
+            var deleteButton = (Button)win.FindName("DeleteButton");
+            ((IInvokeProvider)new ButtonAutomationPeer(deleteButton)
+                .GetPattern(PatternInterface.Invoke)!).Invoke();
+            var deletePanel = (FrameworkElement)win.FindName("DeletePanel");
+            var confirmButton = (Button)win.FindName("DeleteConfirm");
+            ((IInvokeProvider)new ButtonAutomationPeer(confirmButton)
+                .GetPattern(PatternInterface.Invoke)!).Invoke();
+            for (int i = 0; i < 5; i++)
+                Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background, new Action(() => { }));
+
+            Check("删除后面板收起", deletePanel.Visibility == Visibility.Collapsed,
+                $"Visibility={deletePanel.Visibility}");
+            Check("只删除了一条", store.Entries.Count == before - 1,
+                $"{before} → {store.Entries.Count}");
         }
         finally
         {

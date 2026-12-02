@@ -112,14 +112,21 @@ internal sealed class HistoryStore
         }
     }
 
-    /// <summary>原子写入历史文件。</summary>
-    public void Save()
+    /// <summary>
+    /// 原子写入历史文件。返回 true 表示确实落盘了。
+    ///
+    /// 为什么要有返回值：载入失败（_loadFailed）时会跳过保存以免覆盖
+    /// 原文件——但这不是「成功」。调用方若把它当成功，就会提示「已保存」
+    /// 并收起面板，而磁盘根本没动，用户的修改静默丢失。必须把「没写」
+    /// 如实告诉调用方。
+    /// </summary>
+    public bool Save()
     {
         // 上次读取失败时列表不完整，写回去等于删掉用户的历史。
         if (_loadFailed)
         {
             Debug.WriteLine("[history] 载入失败，跳过保存以免覆盖原文件");
-            return;
+            return false;
         }
 
         string path = _filePath;
@@ -129,6 +136,7 @@ internal sealed class HistoryStore
 
         using var _ = new HistoryLock();
         SaveLocked();
+        return true;
     }
 
     /// <summary>已存在则累加次数并置顶，否则插入新记录。</summary>
