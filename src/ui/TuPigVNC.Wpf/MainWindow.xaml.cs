@@ -1812,6 +1812,7 @@ public partial class MainWindow : Window
         RenamePanel.Visibility = Visibility.Visible;
         RenameInput.Text = _selected.Name;
         RenameError.Text = "";
+        RenameError.Visibility = Visibility.Collapsed;
         RenameInput.Focus();
         RenameInput.SelectAll();
     }
@@ -1819,10 +1820,16 @@ public partial class MainWindow : Window
     {
         if (_selected is null) return;
         string name = RenameInput.Text.Trim();
-        if (name.Length == 0) { RenameError.Text = "名称不能为空。"; RenameInput.Focus(); return; }
+        if (name.Length == 0) { RenameError.Text = "名称不能为空。"; RenameError.Visibility = Visibility.Visible; RenameInput.Focus(); return; }
         string oldName = _selected.Name;
         _selected.Name = name;
-        if (!SaveHistorySafe()) { _selected.Name = oldName; RenameError.Text = "保存失败，名称没有修改。"; return; }
+        if (!SaveHistorySafe()) { _selected.Name = oldName; RenameError.Text = "保存失败，名称没有修改。"; RenameError.Visibility = Visibility.Visible; return; }
+        // 保存成功必须收起重命名面板。RefreshHistory() 末尾调的是
+        // RefreshDetail()（无参，resetEditors=false），它故意不收面板
+        // （防止布局变化把刚打开的面板关掉）。此处是「保存完成」的
+        // 明确动作，面板该收——否则用户点完保存看到面板还挂着，
+        // 以为没保存成功。
+        RenamePanel.Visibility = Visibility.Collapsed;
         RefreshHistory();
         Notice("名称已修改，只影响这条连接记录。");
     }

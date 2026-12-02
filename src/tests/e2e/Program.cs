@@ -360,7 +360,11 @@ internal static class Program
         VncLogSink.Install();
 
         string logPath = RunLog.LogFilePath;
-        long before = File.Exists(logPath) ? new FileInfo(logPath).Length : 0;
+        // 按**行数**快照，不能按字节长度——FileInfo.Length 是字节，
+        // string.Length 是字符，中文日志 1 字符=3 字节，两者单位不同，
+        // 用字节偏移切字符会切出乱码且逻辑恒假（flaky 根源）。
+        int linesBefore = File.Exists(logPath)
+            ? File.ReadAllLines(logPath).Length : 0;
 
         using var server = new FakeRfbServer(64, 48);
         using var session = ConnectSession(server);
@@ -370,8 +374,10 @@ internal static class Program
         string added = "";
         WaitFor(() =>
         {
-            string all = File.Exists(logPath) ? File.ReadAllText(logPath) : "";
-            added = all.Length > before ? all[(int)before..] : "";
+            string[] all = File.Exists(logPath) ? File.ReadAllLines(logPath) : Array.Empty<string>();
+            added = all.Length > linesBefore
+                ? string.Join("\n", all.Skip(linesBefore))
+                : "";
             return added.Contains("[VncSession]", StringComparison.Ordinal);
         }, 5_000, "核心日志写入文件");
 
@@ -491,6 +497,19 @@ internal static class Program
                 $"Visibility={renamePanel.Visibility}");
             Check("输入框拿到焦点", renameInput.IsKeyboardFocused || renameInput.IsFocused,
                 $"IsFocused={renameInput.IsFocused}");
+
+            // 改个名再点「保存」——保存成功后面板必须收起。
+            // 之前 RenameSave_Click 只调 RefreshHistory()（末尾 RefreshDetail
+            // 无参、故意不收面板），导致点完保存面板还挂着，用户以为没保存。
+            renameInput.Text = "改名后的记录";
+            var saveButton = (Button)win.FindName("RenameSave");
+            var savePeer = new ButtonAutomationPeer(saveButton);
+            ((IInvokeProvider)savePeer.GetPattern(PatternInterface.Invoke)).Invoke();
+            for (int i = 0; i < 5; i++)
+                Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background, new Action(() => { }));
+
+            Check("点保存后面板收起", renamePanel.Visibility == Visibility.Collapsed,
+                $"Visibility={renamePanel.Visibility}");
         }
         finally
         {
