@@ -1965,14 +1965,13 @@ public partial class MainWindow : Window
         _draft.RemoteResize = _configuration.GetBoolean("RemoteResize") ?? true;
 
         // 选定显示器：配置里存的是 1 起的序号，反推回 Device 名。
+        // 无条件先清空：旧配置可能没写这一项，残留上一次的选中项会让
+        // 用户以为「全部显示器全屏」选的是全部，实际只铺一块屏。
         var monitorIndices = ParseMonitorIndices(_configuration.Get("FullScreenSelectedMonitors"));
-        if (monitorIndices.Length > 0)
-        {
-            _draft.SelectedMonitors.Clear();
-            foreach (int index in monitorIndices)
-                if (index <= _monitors.Count)
-                    _draft.SelectedMonitors.Add(_monitors[index - 1].Device);
-        }
+        _draft.SelectedMonitors.Clear();
+        foreach (int index in monitorIndices)
+            if (index >= 1 && index <= _monitors.Count)
+                _draft.SelectedMonitors.Add(_monitors[index - 1].Device);
 
         // 快捷键修饰键：从逗号分隔的名字反推回四个勾选状态。
         // 配置里没有这个键时保留界面默认值（Ctrl+Alt），不能清成「全部不勾」——

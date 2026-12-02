@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -42,7 +43,10 @@ internal sealed class ClipboardBridge : IDisposable
     private bool _remoteWrite;
     private bool _receivedRemote;
     private bool _hasFocus = true;
-    private bool _disposed;
+    // Dispose 在 UI 线程写，OnRemoteAnnounce/OnRemoteRequest 在网络线程读。
+    // volatile 保证读到最新值，省得最坏情况下多投递一次 BeginInvoke
+    // （lambda 里还会再查一次，不会出错，但严格说是 data race）。
+    private volatile bool _disposed;
 
     /// <summary>
     /// 最近一次由远端写入本机剪贴板的内容哈希。
@@ -168,6 +172,16 @@ internal sealed class ClipboardBridge : IDisposable
         // 开头就 `if (!(flags & clipboardUTF8)) return;`——只带 HTML/RTF
         // 位的 Provide 会被整条丢弃，连纯文本都进不了对端剪贴板，
         // 往 Notepad 粘贴是空的。所以文本必须单独发，富格式只当增强。
+        //
+        // 换行必须规范成 LF：Windows 剪贴板（CF_UNICODETEXT）按约定用 CRLF，
+        // 而 CMsgWriter::writeClientCutText 第一行就是
+        //   if (strchr(str, '\r')) throw std::invalid_argument(...)
+        // ——「不支持扩展剪贴板」的服务器（ARD、老 TightVNC）走这条 else 分支，
+        // 复制任意多行文本就抛异常 → 核心 reportError(fatal) → 直接断线。
+        // 单行文本不触发，所以很容易漏测。
+        // 注意：支持 clipboardProvide 的服务器走 convertCRLF（要 CRLF），
+        // 这里只规范化送进 SendClipboard 的这份，两条路径互不影响。
+        text = NormalizeLineEndings(text);
         RunLog.Debug($"剪贴板→远端 发送 {text.Length} 字符："
             + (text.Length > 40 ? text[..40] + "…" : text));
         _session.SendClipboard(text);
@@ -189,34 +203,53 @@ internal sealed class ClipboardBridge : IDisposable
             if (data is null) return;
 
             // HTML 优先（网页复制最常见的富格式）。
-            if (data.GetDataPresent(DataFormats.Html))
+            //
+            // 必须取原始字节，不能先取 string 再编码回去：CF_HTML 是带
+            // 版本头的字节流（StartFragment/EndFragment 是**字节**偏移），
+            // WPF 把 string 还给你时已经用某种编码解过一次，再按 UTF-8
+            // 编回去就是双重编码——中文 HTML 直接乱码，偏移也错位。
+            // MemoryStream / byte[] 才是原样字节，两种类型都要认。
+            if (data.GetDataPresent(DataFormats.Html)
+                && TryGetRawBytes(data, DataFormats.Html) is { Length: > 0 } html)
             {
-                // WPF 的 HTML 是 CF_HTML（带版本头），远端能直接识别。
-                if (data.GetData(DataFormats.Html) is string html && html.Length > 0)
-                {
-                    byte[] bytes = Encoding.UTF8.GetBytes(html);
-                    _session.SendClipboardData(VncSession.ClipboardHtml, bytes);
-                }
+                _session.SendClipboardData(VncSession.ClipboardHtml, html);
             }
 
-            // RTF 次之（Word 等办公软件）。
-            // 为什么用 Latin1 而不是 ASCII：RTF 里可能有原始高位字节
-            // （é、带重音的拉丁字母等），ASCII 会把它们全压成 '?'，
-            // 远端拿到损坏的 RTF。Latin1 原样保留 0..255。
+            // RTF 次之（Word 等办公软件）。同样取原始字节：RTF 里可能有
+            // 原始高位字节（é、带重音的拉丁字母），走 string 往返会被
+            // 转码破坏。取不到字节时才退回 Latin1（原样保留 0..255）。
             if (data.GetDataPresent(DataFormats.Rtf))
             {
-                if (data.GetData(DataFormats.Rtf) is string rtf && rtf.Length > 0)
-                {
-                    byte[] bytes = Encoding.Latin1.GetBytes(rtf);
-                    _session.SendClipboardData(VncSession.ClipboardRtf, bytes);
-                }
+                if (TryGetRawBytes(data, DataFormats.Rtf) is { Length: > 0 } rtf)
+                    _session.SendClipboardData(VncSession.ClipboardRtf, rtf);
+                else if (data.GetData(DataFormats.Rtf) is string rtfText && rtfText.Length > 0)
+                    _session.SendClipboardData(VncSession.ClipboardRtf, Encoding.Latin1.GetBytes(rtfText));
             }
         }
         catch (Exception ex)
         {
-            // 剪贴板被占用或格式读取失败时静默跳过（纯文本已发过）。
-            Debug.WriteLine($"[clipboard] 富格式发送失败：{ex.GetType().Name}");
+            // 剪贴板被占用或格式读取失败时跳过（纯文本已发过）。
+            // 记进日志而不是只写 Debug：发布版排查「富格式没同步」时
+            // Debug 输出根本看不到。
+            RunLog.Warn($"剪贴板→远端 富格式发送失败：{ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 从剪贴板数据对象取某格式的原始字节。WPF 对 CF_HTML / RTF 这类
+    /// 「自定义格式」可能返回 <c>MemoryStream</c>、<c>byte[]</c> 或
+    /// <c>string</c>；前两者是原样字节，后者已经过一次编码转换。
+    /// 取不到原样字节时返回 null，调用方自行决定怎么降级。
+    /// </summary>
+    private static byte[]? TryGetRawBytes(IDataObject data, string format)
+    {
+        object? raw = data.GetData(format);
+        return raw switch
+        {
+            MemoryStream ms => ms.ToArray(),
+            byte[] bytes => bytes,
+            _ => null,
+        };
     }
 
     private void OnRemoteClipboard(string text)
@@ -282,15 +315,67 @@ internal sealed class ClipboardBridge : IDisposable
         }
     }
 
-    private static string? GetLocalText()
+    /// <summary>
+    /// 把 CRLF / 单独 CR 统一成 LF。
+    ///
+    /// Windows 剪贴板（CF_UNICODETEXT）按约定用 CRLF，而
+    /// <c>CMsgWriter::writeClientCutText</c> 第一行就拒绝任何 '\r'
+    /// （抛 std::invalid_argument）。「不支持扩展剪贴板」的服务器走
+    /// 这条 else 分支，不规范化就是复制多行文本必定断线。
+    ///
+    /// 单独 CR（老 Mac 风格）也一并转成 LF：协议层只认 LF，留 CR
+    /// 一样会触发上面的异常。
+    /// </summary>
+    internal static string NormalizeLineEndings(string text) =>
+        text.Replace("\r\n", "\n").Replace('\r', '\n');
+
+    /// <summary>OpenClipboard 被别的程序占用（ERROR_ACCESS_DENIED）的 HRESULT。</summary>
+    /// 用 static readonly 而非 const：const 会被内联进调用方程序集，
+    /// 测试工程引用的发布 DLL 里就查不到这个符号（CS0117）。
+    internal static readonly int ClipbrdCantOpen = unchecked((int)0x800401D0);
+
+    /// <summary>
+    /// 访问系统剪贴板，遇到「被别人占着」时退避重试。
+    ///
+    /// Windows 的剪贴板是全局单例资源：只要任意进程调了 OpenClipboard
+    /// 还没 CloseClipboard，其他进程就会拿到 ERROR_ACCESS_DENIED。剪贴板
+    /// 管理器、RDP 客户端、杀毒软件都会短暂持有它。不重试的话，用户在这
+    /// 种时刻复制/粘贴就是直接失败——这不是理论问题，实机必现。
+    ///
+    /// 总等待时间控制在 ~150ms：够跨过一次典型的短暂占用，又不会让
+    /// UI 线程卡到用户能感知。长期被占用（例如剪贴板管理器死循环）时
+    /// 仍然放弃，交给调用方决定怎么提示。
+    /// </summary>
+    internal static T WithClipboardRetry<T>(Func<T> access, int attempts = 5)
+    {
+        int delay = 10; // 10 + 20 + 30 + 40 = 100ms 退避
+        for (int i = 0; ; i++)
+        {
+            try
+            {
+                return access();
+            }
+            catch (COMException ex) when (ex.HResult == ClipbrdCantOpen && i < attempts - 1)
+            {
+                Thread.Sleep(delay);
+                delay += 10;
+            }
+        }
+    }
+
+    private static string? GetLocalText() => WithClipboardRetry(() =>
     {
         var data = Clipboard.GetDataObject();
         return data is not null && data.GetDataPresent(DataFormats.UnicodeText)
             ? data.GetData(DataFormats.UnicodeText) as string
             : null;
-    }
+    });
 
-    private static void SetLocalText(string text) => Clipboard.SetText(text);
+    private static void SetLocalText(string text) => WithClipboardRetry(() =>
+    {
+        Clipboard.SetText(text);
+        return true;
+    });
 
     public void Dispose()
     {

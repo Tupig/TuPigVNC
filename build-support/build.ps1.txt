@@ -156,28 +156,13 @@ function Invoke-NativeConfigure {
     # CMakeLists / *.cmake 变了，`cmake --build` 会自己触发重配。
     # 所以除非是全新构建（没有 CMakeCache.txt），不需要手动跑 configure。
     #
-    # 但有一个例外必须强制重配：TUPIGVNC_PUBLISH_DIR 是 CACHE 变量，
-    # 一旦写进 cache 就锁死——ninja 的自动重配**不携带** build.ps1 里
-    # 的 -D 参数，所以错值会永远跟着（安装包 Source 指向不存在的目录）。
-    # 这里读一下 cache，路径和期望不一致就删掉它触发重配。
+    # 但必须强制重配的例外：-D 参数是 CACHE 变量，一旦写进 cache 就锁死
+    # ——ninja 的自动重配**不携带** build.ps1 里的 -D 参数，所以错值会
+    # 永远跟着（安装包 Source 指向不存在的目录、改了编译选项却不生效）。
+    # 这里把整个参数表算个哈希存进 .build-args.sha256 比对，任何 -D 变化
+    # 都会触发重配。
     $cacheFile = Join-Path $nativeBuildDir 'CMakeCache.txt'
-    if (Test-Path -LiteralPath $cacheFile) {
-        $expected = (ConvertTo-CMakePath $publishDir)
-        $cached = Select-String -LiteralPath $cacheFile -Pattern '^TUPIGVNC_PUBLISH_DIR:PATH=(.*)$' |
-            ForEach-Object { $_.Matches[0].Groups[1].Value }
-        if ($cached -eq $expected) {
-            Write-Host '=== 原生构建已配置，跳过 configure（ninja 自动检测变更）===' -ForegroundColor DarkGray
-            return
-        }
-        Write-Host "=== 发布目录配置过期（cache=$cached，期望=$expected），强制重配 ===" -ForegroundColor Yellow
-        # 删掉 cache 里的这一项，让 -D 重新生效。
-        $content = Get-Content -LiteralPath $cacheFile -Raw
-        $content = [regex]::Replace($content,
-            '^TUPIGVNC_PUBLISH_DIR:PATH=.*$', "TUPIGVNC_PUBLISH_DIR:PATH=", 'Multiline')
-        Set-Content -LiteralPath $cacheFile -Value $content -NoNewline
-    }
-
-    Write-Host '=== 配置原生构建 ===' -ForegroundColor Cyan
+    $stampFile = Join-Path $nativeBuildDir '.build-args.sha256'
 
     # CMake 参数值统一转正斜杠，否则反斜杠会被当成转义序列
     $cmakeArgs = @(
@@ -214,10 +199,40 @@ function Invoke-NativeConfigure {
         "-DTUPIGVNC_PUBLISH_DIR=$(ConvertTo-CMakePath $publishDir)"
     )
 
+    # 参数表哈希：换了编译器 / 依赖路径 / 构建类型等任何 -D 都算过期。
+    $argsHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
+        [Text.Encoding]::UTF8.GetBytes(($cmakeArgs -join "`n"))))
+
+    if (Test-Path -LiteralPath $cacheFile) {
+        $expected = (ConvertTo-CMakePath $publishDir)
+        $cached = Select-String -LiteralPath $cacheFile -Pattern '^TUPIGVNC_PUBLISH_DIR:PATH=(.*)$' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value }
+        $cachedArgs = if (Test-Path -LiteralPath $stampFile) {
+            (Get-Content -LiteralPath $stampFile -Raw).Trim()
+        } else { '' }
+
+        if ($cached -eq $expected -and $cachedArgs -eq $argsHash) {
+            Write-Host '=== 原生构建已配置，跳过 configure（ninja 自动检测变更）===' -ForegroundColor DarkGray
+            return
+        }
+        Write-Host "=== 配置已过期（发布目录或 -D 参数变化），强制重配 ===" -ForegroundColor Yellow
+        # 清掉 cache 里的发布目录，让 -D 重新生效（-U 之外再兜一次，
+        # 兼容旧 cache 没有 -U 处理的历史状态）。
+        $content = Get-Content -LiteralPath $cacheFile -Raw
+        $content = [regex]::Replace($content,
+            '^TUPIGVNC_PUBLISH_DIR:PATH=.*$', "TUPIGVNC_PUBLISH_DIR:PATH=", 'Multiline')
+        Set-Content -LiteralPath $cacheFile -Value $content -NoNewline
+    }
+
+    Write-Host '=== 配置原生构建 ===' -ForegroundColor Cyan
+
     & $cmakeExe @cmakeArgs
     if ($LASTEXITCODE -ne 0) {
         throw "CMake 配置失败（退出码 $LASTEXITCODE）"
     }
+
+    # 配置成功后再写哈希：失败了不能留下「已配置」的假象。
+    Set-Content -LiteralPath $stampFile -Value $argsHash -NoNewline
 }
 
 function Invoke-NativeBuild {
@@ -544,14 +559,18 @@ try {
             Step '目录重排' { Restructure-PublishLayout }
             Step '产物校验' { Test-PublishOutput }
         }
+        # -Target Core 只编核心、不发布 WPF。后面两步都依赖完整的发布
+        # 产物（测试要加载 TuPigVNC.dll，安装包要 publish\bin\ 下的 exe），
+        # 只编核心会拿旧产物，结果不可信。提前拒绝，别让用户等到一半
+        # 才看到「缺少配置后的安装脚本」这种和真实原因无关的报错。
+        if ($Target -eq 'Core' -and ($Test -or $Installer)) {
+            $which = if ($Test -and $Installer) { '-Test 和 -Installer' }
+                     elseif ($Test) { '-Test' } else { '-Installer' }
+            throw "-Target Core 不能和 $which 一起用：这两步都需要完整的 WPF 发布产物，" +
+                  "只编核心会用到旧 DLL 或找不到 exe。改用 -Target Wpf $which 或直接不加 -Target。"
+        }
+
         if ($Test) {
-            # -Target Core 只编核心、不发布 WPF，但 WPF 功能测试要加载
-            # 发布目录里的 TuPigVNC.dll——那样跑的是上次的旧产物，结果
-            # 不可信（假通过）。明确拒绝这个组合，别让人以为测过了。
-            if ($Target -eq 'Core') {
-                throw "-Target Core 不能和 -Test 一起用：WPF 功能测试需要完整的发布产物，" +
-                      "只编核心会加载旧 DLL。改用 -Target Wpf -Test 或 -Test。"
-            }
             Step '自动化测试' { Invoke-Tests }
         }
         if ($Installer) {

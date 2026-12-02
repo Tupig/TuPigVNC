@@ -27,6 +27,10 @@ add_executable(convertlf convertlf.cxx)
 target_link_libraries(convertlf PRIVATE core GTest::gtest_main)
 gtest_discover_tests(convertlf)
 
+add_executable(clientscuttext clientscuttext.cxx)
+target_link_libraries(clientscuttext PRIVATE core GTest::gtest_main)
+gtest_discover_tests(clientscuttext)
+
 add_executable(gesturehandler gesturehandler.cxx ${CMAKE_SOURCE_DIR}/src/vncviewer/GestureHandler.cxx)
 target_link_libraries(gesturehandler PRIVATE core GTest::gtest_main)
 gtest_discover_tests(gesturehandler)

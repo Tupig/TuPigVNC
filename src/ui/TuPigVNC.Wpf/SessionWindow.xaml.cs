@@ -661,7 +661,6 @@ public partial class SessionWindow : Window
         e.Handled = true;
         _statsExpanded = !_statsExpanded;
         StatsExpanded.Visibility = _statsExpanded ? Visibility.Visible : Visibility.Collapsed;
-        if (!_statsExpanded) StatsCollapsed.Text = StatsCollapsed.Text; // 保持一行
         // 立即刷一次，别等下一秒——点了要有反馈。
         RefreshStats();
     }
@@ -1076,8 +1075,13 @@ public partial class SessionWindow : Window
 
             WindowState = WindowState.Normal;
             WindowStyle = WindowStyle.None;
-            WindowState = WindowState.Maximized;
             // 三种模式对照原版 fullscreen_on()：全部显示器 / 选定显示器 / 当前显示器。
+            //
+            // 关键：只有「当前显示器全屏」能走 Maximized。WPF 在窗口已经
+            // Maximized 之后，对 Left/Top/Width/Height 的赋值只当「还原尺寸」
+            // 缓存，不会立即改变实际位置和大小——多屏并集根本铺不满，退化成
+            // 当前屏最大化。跨屏模式必须先保持 Normal，手动定位后再确保不
+            // 被系统的最大化逻辑覆盖。
             switch (mode)
             {
                 case "全部显示器全屏":
@@ -1089,6 +1093,7 @@ public partial class SessionWindow : Window
                     break;
                 default:
                     FitToCurrentMonitor();
+                    WindowState = WindowState.Maximized;
                     break;
             }
             // 钩子装不上（被安全软件拦截等）时，系统组合键会切走本机窗口。
@@ -1154,19 +1159,18 @@ public partial class SessionWindow : Window
             // 原版语义：没选中任何屏幕就用窗口当前所在的那台。
             var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
             if (handle == IntPtr.Zero || !TryGetWorkArea(handle, out var area)) return false;
-            Left = area.Left;
-            Top = area.Top;
-            Width = area.Right - area.Left;
-            Height = area.Bottom - area.Top;
+            ApplyMonitorRect(area);
             return true;
         }
 
-        int left = chosen.Min(r => r.Left), top = chosen.Min(r => r.Top);
-        int right = chosen.Max(r => r.Right), bottom = chosen.Max(r => r.Bottom);
-        Left = left;
-        Top = top;
-        Width = Math.Max(1, right - left);
-        Height = Math.Max(1, bottom - top);
+        var bounds = new NativeRect
+        {
+            Left = chosen.Min(r => r.Left),
+            Top = chosen.Min(r => r.Top),
+            Right = chosen.Max(r => r.Right),
+            Bottom = chosen.Max(r => r.Bottom),
+        };
+        ApplyMonitorRect(bounds);
         return true;
     }
 
@@ -1205,10 +1209,31 @@ public partial class SessionWindow : Window
     {
         var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
         if (handle == IntPtr.Zero || !TryGetWorkArea(handle, out var area)) return;
-        Left = area.Left;
-        Top = area.Top;
-        Width = area.Right - area.Left;
-        Height = area.Bottom - area.Top;
+        ApplyMonitorRect(area);
+    }
+
+    /// <summary>
+    /// 把 Win32 的物理像素矩形换算成 WPF 的 DIP 再赋给 Left/Top/Width/Height。
+    ///
+    /// 进程是 PerMonitorV2（app.manifest），EnumDisplayMonitors / GetMonitorInfo
+    /// 返回的是物理像素；WPF 的窗口属性是 DIP。100% 缩放下两者相等碰巧没事，
+    /// 150% / 200% 下直接赋值会把窗口放大 1.5 / 2 倍，右边和下边跑到屏幕外。
+    /// MainWindow.GetWindowWorkArea 一直是这么换算的，这里对齐。
+    /// </summary>
+    private void ApplyMonitorRect(NativeRect area)
+    {
+        Point topLeft = new(area.Left, area.Top);
+        Point bottomRight = new(area.Right, area.Bottom);
+        var source = PresentationSource.FromVisual(this);
+        if (source?.CompositionTarget is { } target)
+        {
+            topLeft = target.TransformFromDevice.Transform(topLeft);
+            bottomRight = target.TransformFromDevice.Transform(bottomRight);
+        }
+        Left = topLeft.X;
+        Top = topLeft.Y;
+        Width = Math.Max(1, bottomRight.X - topLeft.X);
+        Height = Math.Max(1, bottomRight.Y - topLeft.Y);
     }
 
     private const int MONITOR_DEFAULTTONEAREST = 2;

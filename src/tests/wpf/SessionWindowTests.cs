@@ -180,6 +180,45 @@ internal static partial class Program
             finally { CloseSafely(win); }
         }
 
+        /// <summary>
+        /// 回归：跨显示器全屏不能被 WindowState.Maximized 吃掉。
+        ///
+        /// WPF 在窗口已 Maximized 之后，对 Left/Top/Width/Height 的赋值
+        /// 只当「还原尺寸」缓存，不会立即改变实际位置和大小。原来
+        /// Fullscreen_Click 先设 Maximized 再调 ExpandToAllMonitors，
+        /// 结果多屏并集根本铺不满，退化成当前屏最大化。
+        ///
+        /// 验证：跨屏模式下 WindowState 必须是 Normal（手动定位），
+        /// 当前屏模式下才允许 Maximized。
+        /// </summary>
+        public static void TestFullscreenCrossMonitorNotMaximized()
+        {
+            using var session = new VncSession();
+
+            // 全部显示器全屏：不能是 Maximized。
+            var all = NewWindow(session, displayMode: "全部显示器全屏");
+            try
+            {
+                InvokePrivate(all, "Fullscreen_Click", all, new RoutedEventArgs());
+                Expect("全部显示器全屏不走 Maximized",
+                       all.WindowState == WindowState.Normal, all.WindowState.ToString());
+                // 宽度应铺满整个虚拟桌面（至少大于一块屏）。
+                Expect("全部显示器全屏宽度为正", all.Width > 0, all.Width.ToString());
+            }
+            finally { CloseSafely(all); }
+
+            // 当前显示器全屏：允许 Maximized（这是等价的实现方式）。
+            var current = NewWindow(session, displayMode: "当前显示器全屏");
+            try
+            {
+                InvokePrivate(current, "Fullscreen_Click", current, new RoutedEventArgs());
+                Expect("当前显示器全屏走 Maximized",
+                       current.WindowState == WindowState.Maximized,
+                       current.WindowState.ToString());
+            }
+            finally { CloseSafely(current); }
+        }
+
         public static void TestMouseButtonMask()
         {
             // ButtonMask 是纯函数：左=1、中=2、右=4、X1=128、X2=256。

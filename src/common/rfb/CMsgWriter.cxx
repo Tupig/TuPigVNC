@@ -227,12 +227,24 @@ void CMsgWriter::writeClientCutText(const char* str)
   if (strchr(str, '\r') != nullptr)
     throw std::invalid_argument("Invalid carriage return in clipboard data");
 
-  std::string latin1(core::utf8ToLatin1(str));
+  /* 编码对称性：接收侧（CMsgReader::readServerCutText）已经做了
+     「原始字节是合法 UTF-8 就按 UTF-8 用」的检测，因为部分服务器
+     （Apple Remote Desktop / macOS 屏幕共享）直接发 UTF-8。发送侧
+     也必须同样处理，否则中文发回远端会被 utf8ToLatin1 全压成 '?'
+     ——接收能显示中文、发出去却变成问号，往返不闭环。
+
+     纯 ASCII 时 isValidUTF8 为 true、直接发原字节，和过去的 Latin-1
+     输出完全一致，对严格遵循协议的老服务器无副作用。 */
+  std::string payload;
+  if (core::isValidUTF8(str))
+    payload.assign(str);
+  else
+    payload = core::utf8ToLatin1(str);
 
   startMsg(msgTypeClientCutText);
   os->pad(3);
-  os->writeU32(latin1.size());
-  os->writeBytes((const uint8_t*)latin1.data(), latin1.size());
+  os->writeU32(payload.size());
+  os->writeBytes((const uint8_t*)payload.data(), payload.size());
   endMsg();
 }
 

@@ -109,6 +109,7 @@ internal static partial class Program
             Run("绿色版导出", ServiceTests.TestSharingExportPortable);
             Run("会话录制回放", ServiceTests.TestSessionRecorderRoundTrip);
             Run("录制文件健壮性", ServiceTests.TestSessionPlayerRejectsCorruptFiles);
+            Run("回放拖动不改变播放状态", ServiceTests.TestSessionPlayerSeekPreservesPlayState);
             Run("远程管理通道", ServiceTests.TestRemoteDeployChannels);
             Run("远程部署步骤", ServiceTests.TestRemoteDeploySteps);
 
@@ -135,6 +136,7 @@ internal static partial class Program
             Run("会话窗口错误显示", SessionWindowTests.TestRemoteError);
             Run("会话窗口缩放切换", SessionWindowTests.TestScaleToggle);
             Run("会话窗口全屏切换", SessionWindowTests.TestFullscreenToggle);
+            Run("跨屏全屏不被 Maximized 吃掉", SessionWindowTests.TestFullscreenCrossMonitorNotMaximized);
             Run("鼠标按钮掩码", SessionWindowTests.TestMouseButtonMask);
             Run("MonitorInfo 结构体布局", SessionWindowTests.TestMonitorInfoLayout);
             Run("释放所有按键", SessionWindowTests.TestReleaseAllKeys);

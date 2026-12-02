@@ -949,6 +949,40 @@ internal static partial class Program
                 Expect("标记文本", bookmarks[0] == "测试标记", bookmarks[0]);
         }
 
+        /// <summary>
+        /// 回归：暂停时拖进度条不能把播放状态偷偷改成「正在播」。
+        ///
+        /// 原来 SeekTo 无条件 _playing = true。表现是「暂停 → 拖动 →
+        /// 再点播放」，PlayPause_Click 看到 IsPlaying 为 true 走暂停分支，
+        /// 用户以为「点播放没反应/反而暂停」。
+        ///
+        /// 变异验证：把 SeekTo 的 _playing = resumePlaying 改回 true，
+        /// 这条必须失败。
+        /// </summary>
+        public static void TestSessionPlayerSeekPreservesPlayState()
+        {
+            using var temp = new TempDir();
+            string path = Path.Combine(Path.GetDirectoryName(temp.FilePath)!, "seek.tvnc");
+            using (var recorder = new SessionRecorder(path, 64, 48))
+            {
+                byte[] px = new byte[2 * 2 * 4];
+                recorder.RecordFrame(0, 0, 2, 2, px);
+                recorder.RecordFrame(10, 10, 2, 2, px);
+            }
+
+            using var player = new SessionPlayer(path);
+
+            // 未播放时 seek：传 resumePlaying=false 必须保持暂停。
+            player.SeekTo(TimeSpan.FromMilliseconds(500), resumePlaying: false);
+            Expect("暂停态 seek 后仍暂停", !player.IsPlaying);
+
+            // 播放态 seek：传 true 继续播。
+            player.Play();
+            Expect("Play 后在播", player.IsPlaying);
+            player.SeekTo(TimeSpan.FromMilliseconds(100), resumePlaying: true);
+            Expect("播放态 seek 后仍在播", player.IsPlaying);
+        }
+
         public static void TestSessionPlayerRejectsCorruptFiles()
         {
             using var temp = new TempDir();

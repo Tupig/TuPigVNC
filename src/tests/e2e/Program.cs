@@ -62,6 +62,9 @@ internal static class Program
             Run("剪贴板：远端 ServerCutText 到达客户端", TestRemoteClipboardReachesClient);
             Run("剪贴板：远端内容写入 Windows 剪贴板（完整桥接）", TestRemoteClipboardWritesSystemClipboard);
             Run("剪贴板：本机复制发送到远端", TestLocalClipboardSendsToServer);
+            Run("剪贴板：被占用时退避重试", TestClipboardRetry);
+            Run("剪贴板：换行规范化（多行不断线）", TestNormalizeLineEndings);
+            Run("剪贴板：中文发送侧 UTF-8 对称", TestChineseClipboardSendsAsUtf8);
             Run("本机共享：真实启动被控端并监听", TestSharingStartsAndListens);
             Run("本机共享：端口占用时明确报错", TestSharingPortInUse);
         }
@@ -693,6 +696,13 @@ internal static class Program
     /// </summary>
     private static void TestRemoteClipboardWritesSystemClipboard()
     {
+        if (!ClipboardAvailable())
+        {
+            Skip("剪贴板：远端内容写入 Windows 剪贴板（完整桥接）",
+                "系统剪贴板被其他程序独占（OpenClipboard 拒绝访问），本用例需要真实剪贴板");
+            return;
+        }
+
         var win = NewMainWindow();
         try
         {
@@ -744,6 +754,13 @@ internal static class Program
     /// </summary>
     private static void TestLocalClipboardSendsToServer()
     {
+        if (!ClipboardAvailable())
+        {
+            Skip("剪贴板：本机复制发送到远端",
+                "系统剪贴板被其他程序独占（OpenClipboard 拒绝访问），本用例需要真实剪贴板");
+            return;
+        }
+
         using var server = new FakeRfbServer(64, 48);
         using var session = ConnectSession(server);
         var sw = new SessionWindow(session.Session, "E2E", viewOnly: false);
@@ -771,6 +788,122 @@ internal static class Program
         {
             sw.Close();
         }
+    }
+
+    /// <summary>
+    /// 回归：多行剪贴板不能把连接搞断。
+    ///
+    /// Windows 剪贴板（CF_UNICODETEXT）按约定用 CRLF 分行；
+    /// CMsgWriter::writeClientCutText 第一行就是遇到 '\r' 抛
+    /// std::invalid_argument（「不支持扩展剪贴板」的服务器走 else 分支）。
+    /// 不规范化的话，复制任意多行文本（代码、邮件）就是稳定断线。
+    ///
+    /// 这里直接测规范化纯函数，不依赖系统剪贴板——真实剪贴板被别的程序
+    /// 占用时会走 Skip，那样「规范化被删掉」也能通过，等于没测。
+    ///
+    /// 变异验证：把 NormalizeLineEndings 改成 return text，这条必须失败。
+    /// </summary>
+    private static void TestNormalizeLineEndings()
+    {
+        // CRLF → LF（Windows 剪贴板的常态）
+        Check("CRLF 转 LF",
+            ClipboardBridge.NormalizeLineEndings("line1\r\nline2") == "line1\nline2",
+            ClipboardBridge.NormalizeLineEndings("line1\r\nline2").Replace("\n", "\\n"));
+
+        // 单独 CR → LF（老 Mac 风格）
+        Check("单独 CR 转 LF",
+            ClipboardBridge.NormalizeLineEndings("a\rb") == "a\nb",
+            ClipboardBridge.NormalizeLineEndings("a\rb").Replace("\n", "\\n"));
+
+        // 已经是 LF 的保持原样
+        Check("LF 保持不变",
+            ClipboardBridge.NormalizeLineEndings("a\nb") == "a\nb");
+
+        // 混合 + 中文：结果里不能再有任何 '\r'
+        string mixed = ClipboardBridge.NormalizeLineEndings("第一行\r\n第二行\r第三行\n");
+        Check("混合换行全部规范（无 CR）", !mixed.Contains('\r'), mixed.Replace("\n", "\\n"));
+        Check("中文内容不丢", mixed.Contains("第一行") && mixed.Contains("第三行"));
+
+        // 空串安全
+        Check("空串安全", ClipboardBridge.NormalizeLineEndings("") == "");
+    }
+
+    /// <summary>
+    /// 回归：发送侧编码必须和接收侧对称。
+    ///
+    /// 接收侧早就做了「合法 UTF-8 就按 UTF-8 用」，但发送侧原来无脑
+    /// utf8ToLatin1——中文会被压成 '?'。修复后合法 UTF-8 原样发。
+    ///
+    /// 直接调 VncSession.SendClipboard，不经过系统剪贴板，所以这条
+    /// 在任何环境下都真的跑（不像上面那两条真实剪贴板用例会被 Skip）。
+    ///
+    /// 变异验证：把 CMsgWriter::writeClientCutText 的 isValidUTF8 分支
+    /// 去掉、无条件 utf8ToLatin1，这条必须失败（服务端收到 ????）。
+    /// </summary>
+    private static void TestChineseClipboardSendsAsUtf8()
+    {
+        using var server = new FakeRfbServer(64, 48);
+        using var session = ConnectSession(server);
+        try { session.Init.Wait(10_000); } catch { }
+
+        // 中文 + 多行的组合：既要编码对，也要换行规范对。
+        session.Session.SendClipboard("中文测试\n第二行");
+
+        var evt = server.WaitForEvent("CLIPBOARD", 5_000);
+        Check("服务端收到 UTF-8 中文（不是 ????）",
+            evt.Contains("中文测试"), evt);
+        Check("中文后多行内容完整", evt.Contains("第二行"), evt);
+        Check("没有 Latin-1 兜底的问号", !evt.Contains("??"), evt);
+    }
+
+    /// <summary>
+    /// 回归：剪贴板被别的程序占用（OpenClipboard → ERROR_ACCESS_DENIED）
+    /// 时必须退避重试，而不是让同步直接失败。
+    ///
+    /// 为什么不能只靠上面两条真实剪贴板用例：它们依赖机器上的系统剪贴板
+    /// 此刻可用，被独占时会走 Skip。那样「重试逻辑被删掉」也能通过——等于
+    /// 没测。这条用注入的失败函数把重试语义钉死，和真实环境无关。
+    ///
+    /// 变异验证：把 attempts 断言改成 1 次，这条必须失败。
+    /// </summary>
+    private static void TestClipboardRetry()
+    {
+        static COMException Busy() => new("clipboard busy", ClipboardBridge.ClipbrdCantOpen);
+
+        // 1) 失败 3 次后成功 —— 必须真的重试到成功，返回正确值。
+        int calls = 0;
+        string result = ClipboardBridge.WithClipboardRetry(() =>
+        {
+            if (++calls < 4) throw Busy();
+            return "ok";
+        });
+        Check("占用 3 次后成功", result == "ok" && calls == 4, $"calls={calls}");
+
+        // 2) 一直占用 —— 用尽次数后把最后一次异常抛出去，不死循环。
+        calls = 0;
+        bool threw = false;
+        try
+        {
+            ClipboardBridge.WithClipboardRetry<string>(() => { calls++; throw Busy(); });
+        }
+        catch (COMException ex) when (ex.HResult == ClipboardBridge.ClipbrdCantOpen)
+        {
+            threw = true;
+        }
+        Check("一直占用时最终抛出", threw && calls == 5, $"throws={threw} calls={calls}");
+
+        // 3) 非占用类异常（例如格式错误）立刻抛，不该重试。
+        calls = 0;
+        threw = false;
+        try
+        {
+            ClipboardBridge.WithClipboardRetry<int>(() => { calls++; throw new InvalidOperationException("boom"); });
+        }
+        catch (InvalidOperationException)
+        {
+            threw = true;
+        }
+        Check("其他异常不重试", threw && calls == 1, $"calls={calls}");
     }
 
     private static MainWindow NewMainWindow()
@@ -982,6 +1115,36 @@ internal static class Program
             _fail++;
             _failures.Add($"{name}: {ex.Message}");
             Console.WriteLine($"  ✗ {name} — {ex.Message}");
+        }
+    }
+
+    private static void Skip(string name, string reason)
+    {
+        Console.WriteLine($"  ⊘ {name} — 跳过：{reason}");
+    }
+
+    /// <summary>
+    /// 探测系统剪贴板此刻是否可用。被测代码和测试本身都依赖真实
+    /// 系统剪贴板；机器上如果长期有程序（剪贴板管理器、RDP、安全软件）
+    /// 独占着它，OpenClipboard 会一直返回 ERROR_ACCESS_DENIED。这不是
+    /// 产品缺陷，是环境限制——明确跳过，而不是把环境问题当成回归。
+    /// </summary>
+    private static bool ClipboardAvailable()
+    {
+        try
+        {
+            // 用 GetDataObject 而不是 GetText：空剪贴板时 GetText 返回
+            // null 不抛异常，GetDataObject 才真正走 OpenClipboard。
+            _ = Clipboard.GetDataObject();
+            return true;
+        }
+        catch (COMException ex) when (ex.HResult == ClipboardBridge.ClipbrdCantOpen)
+        {
+            return false;
+        }
+        catch
+        {
+            return true; // 其他异常交给真正的用例去暴露
         }
     }
 

@@ -99,7 +99,9 @@ public partial class ReplayWindow : Window
     private void OnTick(object? sender, EventArgs e)
     {
         if (_closing || _dragging) return;
-        if (PlayPauseText.Text != "暂停") return;   // 没在播
+        // 状态唯一来源是 _player.IsPlaying，不要看按钮文字：播放结束时
+        // OnFinished 会把文字改回「播放」，两处口径不一致会互相打架。
+        if (!_player.IsPlaying) return;
 
         _position += TimeSpan.FromMilliseconds(50 * _speed);
         if (_position >= _player.Duration)
@@ -172,7 +174,10 @@ public partial class ReplayWindow : Window
         try
         {
             _position = TimeSpan.FromMilliseconds(e.NewValue);
-            _player.SeekTo(_position);
+            // 拖动不改变播放状态：暂停时拖完仍应保持暂停，再点「播放」
+            // 才真正开始播。resumePlaying 传 _player.IsPlaying 而不是
+            // 无条件 true，否则暂停态拖进度条会把 _playing 偷偷改回 true。
+            _player.SeekTo(_position, _player.IsPlaying);
             PositionText.Text = Format(_position);
         }
         finally { _dragging = false; }

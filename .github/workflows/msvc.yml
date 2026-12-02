@@ -36,6 +36,16 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      # 入库依赖（tool/deps、tool/packages、tool/sdk）必须逐字节完整：
+      # 换行转换、LFS 指针、供应链篡改都会让链接/运行时报出和根因无关的
+      # 错误。.gitattributes 专门给这些目录加了 -text，但没人校验就等于
+      # 没有防线。脚本本身不下载、不安装、不执行被校验文件。
+      - name: Verify vendored dependencies
+        shell: pwsh
+        run: |
+          & tool/build/Verify-Dependencies.cmd
+          if ($LASTEXITCODE -ne 0) { throw "依赖完整性校验失败" }
+
       - name: Compute next version
         id: version
         shell: pwsh
@@ -109,6 +119,7 @@ jobs:
           key: vcpkg-msvc-${{ env.VCPKG_CACHE_VERSION }}-${{ runner.os }}
 
       - name: Install dependencies
+        id: install-deps
         run: |
           New-Item -ItemType Directory -Force tmp/vcpkg/binary-cache
           vcpkg install --triplet x64-windows-static `
@@ -116,8 +127,11 @@ jobs:
 
       # 依赖装完立即保存缓存：actions/cache 的 post 默认 success()，
       # 后续编译失败时不会保存，导致每次重装五十分钟依赖。
+      # 但不能用 always() 单独判断——install 本身失败时 installed 目录
+      # 是半截状态，存下来下次 cache-hit 会跳过重装，编译期缺库还难排查。
+      # 只在前置步骤没失败、且 install 真的 success 时保存。
       - name: Save vcpkg cache
-        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        if: steps.install-deps.outcome == 'success' && steps.vcpkg-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |
@@ -161,9 +175,15 @@ jobs:
 
       - name: Publish WPF frontend
         shell: pwsh
+        # 显式传 -p:Version：不传就只能靠 Directory.Build.props 的
+        # fallback，一旦 Bump version 步骤的正则没命中，CI 会静默产出
+        # 版本号错误的 exe 并发布（本地反而会 throw，形成「本地挂、
+        # CI 绿」的反向漏洞）。
         run: |
+          $version = '${{ steps.version.outputs.next }}'
           dotnet publish src/ui/TuPigVNC.Wpf/TuPigVNC.Wpf.csproj `
             -c Release -p:Platform=x64 --self-contained true `
+            "-p:Version=$version" `
             "-p:TupigVncBuildDir=$env:GITHUB_WORKSPACE/tmp/build/ci-native" `
             -o tmp/build/ci-native/publish
           if ($LASTEXITCODE -ne 0) { throw "WPF publish failed" }
@@ -173,6 +193,14 @@ jobs:
           # 重排后主程序在 publish\bin\ 下。
           foreach ($name in @('TuPigVNC.exe', 'TuPigVNC.dll', 'TuPigVNC.Core.dll')) {
             if (-not (Test-Path "tmp/build/ci-native/publish/bin/$name")) { throw "Missing artifact: bin/$name" }
+          }
+          # 版本号必须与 CMakeLists 一致——本地 build.ps1 有这个校验，
+          # CI 也必须拦住，否则「检查更新」会一直误判有新版本。
+          $content = Get-Content CMakeLists.txt -Raw
+          if ($content -notmatch 'set\(VERSION ([\d.]+)\)') { throw "无法读取 CMakeLists 版本号" }
+          $expected = $matches[1]
+          if ($version -ne $expected) {
+            throw "版本号不一致：构建 $version，CMakeLists $expected"
           }
 
       - name: Upload WPF verification build
@@ -185,7 +213,10 @@ jobs:
       - name: Test
         working-directory: tmp/build/ci-native
         run: |
+          # --output-on-failure 和本地 build.ps1 保持一致：失败时把断言
+          # 详情直接打到日志里，不用去 artifact 下载才看得到。
           ctest --test-dir tests/unit/ -C Release `
+            --output-on-failure `
             --output-junit test-results.xml
 
       # WPF 功能测试：本地 build.cmd -Test 会跑，CI 也必须跑，

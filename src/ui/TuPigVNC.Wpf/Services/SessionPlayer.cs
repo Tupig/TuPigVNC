@@ -110,8 +110,16 @@ internal sealed class SessionPlayer : IDisposable
         }
     }
 
-    /// <summary>跳到指定位置（毫秒），不触发中间记录。</summary>
-    public void SeekTo(TimeSpan positionMs)
+    /// <summary>
+    /// 跳到指定位置（毫秒），不触发中间记录。
+    /// </summary>
+    /// <param name="resumePlaying">
+    /// 是否在跳转后进入播放态。默认 true（调用方主动 seek 通常是想继续播）；
+    /// 用户暂停后拖进度条必须传 false，否则「暂停 → 拖动 → 再点播放」会
+    /// 因为 _playing 已被拖动静默置 true，走进 Pause 分支，表现为
+    /// 「点播放反而暂停」。
+    /// </param>
+    public void SeekTo(TimeSpan positionMs, bool resumePlaying = true)
     {
         if (_disposed) return;
         ulong target = (ulong)Math.Max(0, positionMs.TotalMilliseconds);
@@ -119,7 +127,7 @@ internal sealed class SessionPlayer : IDisposable
         int index = _records.FindIndex(r => r.TimestampMs >= target);
         _next = index < 0 ? _records.Count : index;
         _clock.Restart();
-        _playing = true;
+        _playing = resumePlaying;
     }
 
     private void Dispatch(SessionRecord record)
