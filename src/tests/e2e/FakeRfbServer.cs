@@ -39,6 +39,13 @@ internal sealed class FakeRfbServer : IDisposable
     public int Port { get; }
     public string DesktopName { get; set; } = "TuPigVNC E2E Server";
 
+    /// <summary>
+    /// 握手后是否发一条 fence 通告（TigerVNC 服务端行为，告诉客户端
+    /// 「我支持 fence，可以拿来测 RTT」）。默认 false——模拟 Apple
+    /// Remote Desktop 这类不支持 fence 的服务器。
+    /// </summary>
+    public bool AdvertiseFence { get; set; }
+
     /// <summary>像素生成函数：给定 (x,y)，返回 BGRX 4 字节。默认是坐标渐变花纹。</summary>
     public Func<int, int, (byte B, byte G, byte R, byte X)> PixelAt { get; set; } =
         (x, y) => ((byte)((x * 4) & 0xFF), (byte)((y * 5) & 0xFF), 0x40, 0);
@@ -114,6 +121,23 @@ internal sealed class FakeRfbServer : IDisposable
             BE32((uint)name.Length), name));
         Record("SERVER_INIT_SENT");
 
+        // 可选：发一条 fence 通告（ServerFence，类型 248，带 request 位），
+        // 告诉客户端「我支持 fence，可以拿来测 RTT」。TigerVNC 服务端
+        // 握手后就会发这条。Apple Remote Desktop 等不支持 fence 的服务端
+        // 不发，客户端就永远不该主动发 fence（否则被踢）。
+        if (AdvertiseFence)
+        {
+            const uint fenceFlagRequest = 1u << 31;
+            byte b0 = unchecked((byte)(fenceFlagRequest >> 24));
+            byte b1 = unchecked((byte)(fenceFlagRequest >> 16));
+            byte b2 = unchecked((byte)(fenceFlagRequest >> 8));
+            byte b3 = unchecked((byte)fenceFlagRequest);
+            // ServerFence 格式同为 type(1)+pad(3)+flags(4)+len(1)，len=0。
+            await s.WriteAsync(Concat(new byte[] { 248, 0, 0, 0 },
+                new[] { b0, b1, b2, b3 }, new byte[] { 0 }));
+            Record("FENCE_ADVERTISED");
+        }
+
         // 首帧：客户端发 FramebufferUpdateRequest 后推一帧。
         // 这里不主动推，等请求——和真实服务器一致。
     }
@@ -178,10 +202,15 @@ internal sealed class FakeRfbServer : IDisposable
                 case 150: // 客户端 Fence（TigerVNC 扩展，类型 248 是 ServerFence，客户端发 248）
                 case 248:
                 {
+                    // ClientFence 消息（TigerVNC CMsgWriter::writeFence）：
+                    //   type(1) + padding(3) + flags(4) + len(1) + data(len)
+                    // 注意 len 是 **1 字节**，不是 2 字节。之前写成 2 字节
+                    // 并读 9 字节，多等 1 字节永远等不到，ReadExactAsync
+                    // 卡死，导致后续所有消息解析错位、FENCE 从未记录。
                     var hdr = await ReadExactAsync(8);
-                    int len = hdr[6] << 8 | hdr[7];
+                    int len = hdr[7];
                     if (len > 0) await ReadExactAsync(len);
-                    uint flags = (uint)((hdr[0] << 24) | (hdr[1] << 16) | (hdr[2] << 8) | hdr[3]);
+                    uint flags = (uint)((hdr[3] << 24) | (hdr[4] << 16) | (hdr[5] << 8) | hdr[6]);
                     Record($"FENCE flags=0x{flags:X8}");
                     // 收到带 request 位的 fence 要原样回（TigerVNC 语义）。
                     if ((flags & (1u << 31)) != 0)
@@ -253,9 +282,10 @@ internal sealed class FakeRfbServer : IDisposable
 
     private async Task SendServerFenceAsync(uint flags)
     {
+        // ServerFence：type(1)+pad(3)+flags(4)+len(1)。len 单字节。
         var msg = Concat(new byte[] { 248, 0, 0, 0 },
             new[] { (byte)(flags >> 24), (byte)(flags >> 16), (byte)(flags >> 8), (byte)flags },
-            BE16(0));
+            new byte[] { 0 });
         await _stream!.WriteAsync(msg);
     }
 

@@ -1401,9 +1401,19 @@ void VncSession::measureRtt()
      服务器原样回来，收到时算时间差就是 RTT。
      这是 TigerVNC 标准的测延迟方式，不需要额外协议。
 
-     但不少服务器（macOS 自带、部分 RealVNC/UltraVNC 老版本）压根
-     不回 fence。之前的表现就是 rttMs_ 永远 0、UI 一直「测量中」。
-     这里加超时：发出去 2 秒还没回应，就当不支持，UI 显示「不支持」。 */
+     ⚠ 关键前提：服务器必须**先通告支持 fence**（`server.supportsFence`
+     为 true，由 CConnection::fence 收到服务器主动发的 fenceFlagRequest
+     时置位，见 VNCSConnectionST::supportsFence()）。TigerVNC 服务端在
+     握手后就会发这条通告。
+
+     有些服务器（Apple Remote Desktop / macOS 屏幕共享、部分 RealVNC/
+     UltraVNC 老版本）压根不支持 fence 扩展。对它们主动发 fence 是
+     **致命错误**：服务器收到不认识的私有消息类型，直接断开 TCP 连接。
+     因为出画后（_receivedFrame=true）断线被判定为「可重连」，于是
+     「连上 → 3 秒后发 fence → 服务器踢 → 重连 → 再被踢」死循环。
+
+     所以：服务器没通告支持，就绝不发，直接标记「不支持」，UI 显示
+     「不支持」。不能反过来强行置 server.supportsFence=true 再发。 */
   if (sock_ == nullptr) return;
 
   /* 同一时间只允许一条测量在路上：fence 是异步的，
@@ -1433,6 +1443,16 @@ void VncSession::measureRtt()
      这里之前漏了，是 RTT 从「永不发」改成「真发」后才暴露出来的。 */
   enqueue([this]() {
     try {
+      /* 服务器没通告支持 fence（Apple Remote Desktop 等）：主动发会被
+         当成未知消息直接踢掉连接。标记「不支持」后不再尝试。 */
+      if (!server.supportsFence) {
+        vlog.info("RTT: 服务器未通告 fence 支持，跳过测量（避免被断开）");
+        rttUnsupported_.store(true, std::memory_order_relaxed);
+        rttPending_.store(false, std::memory_order_relaxed);
+        return;
+      }
+      vlog.debug("RTT: 发送 fence 请求测延迟");
+
       /* 直接 writer()->writeFence，**不能**调 CConnection::fence()。
          CConnection::fence 拿到 fenceFlagRequest 后会把 request 位剥掉
          （flags & (BlockBefore|BlockAfter) = 0）再发，而服务器
@@ -1440,12 +1460,7 @@ void VncSession::measureRtt()
          直接 return，永远不回应。结果就是我们发出去的请求石沉大海，
          2 秒后误判「服务器不支持 fence」，UI 一直显示「不支持」。
          服务器自己发 supportsFence 请求（VNCSConnectionST.cxx:807）
-         也是直接 writeFence(fenceFlagRequest, ...)，绕开剥离逻辑。
-
-         writeFence 会检查 server->supportsFence，正常由收到服务器的
-         fence 时才置位（CConnection::fence 第 497 行）。我们主动发，
-         还没收到过，得先置 true，否则抛 logic_error。 */
-      server.supportsFence = true;
+         也是直接 writeFence(fenceFlagRequest, ...)，绕开剥离逻辑。 */
       writer()->writeFence(rfb::fenceFlagRequest, 0, nullptr);
     } catch (...) {
       rttPending_.store(false, std::memory_order_relaxed);

@@ -47,6 +47,7 @@ internal static class Program
             Run("输入回传：键鼠真的到达服务端", TestInputReachesServer);
             Run("断开清理：服务端观察到 TCP 断开", TestDisconnectCleanup);
             Run("回归：不支持的安全类型不应无限重连", TestUnsupportedSecurityNoReconnect);
+            Run("回归：服务器不支持 fence 时不主动发（Apple 不断线）", TestNoFenceWhenUnsupported);
             Run("回归：未知协议消息不应重连（Apple 私有扩展）", TestUnknownMessageNotRetryable);
             Run("回归：ReconnectPolicy 可重试判定", TestReconnectPolicyClassification);
             Run("交互：重命名按钮真实点击打开面板", TestRenameButtonInvoke);
@@ -168,7 +169,7 @@ internal static class Program
         var win = new SessionWindow(session.Session, "E2E", viewOnly: false);
         try
         {
-            win.Show();
+            ShowOffscreen(win);
             PumpUntil(() => win.FindName("DesktopImage") is Image { Source: not null } &&
                             win.FindName("StatusText") is TextBlock { Text: "已收到远程画面" },
                       10_000, "窗口渲染首帧");
@@ -280,7 +281,7 @@ internal static class Program
 
         // 用 SessionWindow 包一层，才能断言 TerminationRetryable。
         var win = new SessionWindow(session, "E2E", viewOnly: false);
-        win.Show();
+        ShowOffscreen(win);
         try
         {
             // StartLoop 后握手推进，服务器只给 [1,30]，客户端必然失败断线。
@@ -302,6 +303,45 @@ internal static class Program
     }
 
     /// <summary>
+    /// 回归：Apple Remote Desktop 不支持 TigerVNC 的 fence 扩展，客户端
+    /// 主动发 fence 测 RTT 会被服务器当成未知消息直接踢掉连接，表现为
+    /// 「出画 3 秒后断 → 重连 → 再断」死循环（日志里没有任何 ERROR，
+    /// 因为是服务器主动正常断开）。
+    ///
+    /// 修复：服务器没通告支持 fence 时绝不主动发，直接标记「不支持」。
+    /// 直接调 MeasureRtt（不依赖 UI 定时器抽泵，定时器在测试里不可靠），
+    /// 断言服务器从没收到客户端发来的 FENCE，且连接保持。
+    /// </summary>
+    private static void TestNoFenceWhenUnsupported()
+    {
+        using var server = new FakeRfbServer(64, 48);
+        using var session = ConnectSession(server);
+        session.WaitFirstFrame();
+
+        // 连发多次测量（模拟 RTT 定时器反复触发），每次都得等事件循环
+        // 真正把 enqueue 的闭包跑完，否则测的是「还没执行」。
+        for (int i = 0; i < 3; i++)
+        {
+            session.Session.MeasureRtt();
+            Thread.Sleep(500);
+        }
+        Thread.Sleep(1000); // 给假服务器读循环时间记录
+
+        Console.WriteLine("    [诊断] 服务器收到的事件: " + string.Join(" | ", server.Events));
+        // 两个信号都要查：
+        // - "MSG 248"：消息类型字节（switch 前必记录），只要客户端发了
+        //   fence 就一定出现——这是「客户端有没有发」的真相。
+        // - "FENCE ..."：解析成功才会记录，能证明假服务器真的把 fence
+        //   读完了（之前读 9 字节卡死时它永远不出现，让断言假通过）。
+        var fences = server.Events
+            .Where(e => e == "MSG 248" || e.StartsWith("FENCE", StringComparison.Ordinal))
+            .ToList();
+        Check("服务器不支持 fence 时客户端从不发 fence", fences.Count == 0,
+            fences.Count == 0 ? "0 条 fence（正确）" : $"{fences.Count} 条：{string.Join(", ", fences)}");
+    }
+
+
+    /// <summary>
     /// 回归：服务器发来客户端不认识的私有消息类型（Apple Remote Desktop
     /// 会），客户端报「Unknown message type」并断线。这条错误不可重试——
     /// 同一条服务器再连一次还是同样结果，自动重连只会死循环。
@@ -313,7 +353,7 @@ internal static class Program
         session.WaitFirstFrame();
 
         var win = new SessionWindow(session.Session, "E2E", viewOnly: false);
-        win.Show();
+        ShowOffscreen(win);
         try
         {
             // 等窗口稳定、确认在看帧。
@@ -418,10 +458,23 @@ internal static class Program
     private static MainWindow NewMainWindow()
     {
         var win = (MainWindow)Activator.CreateInstance(typeof(MainWindow), new object?[] { null })!;
-        win.Show();
+        ShowOffscreen(win);
         win.UpdateLayout();
         Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Loaded, new Action(() => { }));
         return win;
+    }
+
+    /// <summary>
+    /// 把窗口 Show 到屏幕外，避免测试时在用户桌面上弹窗（跑 e2e 时
+    /// 会真的开一个 WPF 窗口，很打扰）。WPF 需要 Show 才走 Loaded/
+    /// 渲染管线，所以不能只 Measure——移到屏幕外坐标即可。
+    /// </summary>
+    private static void ShowOffscreen(Window win)
+    {
+        win.WindowStartupLocation = WindowStartupLocation.Manual;
+        win.Left = -32000;
+        win.Top = -32000;
+        win.Show();
     }
 
     /// <summary>

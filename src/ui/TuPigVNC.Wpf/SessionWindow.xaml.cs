@@ -35,6 +35,9 @@ public partial class SessionWindow : Window
     /// <summary>RTT 测量的倒计数器：每 N 次刷新发一次 fence，别每次都发。</summary>
     private int _rttCountdown;
 
+    /// <summary>RTT 状态日志去重：0=测量中, 1=已测到, 2=不支持。变了才记日志。</summary>
+    private int rttStatusLogged;
+
     /// <summary>会话录制器。null 表示没在录。</summary>
     private SessionRecorder? _recorder;
     private readonly HashSet<int> _keys = new();
@@ -237,6 +240,10 @@ public partial class SessionWindow : Window
                 // 是网络抖动还是「服务器根本不支持我们」。
                 TerminationRetryable = _receivedFrame
                     && Services.ReconnectPolicy.IsRetryable(message);
+                // 断连原因写进日志：排查「连上就断」时，这行是关键证据
+                // （到底是什么错误、出画了没有、会不会自动重连）。
+                RunLog.Error($"会话终止：{message}（fatal=1, 已出画={_receivedFrame}, "
+                    + $"将重连={TerminationRetryable}）");
                 Close();
             }
         }));
@@ -454,6 +461,15 @@ public partial class SessionWindow : Window
             // RTT 是否测到：不能用 RttMs > 0 判断——本地/局域网连接
             // 往返 < 1ms 取整就是 0，那样会永远显示「测量中…」。
             bool rttMeasured = _session.IsRttMeasured();
+
+            // RTT 状态只记一次（首次确定），别每秒刷屏。这是排查
+            // 「延迟一直不支持/一直测量中」的关键证据。
+            if (rttStatusLogged != (rttMeasured ? 1 : ext.RttUnsupported ? 2 : 0))
+            {
+                rttStatusLogged = rttMeasured ? 1 : ext.RttUnsupported ? 2 : 0;
+                if (rttStatusLogged == 1) RunLog.Info($"RTT 测量成功：{ext.RttMs} ms");
+                else if (rttStatusLogged == 2) RunLog.Info("RTT 不可用：服务器未通告 fence 支持");
+            }
 
             // 还没收到任何帧时，所有指标都是无意义的默认值（带宽估算
             // 初始 20 Mbps、帧率 0）。显示「等待远程画面」，别让人误以为
