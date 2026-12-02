@@ -638,8 +638,11 @@ internal sealed class UnsupportedSecurityRfbServer : IDisposable
             await s.ReadAsync(ver);
             // 只给私有类型 30（Apple Remote Desktop）。客户端一个都不认。
             await s.WriteAsync(new byte[] { 1, 30 });
-            // 等客户端处理（它会抛 No matching security types 并断开）。
-            try { await s.ReadAsync(new byte[1], _cts.Token); } catch { }
+            // 发完保持连接，等客户端解析完主动断开。绝不能立刻关：
+            // CI 上机器慢，若 [1,30] 和 FIN 一起到，客户端会先读到
+            // End of stream 而不是本地解析出「No matching security types」，
+            // 测试就变成偶发失败。等 _cts 取消（Dispose 时）即可。
+            try { await Task.Delay(TimeSpan.FromSeconds(30), _cts.Token); } catch { }
         }
         catch (OperationCanceledException) { }
         catch (Exception) { }
