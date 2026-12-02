@@ -1,14 +1,20 @@
 @echo off
 rem ============================================================================
-rem 校验仓库内离线依赖，不下载、不安装、不执行被校验的文件。
+rem Verify vendored offline dependencies. Never downloads, installs, or executes
+rem any of the verified files.
 rem
-rem 为什么是 .cmd 而不是 .ps1：项目规范不允许入库 ps1 脚本。
-rem 校验逻辑（JSON 解析、SHA-256、路径穿越防护）用 PowerShell 内联执行，
-rem 通过 -EncodedCommand 传参，避免 bat 的 ^ ' " % 转义地狱。
+rem Why .cmd and not .ps1: project rules forbid ps1 scripts in-repo.
+rem The logic (JSON parsing, SHA-256, path-traversal guards) runs as inline
+rem PowerShell via -EncodedCommand, which avoids the bat ^ ' " % escaping hell.
 rem
-rem 用法：
-rem   tool\build\Verify-Dependencies.cmd [清单路径]
-rem 默认清单：tool\manifests\dependencies.json
+rem IMPORTANT: this file MUST stay pure ASCII. cmd.exe parses .cmd files using
+rem the console code page (GBK on zh-CN Windows). UTF-8 Chinese comments get
+rem mis-decoded, the "rem" line breaks apart, and the leftover text is executed
+rem as a command in an infinite loop. English comments only here, please.
+rem
+rem Usage:
+rem   tool\build\Verify-Dependencies.cmd [manifest-path]
+rem Default manifest: tool\manifests\dependencies.json
 rem ============================================================================
 setlocal
 
