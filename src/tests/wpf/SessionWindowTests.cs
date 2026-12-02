@@ -123,27 +123,33 @@ internal static partial class Program
                 var buttonText = (TextBlock)win.FindName("ScaleButtonText");
                 var statusText = (TextBlock)win.FindName("ScaleStatusText");
 
-                // 初始：XAML 里按钮文字是「原始大小」，但 _originalSize 为 false，
-                // 实际显示是适应窗口（Stretch=Uniform、滚动条禁用）。
+                // 三态循环：适应窗口(Uniform) → 拉伸填满(Fill) → 原始大小(None)。
                 Expect("初始 Stretch=Uniform", image.Stretch == Stretch.Uniform,
                        image.Stretch.ToString());
                 Expect("初始滚动条禁用",
                        viewport.HorizontalScrollBarVisibility == ScrollBarVisibility.Disabled);
 
-                // 点一次：切到原始大小（Stretch=None、滚动条自动）。
+                // 第 1 次点击：切到拉伸填满（Fill）。
+                InvokePrivate(win, "Scale_Click", win, new RoutedEventArgs());
+                Expect("切到拉伸填满 Stretch=Fill", image.Stretch == Stretch.Fill,
+                       image.Stretch.ToString());
+                Expect("拉伸填满滚动条禁用",
+                       viewport.HorizontalScrollBarVisibility == ScrollBarVisibility.Disabled);
+                Expect("状态文字为拉伸填满", statusText.Text == "拉伸填满", statusText.Text);
+
+                // 第 2 次点击：切到原始大小（None、滚动条自动）。
                 InvokePrivate(win, "Scale_Click", win, new RoutedEventArgs());
                 Expect("切到原始大小 Stretch=None", image.Stretch == Stretch.None,
                        image.Stretch.ToString());
                 Expect("切到原始大小滚动条自动",
                        viewport.HorizontalScrollBarVisibility == ScrollBarVisibility.Auto);
                 Expect("状态文字为可滚动", statusText.Text == "原始大小 · 可滚动", statusText.Text);
-                Expect("按钮文字为适应窗口", buttonText.Text == "适应窗口", buttonText.Text);
 
-                // 再点一次：切回适应窗口。
+                // 第 3 次点击：循环回适应窗口（Uniform）。
                 InvokePrivate(win, "Scale_Click", win, new RoutedEventArgs());
                 Expect("切回适应窗口 Stretch=Uniform", image.Stretch == Stretch.Uniform,
                        image.Stretch.ToString());
-                Expect("切回按钮文字为原始大小", buttonText.Text == "原始大小", buttonText.Text);
+                Expect("切回按钮文字为拉伸填满", buttonText.Text == "拉伸填满", buttonText.Text);
             }
             finally { CloseSafely(win); }
         }

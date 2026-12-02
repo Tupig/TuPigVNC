@@ -289,9 +289,11 @@
         <TextBlock x:Name="StatsBandwidth" Grid.Row="1" Grid.Column="1" Text="—" FontSize="11"
                    FontFamily="Consolas" Foreground="#FFE8E8E8" Margin="0,2"/>
 
-        <TextBlock Grid.Row="2" Text="延迟" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock Grid.Row="2" Text="延迟" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"
+                   ToolTip="网络往返延迟（RTT），用 TigerVNC 的 fence 扩展测量"/>
         <TextBlock x:Name="StatsRtt" Grid.Row="2" Grid.Column="1" Text="—" FontSize="11"
-                   FontFamily="Consolas" Foreground="#FFB8D0E8" Margin="0,2"/>
+                   FontFamily="Consolas" Foreground="#FFB8D0E8" Margin="0,2"
+                   ToolTip="服务器未实现 fence 扩展（如 Apple 远程桌面）时无法测量，显示「—」"/>
 
         <TextBlock Grid.Row="3" Text="帧间隔" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
         <TextBlock x:Name="StatsFrameGap" Grid.Row="3" Grid.Column="1" Text="—" FontSize="11"

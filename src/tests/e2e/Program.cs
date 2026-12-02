@@ -1,3 +1,4 @@
+using System.Text;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -57,6 +58,10 @@ internal static class Program
             Run("回归：ReconnectPolicy 可重试判定", TestReconnectPolicyClassification);
             Run("交互：重命名按钮真实点击打开面板", TestRenameButtonInvoke);
             Run("交互：删除成功后删除面板收起（防误删下一条）", TestDeletePanelClosesAfterDelete);
+            Run("交互：缩放三态循环（适应/拉伸/原始）", TestScaleModeCycle);
+            Run("剪贴板：远端 ServerCutText 到达客户端", TestRemoteClipboardReachesClient);
+            Run("剪贴板：远端内容写入 Windows 剪贴板（完整桥接）", TestRemoteClipboardWritesSystemClipboard);
+            Run("剪贴板：本机复制发送到远端", TestLocalClipboardSendsToServer);
             Run("本机共享：真实启动被控端并监听", TestSharingStartsAndListens);
             Run("本机共享：端口占用时明确报错", TestSharingPortInUse);
         }
@@ -583,6 +588,188 @@ internal static class Program
         finally
         {
             win.Close();
+        }
+    }
+
+    /// <summary>
+    /// 回归：缩放三态循环——适应窗口(Uniform) → 拉伸填满(Fill) →
+    /// 原始大小(None) → 适应窗口。
+    ///
+    /// 老板反馈「全屏左右没填满，RealVNC 不会这样」：Mac 的远程分辨率
+    /// 和全屏显示器宽高比不同，等比缩放会留黑边。加了「拉伸填满」模式，
+    /// 全屏默认用它。这里真实点击缩放按钮，断言 Stretch 按顺序循环。
+    /// </summary>
+    private static void TestScaleModeCycle()
+    {
+        using var server = new FakeRfbServer(320, 240);
+        using var session = ConnectSession(server);
+        var win = new SessionWindow(session.Session, "E2E", viewOnly: false);
+        try
+        {
+            ShowOffscreen(win);
+            PumpUntil(() => win.FindName("DesktopImage") is Image { Source: not null },
+                      10_000, "首帧");
+
+            var image = (Image)win.FindName("DesktopImage");
+            var scaleButton = (Button)win.FindName("ScaleButton");
+            Check("初始为适应窗口（Uniform）", image.Stretch == Stretch.Uniform,
+                image.Stretch.ToString());
+
+            void ClickScale()
+            {
+                ((IInvokeProvider)new ButtonAutomationPeer(scaleButton)
+                    .GetPattern(PatternInterface.Invoke)!).Invoke();
+                for (int i = 0; i < 3; i++)
+                    Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background, new Action(() => { }));
+            }
+
+            ClickScale();
+            Check("切到拉伸填满（Fill）", image.Stretch == Stretch.Fill, image.Stretch.ToString());
+
+            ClickScale();
+            Check("切到原始大小（None）", image.Stretch == Stretch.None, image.Stretch.ToString());
+
+            ClickScale();
+            Check("循环回适应窗口（Uniform）", image.Stretch == Stretch.Uniform, image.Stretch.ToString());
+        }
+        finally
+        {
+            win.Close();
+        }
+    }
+
+    /// <summary>
+    /// 回归：远端剪贴板 → 本机。
+    ///
+    /// 老板反馈「远程桌面的复制剪贴还不能使用」。Mac 的 Apple Remote
+    /// Desktop 用标准 RFB ServerCutText（类型 3）通知剪贴板变化。
+    /// 这条路径此前零测试覆盖——测试全绿但功能坏，正是「假测试」的
+    /// 典型。这里假服务器发 ServerCutText，断言客户端 ClipboardReceived
+    /// 真的收到正确文本。
+    /// </summary>
+    private static void TestRemoteClipboardReachesClient()
+    {
+        using var server = new FakeRfbServer(64, 48);
+        using var session = ConnectSession(server);
+        session.WaitFirstFrame();
+
+        string? received = null;
+        var gate = new ManualResetEventSlim();
+        session.Session.ClipboardReceived += text =>
+        {
+            received = text;
+            gate.Set();
+        };
+
+        // 用纯 ASCII：ServerCutText 协议是 Latin-1，中文要先确认链路
+        // 通不通再谈编码。ASCII 在 Latin-1/UTF-8 下字节一致，不引入
+        // 假服务器的编码干扰。
+        const string payload = "hello from remote clipboard";
+        // 发 ServerCutText（异步，不阻塞测试线程）。
+        _ = server.SendServerCutTextAsync(payload);
+
+        Check("客户端收到远端剪贴板", gate.Wait(5_000), "5 秒内没收到 ClipboardReceived");
+        Check("剪贴板内容正确", received == payload, received ?? "（null）");
+
+        // 回归：Mac 的 ARD 发 UTF-8 中文，不能按 Latin-1 解成乱码。
+        // 之前无脑 latin1ToUTF8 会把「中文测试」变成「ä¸ææµè¯」。
+        string? cn = null;
+        var gate2 = new ManualResetEventSlim();
+        session.Session.ClipboardReceived += t => { cn = t; gate2.Set(); };
+        _ = server.SendServerCutTextAsyncRaw(Encoding.UTF8.GetBytes("中文测试"));
+        var arrived = gate2.Wait(3_000);
+        Check("UTF-8 中文剪贴板不乱码", arrived && cn == "中文测试", cn ?? "（null）");
+    }
+
+    /// <summary>
+    /// 回归：远端剪贴板 → Windows 系统剪贴板（完整桥接链路）。
+    ///
+    /// 上一条只测到 VncSession 事件；这条才是老板说的「复制剪贴不能用」
+    /// 的完整路径：假服务器发 ServerCutText → VncSession 事件 →
+    /// ClipboardBridge.OnRemoteClipboard → Clipboard.SetText →
+    /// Windows 剪贴板。断言 Clipboard.GetText() 真的变成远端内容。
+    ///
+    /// ClipboardBridge 是 STA + 需要 HWND，所以用真实 SessionWindow 承载。
+    /// </summary>
+    private static void TestRemoteClipboardWritesSystemClipboard()
+    {
+        var win = NewMainWindow();
+        try
+        {
+            // 反射取出 MainWindow 的 _history 不行——这里要的是 SessionWindow。
+            // 直接建一个带真实 ClipboardBridge 的 SessionWindow。
+            win.Close();
+        }
+        catch { }
+
+        using var server = new FakeRfbServer(64, 48);
+        using var session = ConnectSession(server);
+        var sw = new SessionWindow(session.Session, "E2E", viewOnly: false);
+        try
+        {
+            ShowOffscreen(sw);
+            // 等窗口真正显示、ClipboardBridge.Start 挂上监听器。
+            PumpUntil(() => sw.IsVisible, 5_000, "窗口显示");
+
+            // 先清空系统剪贴板，避免残留干扰。
+            Clipboard.SetText("");
+
+            _ = server.SendServerCutTextAsync("remote-clipboard-payload");
+
+            // 远端内容落到系统剪贴板（WPF 访问必须回 UI 线程）。
+            string? got = null;
+            PumpUntil(() =>
+            {
+                try { got = Clipboard.GetText(); } catch { }
+                return got == "remote-clipboard-payload";
+            }, 5_000, "远端内容写入系统剪贴板");
+
+            Check("系统剪贴板变成远端内容", got == "remote-clipboard-payload",
+                got ?? "（空）");
+        }
+        finally
+        {
+            sw.Close();
+        }
+    }
+
+    /// <summary>
+    /// 回归：本机剪贴板 → 远端（ClientCutText 到达服务端）。
+    ///
+    /// 老板说「复制剪贴不能用」的另一半方向。真实路径是
+    /// WM_CLIPBOARDUPDATE → ClipboardBridge.PushLocalClipboard →
+    /// SendClipboard → 服务端收到 ClientCutText。这里直接调
+    /// PushLocalClipboard（WM 消息在测试里不可靠驱动），断言假服务器
+    /// 收到正确内容。
+    /// </summary>
+    private static void TestLocalClipboardSendsToServer()
+    {
+        using var server = new FakeRfbServer(64, 48);
+        using var session = ConnectSession(server);
+        var sw = new SessionWindow(session.Session, "E2E", viewOnly: false);
+        try
+        {
+            ShowOffscreen(sw);
+            PumpUntil(() => sw.IsVisible, 5_000, "窗口显示");
+
+            // 取 ClipboardBridge 实例（private 字段 _clipboard）。
+            var bridge = typeof(SessionWindow)
+                .GetField("_clipboard", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .GetValue(sw)!;
+            var push = bridge.GetType().GetMethod("PushLocalClipboard",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+
+            Clipboard.SetText("local-to-remote-payload");
+            // PushLocalClipboard 必须在 UI 线程（读 Clipboard）。
+            Dispatcher.CurrentDispatcher.Invoke(() => push.Invoke(bridge, null));
+
+            // 假服务器在后台线程读，等服务端记录 CLIPBOARD 事件。
+            var evt = server.WaitForEvent("CLIPBOARD", 5_000);
+            Check("服务端收到本机剪贴板", evt.Contains("local-to-remote-payload"), evt);
+        }
+        finally
+        {
+            sw.Close();
         }
     }
 

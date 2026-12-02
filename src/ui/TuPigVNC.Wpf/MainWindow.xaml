@@ -183,7 +183,7 @@
                                 <CheckBox x:Name="AuthKeepPassword" Content="记住密码（按当前 Windows 用户加密保存）"
                                           Style="{StaticResource DarkCheckBox}" Margin="0,8,0,0"
                                           AutomationProperties.Name="记住密码"/>
-                                <TextBlock x:Name="AuthError" Margin="0,6,0,0" FontSize="13" Foreground="{StaticResource ErrBrush}" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="AuthError" Margin="0,6,0,0" FontSize="13" Foreground="{StaticResource ErrBrush}" TextWrapping="Wrap" Visibility="Collapsed"/>
                                 <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
                                     <Button x:Name="AuthContinue" Style="{StaticResource AccentButton}" Click="AuthContinue_Click"/>
                                     <Button x:Name="AuthCancel" Style="{StaticResource GhostButton}" Click="CancelConnect_Click" Margin="7,0,0,0" Height="34" Padding="14,0"/>

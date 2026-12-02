@@ -694,6 +694,7 @@ public partial class MainWindow : Window
             AuthUser.Text = needsUser && lastUser is not null ? lastUser : "";
             AuthPassword.Clear();
             AuthError.Text = "";
+            AuthError.Visibility = Visibility.Collapsed;
             AuthPanel.Visibility = Visibility.Visible;
             // 认证面板在地址栏下面展开，会把主区挤小。撑高窗口，
             // 让「密码框 + 记住密码 + 按钮」完整可见，不用手动拉。
@@ -811,6 +812,7 @@ public partial class MainWindow : Window
         if (_needsUser && string.IsNullOrWhiteSpace(AuthUser.Text))
         {
             AuthError.Text = "请填写服务器要求的用户名。";
+            AuthError.Visibility = Visibility.Visible;
             AuthUser.Focus();
             return;
         }

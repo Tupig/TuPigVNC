@@ -364,7 +364,17 @@ bool CMsgReader::readServerCutText()
   std::vector<char> ca(len);
   is->readBytes((uint8_t*)ca.data(), len);
 
-  std::string utf8(core::latin1ToUTF8(ca.data(), ca.size()));
+  /* 编码检测：标准 RFB 规定 ServerCutText 是 Latin-1，但部分服务器
+     （Apple Remote Desktop / macOS 屏幕共享）直接发 UTF-8 字节。
+     无脑按 Latin-1 解会把「中文」变成「ä¸­æ」这种乱码。
+     检测：原始字节是合法 UTF-8 就按 UTF-8 用（大多数现代服务器，
+     中文正确）；否则回退 Latin-1（严格遵循协议的老服务器）。
+     纯 ASCII 两者等价，无副作用。 */
+  std::string utf8;
+  if (core::isValidUTF8(ca.data(), ca.size()))
+    utf8.assign(ca.data(), ca.size());
+  else
+    utf8 = core::latin1ToUTF8(ca.data(), ca.size());
   std::string filtered(core::convertLF(utf8.data(), utf8.size()));
 
   handler->serverCutText(filtered.c_str());

@@ -58,7 +58,22 @@ public partial class SessionWindow : Window
     private bool _closing;
     private bool _closed;
     private bool _fullscreen;
-    private bool _originalSize;
+
+    /// <summary>画面缩放模式。点工具栏「大小」按钮在三种之间循环。</summary>
+    private enum ScaleMode
+    {
+        /// <summary>等比缩放，完整显示（可能留黑边）。默认。</summary>
+        Fit,
+        /// <summary>拉伸填满窗口，宽高比不同会变形——但边缘内容都在，
+        /// 不会像裁切那样丢菜单/任务栏。服务器不支持改分辨率时用它填满。</summary>
+        Fill,
+        /// <summary>一个远程像素对一个 WPF 单位，可滚动。</summary>
+        Original,
+    }
+
+    private ScaleMode _scaleMode = ScaleMode.Fit;
+    /// <summary>进入全屏前的缩放模式，退出全屏时恢复。</summary>
+    private ScaleMode _scaleModeBeforeFullscreen = ScaleMode.Fit;
     private WindowState _windowedState;
     private Rect? _windowedBounds;
     private readonly string _displayMode;
@@ -493,8 +508,11 @@ public partial class SessionWindow : Window
             }
 
             // 收起态：一行，最关键的三项（和截图对齐）。
+            // 服务器不支持 fence 测延迟时显示「—」而不是「不支持」：
+            // 这是服务器的正常限制（Apple 远程桌面等），不是错误，
+            // 「不支持」红字看着像坏了，容易误导。
             string rttText = rttMeasured ? $"{ext.RttMs} ms"
-                : ext.RttUnsupported ? "不支持" : "测量中…";
+                : ext.RttUnsupported ? "—" : "测量中…";
             StatsCollapsed.Text =
                 $"{transport} · {fps:0} fps · {mbps:0.0} Mbps · {rttText}";
 
@@ -505,7 +523,7 @@ public partial class SessionWindow : Window
                 StatsBandwidth.Text = $"{mbps:0.0} Mbps ({transport})";
                 StatsRtt.Text = rttMeasured
                     ? $"{ext.RttMs} ms"
-                    : ext.RttUnsupported ? "不支持" : "测量中…";
+                    : ext.RttUnsupported ? "—（服务器不支持）" : "测量中…";
                 StatsFrameGap.Text = ext.FrameGapMs > 0 ? $"{ext.FrameGapMs} ms" : "—";
 
                 // 丢帧率 = 丢帧 / (总帧 + 丢帧)。总数是 0 时显示 0.0%。
@@ -665,11 +683,24 @@ public partial class SessionWindow : Window
         x = y = 0;
         if (_bitmap is null) return false;
         var pos = e.GetPosition(DesktopImage);
-        double scale = Math.Min(DesktopImage.ActualWidth / _bitmap.PixelWidth,
-            DesktopImage.ActualHeight / _bitmap.PixelHeight);
+        double w = DesktopImage.ActualWidth;
+        double h = DesktopImage.ActualHeight;
+        if (w <= 0 || h <= 0) return false;
+
+        // 拉伸填满：没有黑边，直接按显示区域的比例映射（宽高各自独立）。
+        if (_scaleMode == ScaleMode.Fill)
+        {
+            x = Math.Clamp((int)(pos.X / w * _bitmap.PixelWidth), 0, _bitmap.PixelWidth - 1);
+            y = Math.Clamp((int)(pos.Y / h * _bitmap.PixelHeight), 0, _bitmap.PixelHeight - 1);
+            return true;
+        }
+
+        // 适应窗口 / 原始大小：等比缩放 + 居中，可能有黑边。
+        // 原始大小时 Image 的宽高就是像素尺寸、scale=1，这套算法同样成立。
+        double scale = Math.Min(w / _bitmap.PixelWidth, h / _bitmap.PixelHeight);
         if (scale <= 0) return false;
-        double left = (DesktopImage.ActualWidth - _bitmap.PixelWidth * scale) / 2;
-        double top = (DesktopImage.ActualHeight - _bitmap.PixelHeight * scale) / 2;
+        double left = (w - _bitmap.PixelWidth * scale) / 2;
+        double top = (h - _bitmap.PixelHeight * scale) / 2;
         x = Math.Clamp((int)((pos.X - left) / scale), 0, _bitmap.PixelWidth - 1);
         y = Math.Clamp((int)((pos.Y - top) / scale), 0, _bitmap.PixelHeight - 1);
         return _buttons != 0 || (pos.X >= left && pos.Y >= top &&
@@ -961,27 +992,49 @@ public partial class SessionWindow : Window
     }
     private void Scale_Click(object sender, RoutedEventArgs e)
     {
-        _originalSize = !_originalSize;
+        // 循环：适应窗口 → 拉伸填满 → 原始大小 → 适应窗口…
+        _scaleMode = _scaleMode switch
+        {
+            ScaleMode.Fit => ScaleMode.Fill,
+            ScaleMode.Fill => ScaleMode.Original,
+            _ => ScaleMode.Fit,
+        };
         ApplyScale();
     }
 
     private void ApplyScale()
     {
-        // 两种显示模式继续使用现有的等比缩放鼠标坐标映射。
-        // 原始大小按一个远程像素对应一个 WPF 布局单位显示，并支持滚动。
-        DesktopImage.Width = _originalSize && _bitmap is not null ? _bitmap.PixelWidth : double.NaN;
-        DesktopImage.Height = _originalSize && _bitmap is not null ? _bitmap.PixelHeight : double.NaN;
-        DesktopViewport.HorizontalScrollBarVisibility = _originalSize
+        // 原始大小：一个远程像素对应一个 WPF 布局单位，支持滚动。
+        bool original = _scaleMode == ScaleMode.Original;
+        DesktopImage.Width = original && _bitmap is not null ? _bitmap.PixelWidth : double.NaN;
+        DesktopImage.Height = original && _bitmap is not null ? _bitmap.PixelHeight : double.NaN;
+        DesktopViewport.HorizontalScrollBarVisibility = original
             ? System.Windows.Controls.ScrollBarVisibility.Auto
             : System.Windows.Controls.ScrollBarVisibility.Disabled;
-        DesktopViewport.VerticalScrollBarVisibility = _originalSize
+        DesktopViewport.VerticalScrollBarVisibility = original
             ? System.Windows.Controls.ScrollBarVisibility.Auto
             : System.Windows.Controls.ScrollBarVisibility.Disabled;
-        DesktopImage.Stretch = _originalSize ? Stretch.None : Stretch.Uniform;
-        ScaleButtonText.Text = _originalSize ? "适应窗口" : "原始大小";
-        ScaleStatusText.Text = _originalSize ? "原始大小 · 可滚动" : "适应窗口";
-        System.Windows.Automation.AutomationProperties.SetName(ScaleButton,
-            _originalSize ? "当前为原始大小，切换为适应窗口" : "当前为适应窗口，切换为原始大小");
+        // Fit=等比(留黑边) / Fill=拉伸填满(变形但不裁切) / Original=1:1。
+        DesktopImage.Stretch = _scaleMode switch
+        {
+            ScaleMode.Original => Stretch.None,
+            ScaleMode.Fill => Stretch.Fill,
+            _ => Stretch.Uniform,
+        };
+        // 按钮文字显示「点它会切到的下一个模式」。
+        (ScaleButtonText.Text, ScaleStatusText.Text) = _scaleMode switch
+        {
+            ScaleMode.Fit => ("拉伸填满", "适应窗口"),
+            ScaleMode.Fill => ("原始大小", "拉伸填满"),
+            _ => ("适应窗口", "原始大小 · 可滚动"),
+        };
+        string nextHint = _scaleMode switch
+        {
+            ScaleMode.Fit => "当前为适应窗口，切换为拉伸填满",
+            ScaleMode.Fill => "当前为拉伸填满，切换为原始大小",
+            _ => "当前为原始大小，切换为适应窗口",
+        };
+        System.Windows.Automation.AutomationProperties.SetName(ScaleButton, nextHint);
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => _session.Refresh();
@@ -1014,6 +1067,13 @@ public partial class SessionWindow : Window
         _fullscreen = !_fullscreen;
         if (_fullscreen)
         {
+            // 全屏时默认拉伸填满：远程分辨率（如 Mac 的 1280×1024）通常
+            // 和全屏显示器的宽高比不同，等比缩放会左右留大黑边。全屏的
+            // 目的就是占满屏幕，所以除非用户之前主动选了「原始大小」，
+            // 进全屏一律切 Fill。退出时恢复原模式。
+            _scaleModeBeforeFullscreen = _scaleMode;
+            if (_scaleMode == ScaleMode.Fit) _scaleMode = ScaleMode.Fill;
+
             WindowState = WindowState.Normal;
             WindowStyle = WindowStyle.None;
             WindowState = WindowState.Maximized;
@@ -1048,8 +1108,11 @@ public partial class SessionWindow : Window
                 Height = bounds.Height;
             }
             _grabber?.Stop();
+            // 退出全屏恢复进入前的缩放模式。
+            _scaleMode = _scaleModeBeforeFullscreen;
         }
 
+        ApplyScale();
         FullscreenButtonText.Text = _fullscreen ? "退出全屏" : "进入全屏";
         System.Windows.Automation.AutomationProperties.SetName(FullscreenButton, FullscreenButtonText.Text);
         if (_fullscreenNotice is { Length: > 0 })

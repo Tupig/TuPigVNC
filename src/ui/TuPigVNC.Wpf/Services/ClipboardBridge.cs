@@ -139,13 +139,23 @@ internal sealed class ClipboardBridge : IDisposable
     /// <summary>本地剪贴板变化 → 远端。失焦、仅查看、关闭发送时都不回传。</summary>
     private void PushLocalClipboard()
     {
-        if (_disposed || _viewOnly || !_send || !_hasFocus) return;
+        if (_disposed || _viewOnly || !_send || !_hasFocus)
+        {
+            // 排查「本机复制没发出去」：到底是哪个开关挡住了。
+            RunLog.Debug($"剪贴板→远端 跳过：disposed={_disposed} viewOnly={_viewOnly} "
+                + $"send={_send} hasFocus={_hasFocus}");
+            return;
+        }
         // 这次变化是远端写入触发的，不能再回传，否则会无限循环。
         if (_remoteWrite) return;
 
         string? text;
         try { text = GetLocalText(); }
-        catch (Exception) { return; }   // 剪贴板被别的程序占着时安静跳过，不打断会话。
+        catch (Exception ex)
+        {
+            RunLog.Warn($"剪贴板→远端 读取本机失败：{ex.GetType().Name}: {ex.Message}");
+            return;
+        }
         if (text is null || text.Length == 0) return;
 
         // 第二道闸门：内容哈希与上次远端写入一致 → 是延迟落盘补发的回环，吞掉。
@@ -158,6 +168,8 @@ internal sealed class ClipboardBridge : IDisposable
         // 开头就 `if (!(flags & clipboardUTF8)) return;`——只带 HTML/RTF
         // 位的 Provide 会被整条丢弃，连纯文本都进不了对端剪贴板，
         // 往 Notepad 粘贴是空的。所以文本必须单独发，富格式只当增强。
+        RunLog.Debug($"剪贴板→远端 发送 {text.Length} 字符："
+            + (text.Length > 40 ? text[..40] + "…" : text));
         _session.SendClipboard(text);
 
         // 再尝试富格式：对不支持的对端是无害 no-op（不覆盖已发的文本）。
@@ -209,7 +221,11 @@ internal sealed class ClipboardBridge : IDisposable
 
     private void OnRemoteClipboard(string text)
     {
-        if (_disposed || !_accept) return;
+        if (_disposed || !_accept)
+        {
+            RunLog.Debug($"剪贴板←远端 跳过：disposed={_disposed} accept={_accept}");
+            return;
+        }
         _dispatcher.BeginInvoke(() =>
         {
             if (_disposed) return;
@@ -217,7 +233,13 @@ internal sealed class ClipboardBridge : IDisposable
             // 也不能把它算作「本会话同步过远端内容」——否则断开时会清掉
             // 用户自己复制的、与会话无关的东西。
             if (text.Length == 0) return;
-            if (!_hasFocus) return;     // 失焦时收到也不写本机，避免后台篡改用户剪贴板。
+            if (!_hasFocus)     // 失焦时收到也不写本机，避免后台篡改用户剪贴板。
+            {
+                RunLog.Debug("剪贴板←远端 跳过：会话窗口未获焦点（_hasFocus=false）");
+                return;
+            }
+            RunLog.Debug($"剪贴板←远端 收到 {text.Length} 字符："
+                + (text.Length > 40 ? text[..40] + "…" : text));
 
             _remoteWrite = true;
             _loopbackTimer.Stop();

@@ -280,6 +280,31 @@ internal sealed class FakeRfbServer : IDisposable
         await _stream!.WriteAsync(new byte[] { type, 0, 0, 0, 0, 0, 0, 0 });
     }
 
+    /// <summary>
+    /// 发标准 RFB ServerCutText（消息类型 3），模拟「远端剪贴板变了」。
+    /// 这是 Mac 的 Apple Remote Desktop 等标准 RFB 服务器通知剪贴板的
+    /// 唯一方式（不发扩展的 clipboardCaps/Notify）。
+    ///
+    /// 编码：协议规定 ServerCutText 用 **Latin-1**（core::latin1ToUTF8
+    /// 在客户端侧解码）。所以这里必须发 Latin-1 字节，发 UTF-8 会双重
+    /// 编码成乱码。纯 ASCII 时两者一致；本测试用 ASCII 内容，避免
+    /// 假服务器自己引入编码错误。
+    /// 格式：type(1) + padding(3) + length(4, 大端) + text(length)。
+    /// </summary>
+    public async Task SendServerCutTextAsync(string text)
+    {
+        var bytes = Encoding.Latin1.GetBytes(text);
+        var msg = Concat(new byte[] { 3, 0, 0, 0 }, BE32((uint)bytes.Length), bytes);
+        await _stream!.WriteAsync(msg);
+    }
+
+    /// <summary>发原始字节的 ServerCutText，用于复现「Mac 发 UTF-8 被当 Latin-1 解」的乱码场景。</summary>
+    public async Task SendServerCutTextAsyncRaw(byte[] payload)
+    {
+        var msg = Concat(new byte[] { 3, 0, 0, 0 }, BE32((uint)payload.Length), payload);
+        await _stream!.WriteAsync(msg);
+    }
+
     private async Task SendServerFenceAsync(uint flags)
     {
         // ServerFence：type(1)+pad(3)+flags(4)+len(1)。len 单字节。
