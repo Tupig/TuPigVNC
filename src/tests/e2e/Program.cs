@@ -343,54 +343,44 @@ internal static class Program
 
 
     /// <summary>
-    /// 回归：核心层（VncSession）的日志必须能转发到托管侧。
+    /// 回归：核心层（VncSession）的日志必须能转发进**真实日志文件**。
     ///
     /// 之前核心的 vlog 是全局单例，从没绑定输出目标，所有「连接成功」
     /// 「握手完成」「协议错误」全部静默丢弃——用户说「日志不太行，
-    /// 想看详细信息都看不到」就是这个问题。VncLogSink 把核心日志转发
-    /// 到 RunLog 后，这些细节才看得到。
+    /// 想看详细信息都看不到」就是这个问题。
     ///
-    /// 这里不过真实文件：直接挂一个测试回调，连接假服务器，断言
-    /// 核心真的回调了、且带 "VncSession" 源名和连接成功的正文。
+    /// 这条用例走完整真实链路：VncLogSink.Install() 挂回调 →
+    /// 连接假服务器 → 读 RunLog 真实文件。断言文件里真的出现核心
+    /// 日志行（源名如 VncSession）。只测内存回调不够——那证明不了
+    /// 用户打开日志文件能看到东西。
     /// </summary>
     private static void TestCoreLogForwarded()
     {
-        var received = new List<(int Level, string Name, string Msg)>();
-        var gate = new object();
-        LogCallback cb = (_, level, name, msg) =>
-        {
-            lock (gate) received.Add((level, name, msg));
-        };
-        VncInterop.vnc_set_log_callback(cb, IntPtr.Zero);
-        VncInterop.vnc_set_log_level(100); // DEBUG，确保 info 也被记录
-        try
-        {
-            using var server = new FakeRfbServer(64, 48);
-            using var session = ConnectSession(server);
-            session.WaitFirstFrame();
+        // 走和 App 启动一模一样的路径（幂等）。
+        VncLogSink.Install();
 
-            // 等核心把日志回调出来（可能在别的线程，给点时间）。
-            WaitFor(() =>
-            {
-                lock (gate) return received.Count > 0;
-            }, 5_000, "核心日志转发");
+        string logPath = RunLog.LogFilePath;
+        long before = File.Exists(logPath) ? new FileInfo(logPath).Length : 0;
 
-            List<(int Level, string Name, string Msg)> snapshot;
-            lock (gate) snapshot = received.ToList();
+        using var server = new FakeRfbServer(64, 48);
+        using var session = ConnectSession(server);
+        session.WaitFirstFrame();
 
-            Check("核心日志回调被触发", snapshot.Count > 0, $"{snapshot.Count} 条");
-            Check("日志源名是 VncSession",
-                snapshot.Any(e => e.Name == "VncSession"),
-                string.Join(", ", snapshot.Select(e => e.Name).Distinct()));
-            Check("包含连接成功类的 info 日志",
-                snapshot.Any(e => e.Msg.Contains("Connected", StringComparison.OrdinalIgnoreCase)
-                              || e.Msg.Contains("established", StringComparison.OrdinalIgnoreCase)),
-                string.Join(" | ", snapshot.Take(3).Select(e => e.Msg)));
-        }
-        finally
+        // 等核心日志真的落盘（回调可能在别的线程）。
+        string added = "";
+        WaitFor(() =>
         {
-            VncInterop.vnc_set_log_callback(null, IntPtr.Zero);
-        }
+            string all = File.Exists(logPath) ? File.ReadAllText(logPath) : "";
+            added = all.Length > before ? all[(int)before..] : "";
+            return added.Contains("[VncSession]", StringComparison.Ordinal);
+        }, 5_000, "核心日志写入文件");
+
+        Check("日志文件出现核心源（VncSession）", added.Contains("[VncSession]", StringComparison.Ordinal),
+            added.Split('\n').FirstOrDefault(l => l.Contains("[VncSession]"))?.Trim() ?? "（无）");
+        Check("核心日志含连接握手细节",
+            added.Contains("Connected", StringComparison.OrdinalIgnoreCase)
+            || added.Contains("established", StringComparison.OrdinalIgnoreCase),
+            "有连接日志");
     }
 
 
