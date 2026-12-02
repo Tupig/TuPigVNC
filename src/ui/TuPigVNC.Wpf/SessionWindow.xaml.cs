@@ -375,6 +375,9 @@ public partial class SessionWindow : Window
             // 只剩「连接成功」没有任何错误，排查时完全看不出是渲染崩了。
             RunLog.Error($"渲染失败（窗口将关闭并重连）：{ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
             TerminationError = "显示失败：" + ex.Message;
+            // 渲染失败是本地问题，重连同一台服务器大概率还是同样的帧、
+            // 同样的崩溃。明确标为不可重试，别让用户陷入重连死循环。
+            TerminationRetryable = false;
             StatusText.Text = TerminationError;
             Close();
         }

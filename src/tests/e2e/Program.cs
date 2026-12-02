@@ -668,17 +668,15 @@ internal sealed class UnsupportedSecurityRfbServer : IDisposable
         {
             using var client = _listener.AcceptTcpClient();
             var s = client.GetStream();
-            // 先发版本、置信号，再等客户端版本。这样用例可以先等
-            // VersionSent 再 StartLoop，避免「客户端已经开始读、服务器
-            // 还没发」的空转。
-            s.Write(System.Text.Encoding.ASCII.GetBytes("RFB 003.008\n"));
+            // 精确复刻 Apple Remote Desktop（实测 10.15.129.44）：
+            // 版本 RFB 003.889，安全类型 6 种全是私有扩展（30/33/36/31/32/35）。
+            s.Write(System.Text.Encoding.ASCII.GetBytes("RFB 003.889\n"));
             VersionSent.Set();
             var ver = new byte[12];
             ReadExact(s, ver);
-            s.Write(new byte[] { 1, 30 });
-            // 发完保持连接，等客户端解析完主动断开。若 [1,30] 和 FIN
-            // 一起到，客户端会先读到 End of stream 而不是本地解析出
-            // No matching security types。读到 EOF 或超时即可。
+            // 6 种类型，客户端一个都不认。
+            s.Write(new byte[] { 6, 30, 33, 36, 31, 32, 35 });
+            // 发完保持连接，等客户端解析完主动断开。
             s.ReadTimeout = 30_000;
             try { s.Read(new byte[1]); } catch { }
         }
