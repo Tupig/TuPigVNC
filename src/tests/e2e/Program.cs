@@ -266,6 +266,16 @@ internal static class Program
 
         var rc = session.Connect("127.0.0.1", server.Port, out string connectError);
         Check("TCP 连接建立（握手错误在 loop 里）", rc == VncConnectResult.Ok, $"{rc}: {connectError}");
+
+        // 等服务器 accept 并发出 RFB 版本号，再启动事件循环——
+        // 消除「客户端先读、服务器还没发」的时序依赖（CI 上会超时）。
+        if (!server.VersionSent.Wait(10_000))
+        {
+            Check("服务器发版本超时", false, server.Failure?.ToString() ?? "");
+            return;
+        }
+
+        // StartLoop 启动客户端事件循环（回版本、读安全类型 [1,30]）。
         session.StartLoop();
 
         var completed = errorEvent.Task.Wait(10_000);
@@ -615,43 +625,71 @@ internal static class Program
 internal sealed class UnsupportedSecurityRfbServer : IDisposable
 {
     private readonly System.Net.Sockets.TcpListener _listener;
-    private readonly CancellationTokenSource _cts = new();
+    private readonly System.Threading.Thread _thread;
 
     public int Port { get; }
+
+    /// <summary>服务器 accept 到连接并发出版本号。客户端 Connect 后等它
+    /// 再 StartLoop，彻底消除「谁先跑」的时序依赖。</summary>
+    public System.Threading.ManualResetEventSlim VersionSent { get; } = new();
+
+    /// <summary>服务器 accept 后抛出的异常（诊断用）。</summary>
+    public Exception? Failure { get; private set; }
 
     public UnsupportedSecurityRfbServer()
     {
         _listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         _listener.Start();
         Port = ((System.Net.IPEndPoint)_listener.LocalEndpoint).Port;
-        _ = Task.Run(AcceptAsync);
+
+        // 用专用线程而不是 Task.Run：CI 上线程池可能调度延迟甚至饥饿，
+        // 导致客户端 Connect 后服务器迟迟不 accept，握手超时。专用线程
+        // 立刻开始跑，彻底消除这个环境差异。
+        _thread = new System.Threading.Thread(AcceptLoop) { IsBackground = true };
+        _thread.Start();
     }
 
-    private async Task AcceptAsync()
+    private void AcceptLoop()
     {
         try
         {
-            using var client = await _listener.AcceptTcpClientAsync(_cts.Token);
+            using var client = _listener.AcceptTcpClient();
             var s = client.GetStream();
-            await s.WriteAsync(System.Text.Encoding.ASCII.GetBytes("RFB 003.008\n"));
+            // 先发版本、置信号，再等客户端版本。这样用例可以先等
+            // VersionSent 再 StartLoop，避免「客户端已经开始读、服务器
+            // 还没发」的空转。
+            s.Write(System.Text.Encoding.ASCII.GetBytes("RFB 003.008\n"));
+            VersionSent.Set();
             var ver = new byte[12];
-            await s.ReadAsync(ver);
-            // 只给私有类型 30（Apple Remote Desktop）。客户端一个都不认。
-            await s.WriteAsync(new byte[] { 1, 30 });
-            // 发完保持连接，等客户端解析完主动断开。绝不能立刻关：
-            // CI 上机器慢，若 [1,30] 和 FIN 一起到，客户端会先读到
-            // End of stream 而不是本地解析出「No matching security types」，
-            // 测试就变成偶发失败。等 _cts 取消（Dispose 时）即可。
-            try { await Task.Delay(TimeSpan.FromSeconds(30), _cts.Token); } catch { }
+            ReadExact(s, ver);
+            s.Write(new byte[] { 1, 30 });
+            // 发完保持连接，等客户端解析完主动断开。若 [1,30] 和 FIN
+            // 一起到，客户端会先读到 End of stream 而不是本地解析出
+            // No matching security types。读到 EOF 或超时即可。
+            s.ReadTimeout = 30_000;
+            try { s.Read(new byte[1]); } catch { }
         }
-        catch (OperationCanceledException) { }
-        catch (Exception) { }
+        catch (Exception ex)
+        {
+            Failure = ex;
+        }
+    }
+
+    private static void ReadExact(System.Net.Sockets.NetworkStream s, byte[] buf)
+    {
+        int got = 0;
+        while (got < buf.Length)
+        {
+            int n = s.Read(buf, got, buf.Length - got);
+            if (n == 0) throw new EndOfStreamException();
+            got += n;
+        }
     }
 
     public void Dispose()
     {
-        _cts.Cancel();
         try { _listener.Stop(); } catch { }
-        _cts.Dispose();
+        try { _thread.Join(2000); } catch { }
+        VersionSent.Dispose();
     }
 }
