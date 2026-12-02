@@ -48,6 +48,7 @@ internal static class Program
             Run("断开清理：服务端观察到 TCP 断开", TestDisconnectCleanup);
             Run("回归：不支持的安全类型不应无限重连", TestUnsupportedSecurityNoReconnect);
             Run("回归：服务器不支持 fence 时不主动发（Apple 不断线）", TestNoFenceWhenUnsupported);
+            Run("回归：核心日志转发到托管侧", TestCoreLogForwarded);
             Run("回归：未知协议消息不应重连（Apple 私有扩展）", TestUnknownMessageNotRetryable);
             Run("回归：ReconnectPolicy 可重试判定", TestReconnectPolicyClassification);
             Run("交互：重命名按钮真实点击打开面板", TestRenameButtonInvoke);
@@ -338,6 +339,58 @@ internal static class Program
             .ToList();
         Check("服务器不支持 fence 时客户端从不发 fence", fences.Count == 0,
             fences.Count == 0 ? "0 条 fence（正确）" : $"{fences.Count} 条：{string.Join(", ", fences)}");
+    }
+
+
+    /// <summary>
+    /// 回归：核心层（VncSession）的日志必须能转发到托管侧。
+    ///
+    /// 之前核心的 vlog 是全局单例，从没绑定输出目标，所有「连接成功」
+    /// 「握手完成」「协议错误」全部静默丢弃——用户说「日志不太行，
+    /// 想看详细信息都看不到」就是这个问题。VncLogSink 把核心日志转发
+    /// 到 RunLog 后，这些细节才看得到。
+    ///
+    /// 这里不过真实文件：直接挂一个测试回调，连接假服务器，断言
+    /// 核心真的回调了、且带 "VncSession" 源名和连接成功的正文。
+    /// </summary>
+    private static void TestCoreLogForwarded()
+    {
+        var received = new List<(int Level, string Name, string Msg)>();
+        var gate = new object();
+        LogCallback cb = (_, level, name, msg) =>
+        {
+            lock (gate) received.Add((level, name, msg));
+        };
+        VncInterop.vnc_set_log_callback(cb, IntPtr.Zero);
+        VncInterop.vnc_set_log_level(100); // DEBUG，确保 info 也被记录
+        try
+        {
+            using var server = new FakeRfbServer(64, 48);
+            using var session = ConnectSession(server);
+            session.WaitFirstFrame();
+
+            // 等核心把日志回调出来（可能在别的线程，给点时间）。
+            WaitFor(() =>
+            {
+                lock (gate) return received.Count > 0;
+            }, 5_000, "核心日志转发");
+
+            List<(int Level, string Name, string Msg)> snapshot;
+            lock (gate) snapshot = received.ToList();
+
+            Check("核心日志回调被触发", snapshot.Count > 0, $"{snapshot.Count} 条");
+            Check("日志源名是 VncSession",
+                snapshot.Any(e => e.Name == "VncSession"),
+                string.Join(", ", snapshot.Select(e => e.Name).Distinct()));
+            Check("包含连接成功类的 info 日志",
+                snapshot.Any(e => e.Msg.Contains("Connected", StringComparison.OrdinalIgnoreCase)
+                              || e.Msg.Contains("established", StringComparison.OrdinalIgnoreCase)),
+                string.Join(" | ", snapshot.Take(3).Select(e => e.Msg)));
+        }
+        finally
+        {
+            VncInterop.vnc_set_log_callback(null, IntPtr.Zero);
+        }
     }
 
 

@@ -442,6 +442,31 @@ VNC_API void vnc_cancel_update();
    必须在起下载线程之前，否则会吞掉这期间的取消请求。 */
 VNC_API void vnc_reset_update_cancel();
 
+/* ========================================================================
+ * 全局日志回调
+ *
+ * 原生核心（VncSession 等）的 vlog 是**全局单例**（core::LogWriter），
+ * 不随会话走。默认没有绑定任何输出目标，所有 vlog 全部静默丢弃——
+ * 结果就是用户只能看到托管层的 RunLog，连接握手失败、RTT 不可用、
+ * 协议错误这些核心日志都看不到。
+ *
+ * vnc_set_log_callback 把一个托管回调挂上去，核心日志（ERROR/INFO/
+ * DEBUG 按当前 level）统一转发过来，由前端写进同一份日志文件。
+ *
+ * 回调签名：ud 原样回传；level 是 LogWriter 级别（0=ERROR, 30=INFO,
+ * 100=DEBUG）；name 是日志源名（如 "VncSession"）；msg 是 UTF-8 文本。
+ * 可能从任意内部线程调用，前端必须自行切线程。
+ *
+ * 传 cb=NULL 取消回调。进程内只需设置一次（全局生效）。
+ * ====================================================================== */
+typedef void (*VncLogFn)(void* ud, int level, const char* name, const char* msg);
+
+VNC_API void vnc_set_log_callback(VncLogFn cb, void* ud);
+
+/* 设置核心日志级别：0=只 ERROR, 30=+INFO（默认）, 100=+DEBUG。
+   必须在 vnc_set_log_callback 之后调用（也影响已有 LogWriter 实例）。 */
+VNC_API void vnc_set_log_level(int level);
+
 #ifdef __cplusplus
 }  /* extern "C" */
 #endif

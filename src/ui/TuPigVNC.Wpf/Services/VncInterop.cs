@@ -18,6 +18,16 @@ internal enum VncConnectResult
 // ---- 回调签名（全部 Cdecl；字符串统一 UTF-8）----
 // 所有回调都在核心 DLL 的内部网络线程上触发，前端必须自行切回 UI 线程。
 
+/// <summary>
+/// 核心日志回调。level：0=ERROR, 30=INFO, 100=DEBUG；
+/// name 是日志源名（如 "VncSession"），msg 是日志正文。
+/// 在核心内部线程上调用，前端必须自行切线程。
+/// </summary>
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal delegate void LogCallback(IntPtr ud, int level,
+    [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+    [MarshalAs(UnmanagedType.LPUTF8Str)] string msg);
+
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal delegate void ServerInitCallback(IntPtr ud, int width, int height,
     [MarshalAs(UnmanagedType.LPUTF8Str)] string? name,
@@ -107,6 +117,14 @@ internal static class VncInterop
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr vnc_create(ref VncCallbacks cb);
+
+    /// <summary>挂全局核心日志回调（传 null 取消）。进程内设一次即可。</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_set_log_callback(LogCallback? cb, IntPtr ud);
+
+    /// <summary>设置核心日志级别：0=ERROR, 30=INFO, 100=DEBUG。</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_set_log_level(int level);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern int vnc_connect(IntPtr s,

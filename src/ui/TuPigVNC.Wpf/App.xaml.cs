@@ -36,6 +36,13 @@ public partial class App : Application
             $"==== TuPigVNC {typeof(App).Assembly.GetName().Version} 启动 " +
             $"({Environment.OSVersion}) 日志目录: {TuPigVNC.Wpf.Services.RunLog.Directory} ====");
 
+        // 把原生核心的日志（握手、RTT、协议错误、断开原因）转发到
+        // 同一份运行日志。核心的 vlog 是全局单例，不挂这个回调时全部
+        // 静默丢弃——用户「想看详细信息都看不到」的根源就在这。
+        // 级别用 DEBUG（100）：排查「连上就断」需要看到协议细节；
+        // 日志按天切、有大小上限，不会无限涨。
+        VncLogSink.Install();
+
         base.OnStartup(e);
 
         // 命令行：-h / -v 直接输出到控制台并退出，不建窗口。

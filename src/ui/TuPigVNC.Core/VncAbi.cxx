@@ -7,6 +7,7 @@
 
 #include "VncAbi.h"
 
+#include <cstdio>
 #include <cstring>
 #include <exception>
 #include <string>
@@ -16,6 +17,8 @@
 #  define TUPIGVNC_VERSION_STRING "0.0.0"
 #endif
 
+#include <core/Logger.h>
+#include <core/LogWriter.h>
 #include <core/UpdateChecker.h>
 
 #include "VncSession.h"
@@ -32,6 +35,37 @@ void copyError(char* dest, size_t capacity, const std::string& message)
   const size_t n = (message.size() < capacity - 1) ? message.size() : capacity - 1;
   std::memcpy(dest, message.data(), n);
   dest[n] = '\0';
+}
+
+/* ---- 全局日志转发 ----
+   核心的 vlog 是全局单例（core::LogWriter），没有绑定 Logger 时
+   write() 直接返回，日志全丢。这里实现一个 Logger 子类把日志转发
+   到托管回调，前端就能在一份文件里看到握手/RTT/协议错误等全部细节。
+
+   为什么用全局单例而不是塞进 VncCallbacks：vlog 是进程级静态对象，
+   不属于某个会话；而且日志需要在 vnc_create 之前就能工作。 */
+VncLogFn g_logCb = nullptr;
+void* g_logUd = nullptr;
+
+class ForwardingLogger : public core::Logger {
+public:
+  ForwardingLogger() : core::Logger("core") {}
+
+  void write(int level, const char* logname, const char* message) override
+  {
+    /* 拷一份回调到局部：托管侧可能在回调里改全局（注销），
+       避免读到半更新状态。 */
+    VncLogFn cb = g_logCb;
+    if (cb != nullptr)
+      cb(g_logUd, level, logname, message);
+  }
+};
+
+/* 函数内静态，保证只构造一次；registerLogger 在第一次 set 时做。 */
+ForwardingLogger& forwardingLogger()
+{
+  static ForwardingLogger logger;
+  return logger;
 }
 
 }  // namespace
@@ -735,6 +769,40 @@ VNC_API void vnc_cancel_update()
 VNC_API void vnc_reset_update_cancel()
 {
   try { core::UpdateChecker::resetCancel(); } catch (...) {}
+}
+
+//////////////////////////// 全局日志 ////////////////////////////
+
+VNC_API void vnc_set_log_callback(VncLogFn cb, void* ud)
+{
+  try {
+    g_logCb = cb;
+    g_logUd = ud;
+
+    if (cb == nullptr)
+      return;
+
+    /* 首次挂回调时把转发 Logger 注册进全局链，并把所有
+       LogWriter 的日志目标指向它。level 由 vnc_set_log_level 控制，
+       默认 INFO(30)：ERROR+INFO 都记，DEBUG 不记（日志量太大）。 */
+    auto& logger = forwardingLogger();
+    logger.registerLogger();
+    core::LogWriter::setLogParams("*:core:30");
+  } catch (...) {
+    /* 日志初始化失败不能影响主流程。 */
+  }
+}
+
+VNC_API void vnc_set_log_level(int level)
+{
+  try {
+    /* setLogParams("*:core:<level>") 会遍历所有 LogWriter 统一设
+       logger 目标和级别——m_next 是 private，只能走这个公开入口。 */
+    char params[64];
+    std::snprintf(params, sizeof(params), "*:core:%d", level);
+    core::LogWriter::setLogParams(params);
+  } catch (...) {
+  }
 }
 
 }  // extern "C"
