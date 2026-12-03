@@ -64,7 +64,17 @@ internal sealed class KeyboardGrabber : IDisposable
         try
         {
             _hook = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(null), 0);
-            return _hook != IntPtr.Zero;
+            if (_hook == IntPtr.Zero)
+            {
+                // 失败不抛异常，只返回 NULL。必须记错误码——
+                // ERROR_ACCESS_DENIED 和 ERROR_INVALID_HOOK_TYPE 的
+                // 排查方向完全不同（权限 vs 参数），没有错误码只能瞎猜。
+                int err = Marshal.GetLastWin32Error();
+                RunLog.Warn($"[keyboard] 安装钩子失败，Win32 错误 {err}"
+                    + "（1314=权限不足，需管理员或 uiAccess）");
+                return false;
+            }
+            return true;
         }
         catch (Exception ex)
         {
@@ -77,9 +87,26 @@ internal sealed class KeyboardGrabber : IDisposable
     public void Stop()
     {
         if (_hook == IntPtr.Zero) return;
-        try { UnhookWindowsHookEx(_hook); }
-        catch (Exception ex) { RunLog.Warn($"[keyboard] 卸载钩子失败：{ex.GetType().Name}"); }
-        finally { _hook = IntPtr.Zero; }
+        IntPtr hook = _hook;
+        try
+        {
+            // UnhookWindowsHookEx 返回 bool（失败不抛异常）。失败时必须
+            // **保留**句柄——清掉就再也没有机会卸载，钩子永久泄漏，
+            // 而且它还会继续拦截本机按键（虽然 _disposed 让回调放行，
+            // 但系统级钩子一直挂着本身就是资源泄漏）。
+            if (!UnhookWindowsHookEx(hook))
+            {
+                int err = Marshal.GetLastWin32Error();
+                RunLog.Warn($"[keyboard] 卸载钩子失败（Win32 错误 {err}），保留句柄待重试");
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            RunLog.Warn($"[keyboard] 卸载钩子异常：{ex.GetType().Name}");
+            return;
+        }
+        _hook = IntPtr.Zero;
     }
 
     private IntPtr Hook(int code, IntPtr wParam, IntPtr lParam)

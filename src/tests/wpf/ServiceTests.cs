@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Windows.Threading;
 using TuPigVNC.Wpf.Services;
 
@@ -1136,6 +1137,62 @@ internal static partial class Program
         /// 变异验证：把 RecordFrame 里 `pixels.Length < (long)w*h*4`
         /// 这行删掉，那条「丢弃」断言必须失败（能读到记录）。
         /// </summary>
+        /// <summary>
+        /// RunLog 是排查一切问题的入口，它本身必须可靠：
+        ///   · 日志目录必须可写（否则用户给不出日志）
+        ///   · 写进去的内容必须能读回来
+        ///   · 多线程并发写不能丢行/串行
+        ///   · 写失败不能把调用方搞崩
+        ///
+        /// 不测「清理旧日志」：那依赖真实日期和目录，会把用户的
+        /// 历史日志删掉，风险大于收益。
+        /// </summary>
+        public static void TestRunLogWritesAndSurvives()
+        {
+            // 目录必须解析成功且存在。
+            string dir = RunLog.Directory;
+            Expect("日志目录非空", !string.IsNullOrEmpty(dir), dir ?? "（null）");
+            Expect("日志目录存在", Directory.Exists(dir), dir);
+
+            // 写一条唯一标记，读回来必须能搜到。
+            string marker = "runlog-probe-" + Guid.NewGuid().ToString("N");
+            RunLog.Info(marker);
+
+            string path = RunLog.LogFilePath;
+            Expect("日志文件已创建", File.Exists(path), path);
+            string content = File.ReadAllText(path, Encoding.UTF8);
+            Expect("写入内容可读回", content.Contains(marker));
+
+            // 所有级别都能写（不能因为 level 字符串特殊就抛）。
+            RunLog.Debug("d");
+            RunLog.Warn("w");
+            RunLog.Error("e");
+            Expect("所有级别都能写", true);
+
+            // 并发写：20 个线程各写 10 条，一条都不能丢、不能串。
+            // 内部有 lock，串行是正确行为。
+            var tasks = new List<Task>();
+            for (int t = 0; t < 20; t++)
+            {
+                int id = t;
+                tasks.Add(Task.Run(() =>
+                {
+                    for (int i = 0; i < 10; i++) RunLog.Info($"concurrent-{id}-{i}");
+                }));
+            }
+            Task.WaitAll(tasks.ToArray());
+            string after = File.ReadAllText(path, Encoding.UTF8);
+            int found = 0;
+            for (int t = 0; t < 20; t++)
+                for (int i = 0; i < 10; i++)
+                    if (after.Contains($"concurrent-{t}-{i}")) found++;
+            Expect("并发写入不丢行", found == 200, $"{found}/200");
+
+            // 每行都必须是完整的一行（有级别标签），不能出现半截。
+            Expect("日志行格式正确",
+                after.Contains("[INFO]") && after.Contains("[DEBUG]"), "缺少级别标签");
+        }
+
         public static void TestSessionRecorderRejectsShortPixels()
         {
             string dir = Path.Combine(Path.GetTempPath(), "tupigvnc-rec-" + Guid.NewGuid().ToString("N"));

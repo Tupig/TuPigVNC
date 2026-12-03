@@ -18,6 +18,12 @@ internal static class RunLog
     private static readonly object _lock = new();
     private static string? _dir;
 
+    /// <summary>保留最近多少天的日志。更早的自动删掉，避免无限增长。</summary>
+    private const int RetainDays = 14;
+
+    /// <summary>上次清理日期（yyyyMMdd），每天最多清理一次，不拖慢每次写日志。</summary>
+    private static int _lastPruneDay;
+
     /// <summary>当前日志目录（首次访问时惰性解析并创建）。</summary>
     public static string Directory
     {
@@ -52,7 +58,12 @@ internal static class RunLog
         {
             System.IO.Directory.CreateDirectory(dir);
             // 试探写权限（Program Files 下普通用户没写权限）。
-            string probe = Path.Combine(dir, ".write-probe");
+            //
+            // 探针必须用**唯一名字**：多开实例同时启动时会并发探测同
+            // 一个目录，固定名字会让 A 刚建的文件被 B 删掉，A 的
+            // File.Delete 就抛异常 → 误判「目录不可写」→ 日志落到
+            // %TEMP%，用户按预期去安装目录找日志却找不到。
+            string probe = Path.Combine(dir, ".write-probe-" + Guid.NewGuid().ToString("N"));
             File.WriteAllText(probe, "x");
             File.Delete(probe);
             return true;
@@ -60,6 +71,42 @@ internal static class RunLog
         catch
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// 每天首次写日志时清理超过 <see cref="RetainDays"/> 天的旧日志。
+    ///
+    /// 注释一直承诺「按天切、超过上限自动清旧」，但代码里从来没有
+    /// 清理逻辑——长期运行会无限涨，最终把用户磁盘写满，而这恰恰是
+    /// 最不该出问题的地方。清理失败静默（磁盘满/权限都不影响主流程）。
+    /// </summary>
+    private static void PruneOldLogs(string dir)
+    {
+        int today = int.Parse(DateTime.Now.ToString("yyyyMMdd"));
+        if (_lastPruneDay == today) return;
+        _lastPruneDay = today;
+
+        try
+        {
+            var cutoff = DateTime.Now.Date.AddDays(-RetainDays);
+            foreach (string file in System.IO.Directory.EnumerateFiles(dir, "tuPigVNC-*.log"))
+            {
+                // 从文件名解析日期，不用 LastWriteTime——日志文件可能被
+                // 备份工具改过时间戳，但文件名里的日期是写入时的真实日期。
+                string name = Path.GetFileNameWithoutExtension(file);
+                if (name.Length < "tuPigVNC-yyyyMMdd".Length) continue;
+                string stamp = name["tuPigVNC-".Length..];
+                if (!DateTime.TryParseExact(stamp, "yyyyMMdd",
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out var date))
+                    continue;
+                if (date < cutoff) File.Delete(file);
+            }
+        }
+        catch
+        {
+            // 清理失败无所谓，下次再试。
         }
     }
 
@@ -74,8 +121,11 @@ internal static class RunLog
         {
             lock (_lock)
             {
+                string dir = Directory;
+                PruneOldLogs(dir);
                 string line = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{level}] {message}{Environment.NewLine}";
-                File.AppendAllText(LogFilePath, line, Encoding.UTF8);
+                File.AppendAllText(Path.Combine(dir, $"tuPigVNC-{DateTime.Now:yyyyMMdd}.log"),
+                    line, Encoding.UTF8);
             }
         }
         catch
