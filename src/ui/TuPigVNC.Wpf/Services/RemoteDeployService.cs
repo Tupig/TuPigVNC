@@ -173,14 +173,20 @@ internal static class RemoteDeployService
         EstablishSmbSession(host, username, password);
         try
         {
-            // ---- 1. 拷到对方临时目录 ----
-            string remoteTempDir = $@"\\{host}\C$\Windows\Temp\TuPigVNC";
+            // ---- 1. 拷到对方安装目录 ----
+            //
+            // 不先落 C:\Windows\Temp：那是任何本地用户都可写的。脚本
+            // 最终要以管理员身份执行，若中途停在全局可写目录，低权限
+            // 用户能替换文件借管理员身份跑任意代码（TOCTOU 提权）。
+            // 安装目录只有管理员可写，从一开始就落那儿。
+            string remoteInstall = @"C:\Program Files\TuPigVNC";
+            string remoteInstallExe = Path.Combine(remoteInstall, "TuPigVNCServer.exe");
             try
             {
-                Directory.CreateDirectory(remoteTempDir);
-                string remoteTempExePath = Path.Combine(remoteTempDir, "TuPigVNCServer.exe");
-                File.Copy(localExe, remoteTempExePath, overwrite: true);
-                Record("复制被控端", true, remoteTempExePath);
+                Directory.CreateDirectory($@"\\{host}\C$\Program Files\TuPigVNC");
+                File.Copy(localExe, $@"\\{host}\C$\Program Files\TuPigVNC\TuPigVNCServer.exe",
+                    overwrite: true);
+                Record("复制被控端", true, remoteInstallExe);
             }
             catch (Exception ex)
             {
@@ -194,9 +200,6 @@ internal static class RemoteDeployService
             //   · sc create 的 binPath 里有引号和空格，命令行嵌套极易出错
             //   · 多步操作有个失败点后能停住，不会装一半
             //   · 脚本内容可排查，用户能看懂做了什么
-            string remoteInstall = @"C:\Program Files\TuPigVNC";
-            string remoteInstallExe = Path.Combine(remoteInstall, "TuPigVNCServer.exe");
-            string remoteTempExe = @"C:\Windows\Temp\TuPigVNC\TuPigVNCServer.exe";
 
             string binPath = $"\"{remoteInstallExe}\" -noconsole PortNumber={port}";
             if (!string.IsNullOrEmpty(accessPassword))
@@ -224,11 +227,10 @@ internal static class RemoteDeployService
             // binPath= 后面跟的是原始命令行，Windows 不认反斜杠转义。
             // 原来那行 `Replace("\"", "\\\"")` 是错的假设（当前恰好
             // 不含引号才没炸），直接去掉。
+            // exe 已经在第 1 步拷到安装目录，脚本里不再重复 copy。
             string script = $"""
                 @echo off
                 setlocal
-                mkdir "{remoteInstall}" 2>nul
-                copy /Y "{remoteTempExe}" "{remoteInstallExe}" >nul || exit /b 1
                 rem Stop the old service first: "sc delete" only marks a running
                 rem service for deletion, it does not stop it - the following
                 rem "sc create" would then fail with 1072/1073 on redeploy.
@@ -239,9 +241,19 @@ internal static class RemoteDeployService
                 exit /b 0
                 """;
 
-            string remoteScript = $@"\\{host}\C$\Windows\Temp\TuPigVNC\install.bat";
+            // 脚本必须落在**只有管理员可写**的目录。
+            //
+            // 原来放 C:\Windows\Temp——那是任何本地用户都可写的（注释
+            // 自己也承认）。目标机上的低权限用户可以在「写脚本」和
+            // 「以管理员执行」之间把 install.bat 换掉，借管理员身份
+            // 执行任意代码 → 本地提权（TOCTOU）。
+            // C:\Program Files\TuPigVNC 只有管理员能写，且是安装目录，
+            // 脚本放这儿也顺理成章。
+            string remoteScript = Path.Combine(remoteInstall, "install.bat");
             try
             {
+                // 先确保目录存在（copy 那步可能还没跑，虽然上面 mkdir 了）。
+                Directory.CreateDirectory(remoteInstall);
                 File.WriteAllText(remoteScript, script, new UTF8Encoding(false));
                 // 批处理文件用 GBK 更保险（中文路径/显示名），
                 // 但脚本里没有中文内容时 UTF-8 无 BOM 也能跑。
@@ -271,15 +283,20 @@ internal static class RemoteDeployService
             }
             Record("安装并启动服务", true, $"监听端口 {port}");
 
-            // ---- 4. 清理 ----
+            // ---- 4. 清理安装脚本 ----
+            //
+            // 脚本里含 Password=<DES 混淆串>。虽然混淆不是加密，但也没
+            // 必要留在对方机器上；删掉减少暴露面。删除失败**如实报告**
+            // （原来 Record(..., true, ...) 把失败也写成成功，用户看不到）。
             try
             {
-                Directory.Delete(remoteTempDir, recursive: true);
-                Record("清理临时文件", true, "已删除");
+                File.Delete(remoteScript);
+                Record("清理安装脚本", true, "已删除");
             }
-            catch
+            catch (Exception ex)
             {
-                Record("清理临时文件", true, "跳过（不影响使用）");
+                // 不影响功能：服务已经装好并启动了。
+                Record("清理安装脚本", false, $"删除失败（不影响使用）：{ex.Message}");
             }
 
             return steps;
@@ -647,6 +664,16 @@ internal static class RemoteDeployService
     [DllImport("kernel32.dll")]
     private static extern uint GetOEMCP();
 
+    /// <summary>
+    /// 静默观察一个可能失败的任务，防止「未观察的 Task 异常」。
+    /// 只用于超时清理路径——那里的异常本来就没有意义。
+    /// </summary>
+    private static void ObserveQuietly(Task task)
+    {
+        _ = task.ContinueWith(static t => _ = t.Exception,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+    }
+
     /// <summary>跑一个外部工具，带超时和异步读（避免管道写满死锁）。</summary>
     private static ToolResult RunTool(string fileName, string[] args,
                                        IReadOnlyDictionary<string, string> environment,
@@ -690,6 +717,12 @@ internal static class RemoteDeployService
             if (!process.WaitForExit((int)limit.TotalMilliseconds))
             {
                 try { process.Kill(entireProcessTree: true); } catch { }
+                // 必须观察这两个任务的异常：杀进程后 using 会关流，
+                // 未完成的 ReadToEndAsync 会抛 ObjectDisposedException。
+                // 不接住的话是「未观察的 Task 异常」——在 .NET 里虽然
+                // 不再直接崩进程，但会污染调试器、且掩盖真正的问题。
+                ObserveQuietly(stdout);
+                ObserveQuietly(stderr);
                 return new ToolResult("", "", true, null);
             }
 
@@ -728,8 +761,18 @@ internal static class RemoteDeployService
             };
 
             // 失败不要紧：可能已经有会话，或者对方只开 RPC 不开 445。
-            // 真正的错误由后续探测给出更准确的提示。
-            WNetAddConnection2(ref resource, password, username, 0);
+            // 真正的错误由后续探测给出更准确的提示。但必须区分一种情况：
+            // 1219（ERROR_SESSION_CREDENTIAL_CONFLICT）说明本机已经用
+            // **别的账号**连过这台机器，Windows 会静默沿用旧会话——
+            // 后续所有 SMB 访问都用了错的身份，报错却是「权限不足」，
+            // 完全误导。这种情况必须明确告诉用户怎么解。
+            int rc = WNetAddConnection2(ref resource, password, username, 0);
+            const int ERROR_SESSION_CREDENTIAL_CONFLICT = 1219;
+            if (rc == ERROR_SESSION_CREDENTIAL_CONFLICT)
+            {
+                RunLog.Warn($"[deploy] 本机已用其他账号连过 \\\\{host}，"
+                    + "SMB 会话凭据冲突。请先执行：net use \\\\" + host + " /delete");
+            }
         }
         catch (Exception ex)
         {
@@ -754,8 +797,20 @@ internal static class RemoteDeployService
         try
         {
             using var client = new TcpClient();
-            var task = client.ConnectAsync(host, port);
-            return task.Wait(timeout) && client.Connected;
+            // 用取消令牌而不是 Wait(timeout)：后者超时后连接任务还在
+            // 后台跑，而 using 已经把 client 释放了——任务完成时访问
+            // 已释放对象，抛 ObjectDisposedException（未观察）。
+            // 令牌取消则让任务干净地以 Canceled 结束。
+            using var cts = new CancellationTokenSource(timeout);
+            var task = client.ConnectAsync(host, port, cts.Token).AsTask();
+            try
+            {
+                return task.Wait(timeout) && client.Connected;
+            }
+            catch (AggregateException ex) when (ex.InnerException is OperationCanceledException)
+            {
+                return false;   // 超时：端口不通
+            }
         }
         catch
         {
