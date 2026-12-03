@@ -1126,6 +1126,55 @@ internal static partial class Program
             Expect("截断的录像保留已完整记录", recovered > 0, $"{recovered} 条");
         }
 
+        /// <summary>
+        /// 录制器必须丢弃「像素数据不够」的帧，不能写出损坏文件。
+        ///
+        /// 真实场景：核心回调给的缓冲比声明矩形小（异常 / 竞态），
+        /// 不检查的话 Write 会读到越界、或写出长度与实际数据不符的记录，
+        /// 回放时解析器按声明长度去分配内存 → 可能 OOM。
+        ///
+        /// 变异验证：把 RecordFrame 里 `pixels.Length < (long)w*h*4`
+        /// 这行删掉，那条「丢弃」断言必须失败（能读到记录）。
+        /// </summary>
+        public static void TestSessionRecorderRejectsShortPixels()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "tupigvnc-rec-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string path = Path.Combine(dir, "short.tvnc");
+                using (var recorder = new SessionRecorder(path, 64, 48))
+                {
+                    // 声明 4×4 需要 64 字节，只给 10 字节。
+                    var tooShort = new byte[10];
+                    recorder.RecordFrame(0, 0, 4, 4, tooShort);
+                    Expect("像素不足的帧被丢弃", recorder.FrameCount == 0,
+                        $"帧数={recorder.FrameCount}");
+
+                    // 正好够的帧必须录进去（边界不能误杀）。
+                    var exact = new byte[4 * 4 * 4];
+                    recorder.RecordFrame(0, 0, 4, 4, exact);
+                    Expect("像素刚够的帧被录制", recorder.FrameCount == 1,
+                        $"帧数={recorder.FrameCount}");
+
+                    // 零/负尺寸直接忽略，不能写记录。
+                    recorder.RecordFrame(0, 0, 0, 0, exact);
+                    recorder.RecordFrame(0, 0, -1, 5, exact);
+                    Expect("零/负尺寸被忽略", recorder.FrameCount == 1,
+                        $"帧数={recorder.FrameCount}");
+                }
+
+                // 文件必须能被正常打开且只有那一条有效帧。
+                using var player = new SessionPlayer(path);
+                Expect("录制文件可正常回放", player.RecordCount == 1,
+                    $"{player.RecordCount} 条");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, recursive: true); } catch { }
+            }
+        }
+
         private static bool Throws<T>(Action action) where T : Exception
         {
             try { action(); return false; }

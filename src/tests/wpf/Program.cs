@@ -109,6 +109,7 @@ internal static partial class Program
             Run("远程部署建议", ServiceTests.TestRemoteDeployAdvise);
             Run("绿色版导出", ServiceTests.TestSharingExportPortable);
             Run("会话录制回放", ServiceTests.TestSessionRecorderRoundTrip);
+            Run("会话录制拒绝像素不足的帧", ServiceTests.TestSessionRecorderRejectsShortPixels);
             Run("录制文件健壮性", ServiceTests.TestSessionPlayerRejectsCorruptFiles);
             Run("回放拖动不改变播放状态", ServiceTests.TestSessionPlayerSeekPreservesPlayState);
             Run("远程管理通道", ServiceTests.TestRemoteDeployChannels);

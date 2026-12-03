@@ -89,8 +89,17 @@ internal sealed class SessionRecorder : IDisposable
         {
             if (_disposed) return;
 
-            // 数据 = 16 字节矩形信息 + 像素
-            int pixelBytes = w * h * 4;
+            // 数据 = 16 字节矩形信息 + 像素。
+            //
+            // 必须用 long 算再转 int：上面虽然用 long 检查过
+            // pixels.Length，但 w*h*4 在 int 下仍会溢出——例如
+            // w=30000,h=30000 时 w*h*4 = 3.6e9 超出 int.MaxValue，
+            // 变成负数，紧接着 Write((uint)...) 写出一个巨大的
+            // 长度字段，回放时解析器会去分配 4GB 内存。
+            long total = 16L + (long)w * h * 4;
+            if (total > uint.MaxValue) return;   // 单块超过 4GB 不可能，直接丢弃
+            int recordBytes = (int)total;
+            int pixelBytes = recordBytes - 16;
             _writer.Write((byte)RecordType.Frame);
             _writer.Write((ulong)_clock.ElapsedMilliseconds);
             _writer.Write((uint)(16 + pixelBytes));
@@ -157,7 +166,19 @@ internal sealed class SessionRecorder : IDisposable
             if (_disposed) return;
             _disposed = true;
             _clock.Stop();
-            try { _writer.Flush(); } catch { }
+            try
+            {
+                _writer.Flush();
+                // 必须刷盘：录像动辄几十上百 MB，全在系统缓存里。
+                // 用户点「停止录制」后直接关机/蓝屏，文件尾部会缺一大截，
+                // 回放时要么打不开、要么只能播到中间——录制白做。
+                // FileStream.Flush(true) 会真正写进磁盘。
+                // _stream 声明成 Stream（没有 Flush(bool) 重载），
+                // 但构造时就是 FileStream，这里强转即可。
+                if (_stream is FileStream fs) fs.Flush(flushToDisk: true);
+                else _stream.Flush();
+            }
+            catch (Exception ex) { RunLog.Warn($"[recorder] 刷盘失败：{ex.GetType().Name}"); }
             try { _writer.Dispose(); } catch { }
             try { _stream.Dispose(); } catch { }
         }
