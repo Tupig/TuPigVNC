@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Text;
 
@@ -153,7 +152,7 @@ internal sealed class SessionPlayer : IDisposable
         catch (Exception ex)
         {
             // 单个回调异常不能中断整个回放。
-            System.Diagnostics.Debug.WriteLine($"[player] 回调异常：{ex.GetType().Name}");
+            RunLog.Warn($"[player] 回调异常：{ex.GetType().Name}");
         }
     }
 

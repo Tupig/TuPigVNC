@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Input;
 
@@ -69,7 +68,7 @@ internal sealed class KeyboardGrabber : IDisposable
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[keyboard] 安装钩子失败：{ex.GetType().Name}");
+            RunLog.Warn($"[keyboard] 安装钩子失败：{ex.GetType().Name}");
             _hook = IntPtr.Zero;
             return false;
         }
@@ -79,7 +78,7 @@ internal sealed class KeyboardGrabber : IDisposable
     {
         if (_hook == IntPtr.Zero) return;
         try { UnhookWindowsHookEx(_hook); }
-        catch (Exception ex) { Debug.WriteLine($"[keyboard] 卸载钩子失败：{ex.GetType().Name}"); }
+        catch (Exception ex) { RunLog.Warn($"[keyboard] 卸载钩子失败：{ex.GetType().Name}"); }
         finally { _hook = IntPtr.Zero; }
     }
 
@@ -108,7 +107,7 @@ internal sealed class KeyboardGrabber : IDisposable
             catch (Exception ex)
             {
                 // 钩子回调里绝不能抛异常穿透到系统；出错就放行。
-                Debug.WriteLine($"[keyboard] 转发失败：{ex.GetType().Name}");
+                RunLog.Warn($"[keyboard] 转发失败：{ex.GetType().Name}");
             }
         }
         return CallNextHookEx(_hook, code, wParam, lParam);

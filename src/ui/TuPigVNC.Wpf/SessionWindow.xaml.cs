@@ -234,7 +234,7 @@ public partial class SessionWindow : Window
             catch (Exception ex)
             {
                 // 自定义光标失败不影响画面和输入，退回箭头即可。
-                Debug.WriteLine($"[cursor] {ex.GetType().Name}");
+                RunLog.Warn($"[cursor] {ex.GetType().Name}");
                 Cursor = System.Windows.Input.Cursors.Arrow;
             }
         });

@@ -1929,7 +1929,7 @@ public partial class MainWindow : Window
         // Save() 返回 false 表示「载入失败，跳过写盘」——没写就是没成功，
         // 不能返回 true 让界面提示「已保存」而磁盘没动。
         try { return _history.Save(); }
-        catch (Exception ex) { Debug.WriteLine($"[history] 保存失败：{ex.GetType().Name}"); return false; }
+        catch (Exception ex) { RunLog.Warn($"[history] 保存失败：{ex.GetType().Name}"); return false; }
     }
     private void Notice(string text, bool undo = false)
     {
@@ -2956,7 +2956,7 @@ public partial class MainWindow : Window
             }, IntPtr.Zero);
             if (_monitors.Count > 0) _draft.SelectedMonitors.Add(_monitors[0].Device);
         }
-        catch (Exception ex) { Debug.WriteLine($"[monitor] {ex.GetType().Name}"); }
+        catch (Exception ex) { RunLog.Warn($"[monitor] {ex.GetType().Name}"); }
     }
     private void DrawMonitors(Canvas canvas)
     {
