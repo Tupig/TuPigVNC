@@ -29,6 +29,10 @@ namespace E2ETests;
 internal static class Program
 {
     private static int _pass, _fail;
+    /// <summary>本用例内 Skip 被调用的次数（见 Run 里的判定）。</summary>
+    private static int _skip;
+    /// <summary>整体跳过的用例数。单独统计，不混进通过数。</summary>
+    private static int _skipped;
     private static readonly List<string> _failures = new();
 
     [STAThread]
@@ -64,6 +68,7 @@ internal static class Program
             Run("交互：性能浮层不挡鼠标（展开后下方仍可操作）", TestStatsOverlayForwardsMouse);
             Run("剪贴板：远端 ServerCutText 到达客户端", TestRemoteClipboardReachesClient);
             Run("剪贴板：远端内容写入 Windows 剪贴板（完整桥接）", TestRemoteClipboardWritesSystemClipboard);
+            Run("剪贴板：失焦期间的远端内容回焦后落地", TestRemoteClipboardSurvivesDefocus);
             Run("剪贴板：本机复制发送到远端", TestLocalClipboardSendsToServer);
             Run("剪贴板：被占用时退避重试", TestClipboardRetry);
             Run("剪贴板：换行规范化（多行不断线）", TestNormalizeLineEndings);
@@ -81,7 +86,10 @@ internal static class Program
         }
 
         Console.WriteLine();
-        Console.WriteLine($"=== {_pass} 通过 / {_fail} 失败 ===");
+        // 跳过数单独报：混进通过数会让「剪贴板用例一个没跑」看起来像全绿。
+        Console.WriteLine($"=== {_pass} 通过 / {_fail} 失败 / {_skipped} 跳过 ===");
+        if (_skipped > 0)
+            Console.WriteLine("  注意：跳过的用例没有验证任何东西，别当成通过。");
         foreach (var f in _failures) Console.WriteLine("  ✗ " + f);
         return _fail == 0 ? 0 : 1;
     }
@@ -891,6 +899,70 @@ internal static class Program
     }
 
     /// <summary>
+    /// 回归：失焦期间收到的远端剪贴板不能丢，回焦后必须落地。
+    ///
+    /// 老板的典型操作是「在别的程序里复制 → 切回 VNC 窗口 → 粘贴」，
+    /// 而远端推内容时窗口往往正是失焦状态。原来的实现用
+    /// <c>if (!_hasFocus) return;</c> 把内容直接扔掉，切回来也没有——
+    /// 表现为「远端复制的东西粘不过来」。
+    ///
+    /// 这里直接驱动 ClipboardBridge 的焦点状态，不依赖窗口是否真的
+    /// 拿到系统焦点（离屏窗口的 Activated 事件在测试里不可靠）。
+    ///
+    /// 用注入的内存剪贴板后端，不碰系统剪贴板：机器上装着 Evernote
+    /// 之类的剪贴板管理器时 OpenClipboard 会一直返回 ACCESS_DENIED，
+    /// 依赖系统剪贴板的用例只能跳过——跳过的用例等于没写。
+    ///
+    /// 变异验证：把 SetFocus 里的 FlushOnActivate() 调用删掉，
+    /// 或者把 _pendingRemoteText 改回直接 return，这条必须失败。
+    /// </summary>
+    private static void TestRemoteClipboardSurvivesDefocus()
+    {
+        using var server = new FakeRfbServer(64, 48);
+        using var session = ConnectSession(server);
+
+        string? memory = "用户自己先复制的东西";
+        using var bridge = new ClipboardBridge(
+            session.Session, viewOnly: false, accept: true, send: true,
+            Dispatcher.CurrentDispatcher,
+            getText: () => memory,
+            setText: t => memory = t);
+        // 未 Show 的 Window 没有 HWND，Start 里不会挂剪贴板监听器，
+        // 但会订阅 ClipboardReceived 等事件——这正是本条要验的。
+        var host = new Window();
+        try
+        {
+            bridge.Start(host);
+            // 必须先等首帧：服务器初始化时会先推一整帧，
+            // 此时发 ServerCutText 会和帧数据抢同一条流，被客户端
+            // 当成帧数据解析掉（表现为「事件永远不到」）。
+            session.WaitFirstFrame();
+            // 模拟「切到别的程序」：失焦。
+            bridge.SetFocus(false);
+
+            // 失焦期间远端推来新内容——不能直接写本机（那是后台篡改），
+            // 但必须暂存。
+            string? rawEvent = null;
+            session.Session.ClipboardReceived += t => rawEvent = t;
+            _ = server.SendServerCutTextAsync("remote-while-unfocused");
+            // 给网络线程 + Dispatcher 一点时间把内容送进 _pendingRemoteText。
+            PumpUntil(() => rawEvent is not null, 5_000, "远端剪贴板事件到达");
+
+            Check("失焦期间不篡改本机剪贴板",
+                memory == "用户自己先复制的东西", memory ?? "（null）");
+
+            // 切回 VNC 窗口：暂存的内容必须落地。
+            bridge.SetFocus(true);
+            Pump();
+
+            Check("回焦后远端内容写入本机剪贴板",
+                memory == "remote-while-unfocused", memory ?? "（null）");
+        }
+        catch (Exception ex) { Fail("剪贴板：失焦期间的远端内容回焦后落地", ex.Message); }
+        finally { host.Close(); }
+    }
+
+    /// <summary>
     /// 回归：本机剪贴板 → 远端（ClientCutText 到达服务端）。
     ///
     /// 老板说「复制剪贴不能用」的另一半方向。真实路径是
@@ -1266,18 +1338,26 @@ internal static class Program
         // 判 PASS——那样一个用例里所有 Check 都失败，标题仍会打 ✓，
         // 汇总时假绿。对比失败计数，只有本用例没新增失败才算通过。
         int failBefore = _fail;
+        int skipBefore = _skip;
         try
         {
             test();
-            if (_fail == failBefore)
-            {
-                _pass++;
-                Console.WriteLine($"  ✓ {name}");
-            }
-            else
+            if (_fail != failBefore)
             {
                 // 具体失败已由 Check 打印，这里只标注用例整体失败。
                 Console.WriteLine($"  ✗ {name} — 有用例断言失败");
+            }
+            else if (_skip != skipBefore)
+            {
+                // 用例自己判定「环境不具备」主动跳过：既不能算通过，
+                // 也不能算失败。之前这里直接 _pass++，跳过被计成通过，
+                // 汇总数字好看但什么都没验——典型的假绿。
+                _skipped++;
+            }
+            else
+            {
+                _pass++;
+                Console.WriteLine($"  ✓ {name}");
             }
         }
         catch (Exception ex)
@@ -1290,6 +1370,7 @@ internal static class Program
 
     private static void Skip(string name, string reason)
     {
+        _skip++;
         Console.WriteLine($"  ⊘ {name} — 跳过：{reason}");
     }
 

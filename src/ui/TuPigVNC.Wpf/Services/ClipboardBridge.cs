@@ -38,6 +38,8 @@ internal sealed class ClipboardBridge : IDisposable
     private readonly bool _accept;
     private readonly bool _send;
     private readonly Dispatcher _dispatcher;
+    private readonly Func<string?> _getText;
+    private readonly Action<string> _setText;
     private readonly DispatcherTimer _loopbackTimer;
     private HwndSource? _source;
     private bool _remoteWrite;
@@ -60,14 +62,53 @@ internal sealed class ClipboardBridge : IDisposable
     /// </summary>
     private byte[]? _lastRemoteHash;
 
+    /// <summary>
+    /// 最近一次「本机 → 远端」发送的内容哈希。
+    ///
+    /// 为什么需要：窗口重新获得焦点时会主动补推一次本机剪贴板（见
+    /// <see cref="SetFocus"/>），但大多数时候剪贴板内容没变——不判重的话
+    /// 每次 Alt+Tab 回来都往远端重发一遍同样的文本，白占带宽。
+    /// </summary>
+    private byte[]? _lastSentHash;
+
+    /// <summary>
+    /// 失焦期间收到的远端剪贴板内容，等窗口回到前台再落地。
+    ///
+    /// 为什么不能像原来那样直接丢弃：用户最主流的操作是「在别的程序里
+    /// 复制 → 切回 VNC 窗口 → Ctrl+V 粘贴到远端」，而远端推内容时
+    /// 窗口往往正是失焦状态。原来 `if (!_hasFocus) return;` 把这条
+    /// 内容直接扔掉，切回来也拿不到——表现为「远端复制的东西粘不过来」。
+    /// 暂存最新一份（旧的被覆盖），回到前台时补写。
+    /// </summary>
+    private string? _pendingRemoteText;
+
     public ClipboardBridge(VncSession session, bool viewOnly, bool accept, bool send,
         Dispatcher dispatcher)
+        : this(session, viewOnly, accept, send, dispatcher,
+            getText: GetLocalText, setText: SetLocalText)
+    {
+    }
+
+    /// <summary>
+    /// 可注入剪贴板后端的构造函数。
+    ///
+    /// 存在的理由：系统剪贴板是全局独占资源，机器上随便一个剪贴板管理器
+    /// （Evernote、Ditto、RDP 客户端）就能让 <c>OpenClipboard</c> 一直
+    /// 返回 ACCESS_DENIED。测试要是直接依赖它，这类用例只能「跳过」——
+    /// 跳过的用例什么都没验证，等于没写。
+    /// 注入一对内存实现就能把「失焦暂存 / 回焦落地 / 防回环」这些
+    /// 纯逻辑跑起来，和系统剪贴板可用与否无关。
+    /// </summary>
+    internal ClipboardBridge(VncSession session, bool viewOnly, bool accept, bool send,
+        Dispatcher dispatcher, Func<string?> getText, Action<string> setText)
     {
         _session = session;
         _viewOnly = viewOnly;
         _accept = accept && !viewOnly;
         _send = send && !viewOnly;
         _dispatcher = dispatcher;
+        _getText = getText;
+        _setText = setText;
         // 用局部变量而不是字段避免"可能为空"的警告：定时器回调只在自己活着时触发。
         DispatcherTimer? timer = null;
         timer = new DispatcherTimer(LoopbackWindow, DispatcherPriority.Background,
@@ -127,11 +168,65 @@ internal sealed class ClipboardBridge : IDisposable
         });
     }
 
-    /// <summary>会话窗口获得/失去焦点。失焦期间本地变化不同步到远端。</summary>
+    /// <summary>
+    /// 会话窗口获得/失去焦点。
+    ///
+    /// 失焦期间不做任何同步（不能在后台偷传用户复制的敏感内容），但
+    /// **回到前台时补同步一次**——用户切回会话窗口，说明他此刻就是要
+    /// 拿这个窗口当剪贴板源/目标用。
+    /// </summary>
     public void SetFocus(bool focused)
     {
         if (_viewOnly) return;
+        bool wasFocused = _hasFocus;
         _hasFocus = focused;
+        if (focused && !wasFocused) FlushOnActivate();
+    }
+
+    /// <summary>
+    /// 窗口回到前台时的补同步。
+    ///
+    /// 优先落地失焦期间暂存的远端内容（用户正要从远端粘过来）；
+    /// 没有暂存内容才把本机剪贴板推给远端（用户刚从别处复制过来）。
+    /// 两个方向都靠哈希判重，内容没变就什么都不发。
+    /// </summary>
+    private void FlushOnActivate()
+    {
+        if (_disposed) return;
+
+        if (_pendingRemoteText is { } pending)
+        {
+            _pendingRemoteText = null;
+            ApplyRemoteText(pending);
+            // 刚把远端内容写进本机剪贴板，紧接着的 WM_CLIPBOARDUPDATE
+            // 会被 _remoteWrite / _lastRemoteHash 判定成回环吞掉，
+            // 不会反手再发回远端。
+            return;
+        }
+
+        // _hasFocus 此刻已经是 true，PushLocalClipboard 会正常执行；
+        // 内容与上次发送相同时它自己会提前返回，不会重复占用带宽。
+        PushLocalClipboard();
+    }
+
+    /// <summary>
+    /// 把远端文本写进本机剪贴板，并打好防回环标记。
+    /// 失焦暂存后的补写和正常接收共用这一份逻辑。
+    /// </summary>
+    private void ApplyRemoteText(string text)
+    {
+        _remoteWrite = true;
+        _loopbackTimer.Stop();
+        _loopbackTimer.Start();
+        try
+        {
+            _setText(text);
+            // 只有确实写进了本机剪贴板，断开时才该清空它。
+            _receivedRemote = true;
+            // 记下这份内容的哈希，供时间窗之外的延迟回环判断用。
+            _lastRemoteHash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+        }
+        catch (Exception) { _remoteWrite = false; _loopbackTimer.Stop(); }
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -154,7 +249,7 @@ internal sealed class ClipboardBridge : IDisposable
         if (_remoteWrite) return;
 
         string? text;
-        try { text = GetLocalText(); }
+        try { text = _getText(); }
         catch (Exception ex)
         {
             RunLog.Warn($"剪贴板→远端 读取本机失败：{ex.GetType().Name}: {ex.Message}");
@@ -165,6 +260,13 @@ internal sealed class ClipboardBridge : IDisposable
         // 第二道闸门：内容哈希与上次远端写入一致 → 是延迟落盘补发的回环，吞掉。
         // 时间窗之外的这层判断，专门挡「异步写剪贴板」的循环。
         if (_lastRemoteHash is { } hash && HashEquals(hash, text))
+            return;
+
+        // 第三道闸门：和上次发出去的内容一样 → 不用重发。
+        // 窗口重新获得焦点时会主动补推一份，用户没改剪贴板就不该重复发。
+        // 哈希在归一化之前算（与下面的赋值点保持一致），否则多行文本
+        // CRLF → LF 之后永远比不相等，闸门等于失效。
+        if (_lastSentHash is { } sent && HashEquals(sent, text))
             return;
 
         // 先发纯文本：这是任何对端都能消费的兜底。
@@ -184,6 +286,7 @@ internal sealed class ClipboardBridge : IDisposable
         text = NormalizeLineEndings(text);
         RunLog.Debug($"剪贴板→远端 发送 {text.Length} 字符："
             + (text.Length > 40 ? text[..40] + "…" : text));
+        _lastSentHash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
         _session.SendClipboard(text);
 
         // 再尝试富格式：对不支持的对端是无害 no-op（不覆盖已发的文本）。
@@ -266,26 +369,18 @@ internal sealed class ClipboardBridge : IDisposable
             // 也不能把它算作「本会话同步过远端内容」——否则断开时会清掉
             // 用户自己复制的、与会话无关的东西。
             if (text.Length == 0) return;
-            if (!_hasFocus)     // 失焦时收到也不写本机，避免后台篡改用户剪贴板。
+            if (!_hasFocus)
             {
-                RunLog.Debug("剪贴板←远端 跳过：会话窗口未获焦点（_hasFocus=false）");
+                // 失焦时不写本机剪贴板（避免后台篡改用户正在用的内容），
+                // 但也不能扔——用户很可能正要从远端粘到别的程序去。
+                // 暂存最新一份，等窗口回到前台再落地。
+                _pendingRemoteText = text;
+                RunLog.Debug("剪贴板←远端 暂存待落地：会话窗口未获焦点（_hasFocus=false）");
                 return;
             }
             RunLog.Debug($"剪贴板←远端 收到 {text.Length} 字符："
                 + (text.Length > 40 ? text[..40] + "…" : text));
-
-            _remoteWrite = true;
-            _loopbackTimer.Stop();
-            _loopbackTimer.Start();
-            try
-            {
-                SetLocalText(text);
-                // 只有确实写进了本机剪贴板，断开时才该清空它。
-                _receivedRemote = true;
-                // 记下这份内容的哈希，供时间窗之外的延迟回环判断用。
-                _lastRemoteHash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
-            }
-            catch (Exception) { _remoteWrite = false; _loopbackTimer.Stop(); }
+            ApplyRemoteText(text);
         });
     }
 
@@ -304,7 +399,7 @@ internal sealed class ClipboardBridge : IDisposable
     {
         if (_disposed || _viewOnly || !_receivedRemote) return;
         _remoteWrite = true;
-        try { SetLocalText(""); }
+        try { _setText(""); }
         catch (Exception) { /* 别的程序占着剪贴板时放弃清空，但会话结束不受影响。 */ }
         finally
         {
@@ -312,6 +407,9 @@ internal sealed class ClipboardBridge : IDisposable
             // 会话结束，远端哈希不再有意义。不清掉的话，用户下次
             // 恰好复制了和上次远端相同的内容会被误判成回环而吞掉。
             _lastRemoteHash = null;
+            // 发送侧同理：新会话应该能重新推一次同样的内容。
+            _lastSentHash = null;
+            _pendingRemoteText = null;
         }
     }
 
@@ -363,7 +461,8 @@ internal sealed class ClipboardBridge : IDisposable
         }
     }
 
-    private static string? GetLocalText() => WithClipboardRetry(() =>
+    /// <summary>默认后端：真实系统剪贴板（带占用退避重试）。</summary>
+    internal static string? GetLocalText() => WithClipboardRetry(() =>
     {
         var data = Clipboard.GetDataObject();
         return data is not null && data.GetDataPresent(DataFormats.UnicodeText)
@@ -371,7 +470,8 @@ internal sealed class ClipboardBridge : IDisposable
             : null;
     });
 
-    private static void SetLocalText(string text) => WithClipboardRetry(() =>
+    /// <summary>默认后端：真实系统剪贴板（带占用退避重试）。</summary>
+    internal static void SetLocalText(string text) => WithClipboardRetry(() =>
     {
         Clipboard.SetText(text);
         return true;
