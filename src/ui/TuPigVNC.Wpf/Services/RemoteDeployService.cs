@@ -255,7 +255,7 @@ internal static class RemoteDeployService
 
             // ---- 3. 远程执行脚本 ----
             var exec = RunRemote(host, "cmd.exe", new[] { "/c", remoteScript },
-                                 TimeSpan.FromMinutes(2));
+                                 TimeSpan.FromMinutes(2), username, password);
             string stepName = exec.ExitCode switch
             {
                 0 => "安装并启动服务",
@@ -308,7 +308,8 @@ internal static class RemoteDeployService
     /// 走 DCOM/RPC，和 wmic 同一个通道，不需要额外开服务。
     /// </summary>
     private static RemoteResult RunRemote(string host, string exe, string[] args,
-                                           TimeSpan limit)
+                                           TimeSpan limit,
+                                           string username, string password)
     {
         var commandLine = new StringBuilder();
         if (!exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
@@ -321,7 +322,7 @@ internal static class RemoteDeployService
         string cmd = commandLine.ToString();
 
         // 先试 CIM（Win11 24H2+ 唯一可用的路径）。
-        var cim = RunCimCreate(host, cmd, limit);
+        var cim = RunCimCreate(host, cmd, limit, username, password);
         if (cim is { } ok) return ok;
 
         // 老系统（Win10 / Server 2016-2019）上退回 wmic。
@@ -329,12 +330,21 @@ internal static class RemoteDeployService
         // 内部的引号必须转义成 \" 交给它自己的命令行解析器——**不是**
         // Windows 的 C 运行时规则。这里只在 wmic 这一条路径上做，
         // 不能拿到外面去（CIM 走参数数组，不需要任何转义）。
+        //
+        // 凭据：wmic 只能用 /user: /password: 传，密码会**进命令行**
+        // （任务管理器可见）。这是这条兜底路径固有的局限，不假装优雅。
+        // CIM 路径（上面）已经覆盖 Win11 24H2+，wmic 只服务老系统，
+        // 且失败时会明确报「远程执行失败」而不是静默。
         string wmicCommand = cmd.Replace("\"", "\\\"");
-        var result = RunTool(ResolveTool("wmic.exe"),
-            new[] { $"/node:\"{host}\"", "process", "call", "create",
-                    $"commandline=\"{wmicCommand}\"" },
-            new Dictionary<string, string>(),
-            limit);
+        var wmicArgs = new List<string> { $"/node:\"{host}\"" };
+        if (!string.IsNullOrEmpty(username))
+            wmicArgs.Add($"/user:\"{username}\"");
+        if (!string.IsNullOrEmpty(password))
+            wmicArgs.Add($"/password:\"{password}\"");
+        wmicArgs.AddRange(new[] { "process", "call", "create",
+                                  $"commandline=\"{wmicCommand}\"" });
+        var result = RunTool(ResolveTool("wmic.exe"), wmicArgs.ToArray(),
+            new Dictionary<string, string>(), limit);
 
         if (result.Timeout)
             return new RemoteResult(-1, $"远程命令超时（{limit.TotalSeconds:F0} 秒）");
@@ -364,29 +374,50 @@ internal static class RemoteDeployService
     /// 具体是 PowerShell 不存在、CIM 调用抛错、或对方系统太老。
     /// 返回非 null 表示 CIM 给出了明确结论（成功或失败）。
     ///
-    /// 注意：这里**不**做任何引号转义。命令通过环境变量传给远端脚本，
-    /// 由 PowerShell 自己从 $env: 读出来再交给 CIM，全程不经过命令行
-    /// 解析器——这正是它比 wmic 安全的地方。
+    /// 注意：命令和凭据都通过**环境变量**传给远端脚本，由 PowerShell
+    /// 自己从 $env: 读，全程不经过命令行解析器——这正是它比 wmic
+    /// 安全的地方（密码不会出现在任务管理器/进程列表里）。
+    ///
+    /// 为什么必须显式传凭据：SMB 会话（WNetAddConnection2 建的
+    /// \\host\IPC$）只对 SMB 文件访问生效；CIM 走的是 DCOM/RPC
+    /// （135 端口），用的是进程令牌，**不会**继承 SMB 凭据。
+    /// 不传的话，除非当前登录用户恰好是对方管理员，否则第 3 步必
+    /// Access denied——而第 1 步拷文件（走 SMB）却成功，用户看到
+    /// 「复制被控端 ✓ / 远程执行 ✗」的割裂现象。
     /// </summary>
-    private static RemoteResult? RunCimCreate(string host, string commandLine, TimeSpan limit)
+    private static RemoteResult? RunCimCreate(string host, string commandLine,
+        TimeSpan limit, string username, string password)
     {
         // 单引号里的内容按字面量处理，但命令里可能有单引号，要转义成 ''。
         string escaped = commandLine.Replace("'", "''");
+        // 凭据走 PSCredential：密码从环境变量读，不拼进脚本字面量。
         string script =
             "$ErrorActionPreference='Stop'; " +
             $"$cmd = '{escaped}'; " +
             "try { " +
-            "  $r = Invoke-CimMethod -ComputerName $env:TUPIGVNC_HOST " +
-            "    -ClassName Win32_Process -MethodName Create " +
-            "    -Arguments @{ CommandLine = $cmd } -ErrorAction Stop; " +
-            "  if ($r.ReturnValue -eq 0) { 'TUPIGVNC_OK' } " +
-            "  else { 'TUPIGVNC_ERR return=' + $r.ReturnValue } " +
+            "  $sec = ConvertTo-SecureString $env:TUPIGVNC_PASS -AsPlainText -Force; " +
+            "  $cred = New-Object System.Management.Automation.PSCredential($env:TUPIGVNC_USER, $sec); " +
+            "  $opt = New-CimSessionOption -Protocol Dcom; " +
+            "  $sess = New-CimSession -ComputerName $env:TUPIGVNC_HOST " +
+            "    -Credential $cred -SessionOption $opt -ErrorAction Stop; " +
+            "  try { " +
+            "    $r = Invoke-CimMethod -CimSession $sess " +
+            "      -ClassName Win32_Process -MethodName Create " +
+            "      -Arguments @{ CommandLine = $cmd } -ErrorAction Stop; " +
+            "    if ($r.ReturnValue -eq 0) { 'TUPIGVNC_OK' } " +
+            "    else { 'TUPIGVNC_ERR return=' + $r.ReturnValue } " +
+            "  } finally { Remove-CimSession $sess -ErrorAction SilentlyContinue } " +
             "} catch { 'TUPIGVNC_ERR ' + $_.Exception.Message }";
 
         var result = RunTool(ResolveTool("powershell.exe"),
             new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                     "-Command", script },
-            new Dictionary<string, string> { ["TUPIGVNC_HOST"] = host },
+            new Dictionary<string, string>
+            {
+                ["TUPIGVNC_HOST"] = host,
+                ["TUPIGVNC_USER"] = username,
+                ["TUPIGVNC_PASS"] = password,
+            },
             limit);
 
         // 超时和启动失败都当成「这条路不通」——可能只是这台机器没有
@@ -598,6 +629,24 @@ internal static class RemoteDeployService
         return exeName;   // 兜底：交给 PATH
     }
 
+    /// <summary>
+    /// 外部工具输出用的编码：系统 OEM 代码页（中文系统是 GBK/936）。
+    ///
+    /// 为什么不用 <see cref="Console.OutputEncoding"/>：无控制台的 GUI
+    /// 进程里它可能是个空编码，直接拿去解会抛异常。GetOEMCP 永远返回
+    /// 有效的代码页号。
+    /// </summary>
+    private static readonly Encoding OemEncoding = GetOemEncoding();
+
+    private static Encoding GetOemEncoding()
+    {
+        try { return Encoding.GetEncoding((int)GetOEMCP()); }
+        catch (Exception) { return Encoding.UTF8; }   // 极少数环境取不到，退回 UTF-8
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetOEMCP();
+
     /// <summary>跑一个外部工具，带超时和异步读（避免管道写满死锁）。</summary>
     private static ToolResult RunTool(string fileName, string[] args,
                                        IReadOnlyDictionary<string, string> environment,
@@ -610,8 +659,19 @@ internal static class RemoteDeployService
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
+            // 必须用 OEM 代码页，不能用 UTF-8！
+            //
+            // wmic.exe 和 PowerShell 5.1 重定向输出时按**控制台代码页**
+            // 编码（中文系统是 GBK/936），它们不知道也不关心我们在用
+            // UTF-8 解。设成 UTF-8 的结果是中文全部乱码，进而导致：
+            //   · BuildInfo 的 caption.Contains("家庭") 永远 false
+            //     → 家庭版被误判成专业版 → Advise 结论错
+            //   · TranslateError 对「拒绝访问」「用户名或密码」的中文
+            //     匹配全部失效，用户只看到乱码原文
+            // Console.OutputEncoding 在无控制台的进程里可能是空编码，
+            // 兜底用 GetOEMCP() 拿系统 OEM 代码页。
+            StandardOutputEncoding = OemEncoding,
+            StandardErrorEncoding = OemEncoding,
         };
         foreach (string arg in args)
             psi.ArgumentList.Add(arg);
