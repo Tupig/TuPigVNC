@@ -697,11 +697,22 @@ public partial class SessionWindow : Window
     private bool MapPoint(MouseEventArgs e, out int x, out int y)
     {
         x = y = 0;
-        if (_bitmap is null) return false;
+        // 三条静默失败路径必须留痕：鼠标完全不动时，用户只能看到
+        // 「点不到远端」，日志里却一个字都没有，根本没法定位。
+        // 只在 Debug 级输出，正常操作不刷屏（RunLog 按需开）。
+        if (_bitmap is null)
+        {
+            RunLog.Debug("[鼠标] 映射失败：位图还没初始化（首帧未到）");
+            return false;
+        }
         var pos = e.GetPosition(DesktopImage);
         double w = DesktopImage.ActualWidth;
         double h = DesktopImage.ActualHeight;
-        if (w <= 0 || h <= 0) return false;
+        if (w <= 0 || h <= 0)
+        {
+            RunLog.Debug($"[鼠标] 映射失败：画面尺寸无效 {w}×{h}");
+            return false;
+        }
 
         // 拉伸填满：没有黑边，直接按显示区域的比例映射（宽高各自独立）。
         if (_scaleMode == ScaleMode.Fill)
