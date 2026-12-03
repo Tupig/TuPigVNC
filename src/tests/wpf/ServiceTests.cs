@@ -804,6 +804,61 @@ internal static partial class Program
             Expect("不可达不能部署", !RemoteDeployService.CanDeploy(unreachable));
         }
 
+        /// <summary>
+        /// 主机名校验：host 会被直接拼进 UNC 路径和命令行参数，
+        /// 含特殊字符就能改写路径或污染参数，必须提前拒绝。
+        ///
+        /// 变异验证：把 ValidateHost 改成 `return null`（永远放行），
+        /// 下面所有「拒绝」类断言必须失败。
+        /// </summary>
+        public static void TestRemoteDeployHostValidation()
+        {
+            // 合法：IPv4 / IPv6 / 主机名 / 带点带横线的域名。
+            Expect("IPv4 合法",
+                RemoteDeployService.ValidateHost("192.168.1.10") is null);
+            Expect("IPv6 合法",
+                RemoteDeployService.ValidateHost("fe80::1") is null);
+            Expect("主机名合法",
+                RemoteDeployService.ValidateHost("DESKTOP-ABC123") is null);
+            Expect("域名合法",
+                RemoteDeployService.ValidateHost("pc-01.corp.local") is null);
+            Expect("下划线合法",
+                RemoteDeployService.ValidateHost("my_pc") is null);
+
+            // 非法：反斜杠能改写 UNC 路径。
+            Expect("反斜杠被拒",
+                RemoteDeployService.ValidateHost(@"evil\share") is not null,
+                RemoteDeployService.ValidateHost(@"evil\share") ?? "（错误地放行）");
+            // 正斜杠同理。
+            Expect("正斜杠被拒",
+                RemoteDeployService.ValidateHost("evil/share") is not null);
+            // 引号能污染 /node:"{host}" 参数。
+            Expect("双引号被拒",
+                RemoteDeployService.ValidateHost("evil\"x") is not null);
+            // 空格让参数错位。
+            Expect("空格被拒",
+                RemoteDeployService.ValidateHost("evil host") is not null);
+            // 命令注入常见字符。
+            Expect("分号被拒",
+                RemoteDeployService.ValidateHost("evil;calc") is not null);
+            Expect("与号被拒",
+                RemoteDeployService.ValidateHost("evil&calc") is not null);
+            Expect("管道符被拒",
+                RemoteDeployService.ValidateHost("evil|calc") is not null);
+
+            // 边界。
+            Expect("空串被拒", RemoteDeployService.ValidateHost("") is not null);
+            Expect("空白被拒", RemoteDeployService.ValidateHost("   ") is not null);
+            Expect("超长被拒",
+                RemoteDeployService.ValidateHost(new string('a', 256)) is not null);
+
+            // 端到端：非法地址必须让 Probe 立刻拒绝，且错误信息说清楚。
+            var bad = RemoteDeployService.Probe(@"evil\share", "u", "p");
+            Expect("非法地址探测被拒", !bad.Reachable);
+            Expect("错误信息提到非法字符",
+                bad.Error?.Contains("非法字符") == true, bad.Error);
+        }
+
         public static void TestRemoteDeployAdvise()
         {
             // 不可达：建议里必须包含排查步骤，不能只说「失败」。

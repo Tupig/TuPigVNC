@@ -105,6 +105,7 @@ internal static partial class Program
             Run("共享密码混淆", ServiceTests.TestSharingPasswordObfuscation);
             Run("共享本机地址", ServiceTests.TestSharingLocalAddresses);
             Run("远程部署探测", ServiceTests.TestRemoteDeployProbe);
+            Run("远程部署主机名校验", ServiceTests.TestRemoteDeployHostValidation);
             Run("远程部署建议", ServiceTests.TestRemoteDeployAdvise);
             Run("绿色版导出", ServiceTests.TestSharingExportPortable);
             Run("会话录制回放", ServiceTests.TestSessionRecorderRoundTrip);

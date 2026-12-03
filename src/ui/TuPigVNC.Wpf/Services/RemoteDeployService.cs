@@ -65,6 +65,8 @@ internal static class RemoteDeployService
     {
         if (string.IsNullOrWhiteSpace(host))
             return RemoteSystemInfo.Unreachable("地址为空");
+        if (ValidateHost(host) is { } hostError)
+            return RemoteSystemInfo.Unreachable(hostError);
 
         TimeSpan limit = timeout ?? TimeSpan.FromSeconds(20);
 
@@ -114,6 +116,34 @@ internal static class RemoteDeployService
 
     /// <summary>对方能否跑我们的被控端（64 位才能装）。</summary>
     public static bool CanDeploy(RemoteSystemInfo info) => info.Reachable && info.Is64Bit;
+
+    /// <summary>
+    /// 校验主机名/地址。合法返回 null，否则返回中文错误。
+    ///
+    /// 为什么必须校验：host 会被直接拼进两种**解释型**上下文——
+    ///   · UNC 路径 <c>\\{host}\C$\...</c>
+    ///   · 命令行参数 <c>/node:"{host}"</c>
+    /// 只要含 <c>\</c>、<c>"</c>、空格或 <c>..</c>，就能改写路径或
+    /// 污染参数（例如 host=evil\share 让 UNC 指向别处）。虽然这是
+    /// 用户自己输入的、属于「自己坑自己」，但错一个字符就得到
+    /// 完全无关的报错，排查成本极高——明确拒绝比静默出错好。
+    ///
+    /// 允许的字符集：字母、数字、<c>.</c>、<c>-</c>、<c>_</c>、<c>:</c>（IPv6）。
+    /// 这个集合覆盖 IPv4/IPv6 字面量和所有合法的 Windows 主机名。
+    /// </summary>
+    internal static string? ValidateHost(string host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return "地址为空。";
+        if (host.Length > 255) return "地址过长（超过 255 个字符）。";
+        foreach (char c in host)
+        {
+            bool ok = char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or ':';
+            if (!ok)
+                return $"地址「{host}」含非法字符「{c}」。"
+                     + "只能填 IP 或主机名（不要带 \\\\ 前缀、引号或空格）。";
+        }
+        return null;
+    }
 
     // ============================================================
     // 部署执行
