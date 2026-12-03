@@ -151,6 +151,9 @@ internal sealed class HistoryStore
         // 不能反过来用内存覆盖磁盘——那样删掉的记录会复活。
         MergeFromDisk();
         SaveLocked();
+        // 写盘成功：磁盘已经是内存的镜像，墓碑使命完成。
+        // 写盘失败会抛出去，墓碑保留，下次重试仍然有效。
+        _deletedHosts.Clear();
         return true;
     }
 
@@ -185,10 +188,21 @@ internal sealed class HistoryStore
         foreach (var d in disk)
         {
             if (string.IsNullOrEmpty(d.Host)) continue;
+
+            // 用户本轮删掉的记录：**不能**从磁盘加回来。
+            //
+            // 这是本轮修复引入的回归：原来 Save 直接拿内存快照整份覆盖，
+            // 删除能生效；加了「锁内重读磁盘合并」之后，磁盘上还在的
+            // 记录会被当成「别的实例新增的」加回内存——删除等于没做，
+            // 界面上点了「删除」列表纹丝不动。
+            // 墓碑是在 Remove 时登记的，只有它能把「磁盘有、内存没有」
+            // 区分为「用户删了」还是「别人新增了」。
+            if (_deletedHosts.Contains(d.Host)) continue;
+
             var mine = _entries.Find(e => SameServer(e.Host, d.Host));
             if (mine is null)
             {
-                // 磁盘上多出来的记录：是别的实例新增的，保留。
+                // 磁盘上多出来、又没被删过：是别的实例新增的，保留。
                 _entries.Add(d);
             }
             else if (d.LastUsed > mine.LastUsed)
@@ -228,7 +242,24 @@ internal sealed class HistoryStore
         Prune();
     }
 
-    public bool Remove(HistoryEntry entry) => _entries.Remove(entry);
+    /// <summary>
+    /// 本轮被删除的服务器（墓碑）。
+    ///
+    /// 为什么需要：<see cref="Save"/> 会先 <see cref="MergeFromDisk"/>
+    /// 把磁盘上的记录合并进内存。没有墓碑的话，「磁盘有、内存没有」
+    /// 会被一律当成「别的实例新增的」加回来——用户删掉的记录复活，
+    /// 删除功能形同虚设。
+    /// 只有 Save 成功后清空：Save 失败时内存和磁盘还是旧的，墓碑要
+    /// 留着下次重试。
+    /// </summary>
+    private readonly HashSet<string> _deletedHosts = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool Remove(HistoryEntry entry)
+    {
+        if (!_entries.Remove(entry)) return false;
+        _deletedHosts.Add(entry.Host);
+        return true;
+    }
 
     // ------------------------------------------------------------------
     // 内部实现

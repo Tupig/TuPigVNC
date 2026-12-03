@@ -162,7 +162,14 @@ internal sealed class FakeRfbServer : IDisposable
                 {
                     var hdr = await ReadExactAsync(3);
                     int n = (hdr[1] << 8) | hdr[2];
-                    await ReadExactAsync(n * 4);
+                    var body = await ReadExactAsync(n * 4);
+                    // 记录具体编码值：用户改编码设置后，必须真的出现在
+                    // SetEncodings 里，否则就是「设置被静默丢弃」。
+                    var encs = new List<int>(n);
+                    for (int i = 0; i < n; i++)
+                        encs.Add((body[i * 4] << 24) | (body[i * 4 + 1] << 16)
+                                 | (body[i * 4 + 2] << 8) | body[i * 4 + 3]);
+                    Record($"SETENCODINGS [{string.Join(",", encs)}]");
                     break;
                 }
                 case 3: // FramebufferUpdateRequest

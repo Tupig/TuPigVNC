@@ -297,6 +297,14 @@ private:
   };
   ClipboardFormat remoteClipboard_;
 
+  /* 服务器剪贴板能力位的原子快照。
+     ServerParams::clipFlags 是普通 uint32_t，由事件循环线程在
+     clipboardCaps 消息里写；而 sendExtendedClipboard 会被 UI 线程
+     （剪贴板 WndProc）调用去预检「服务器支不支持 provide」。
+     直接读 server.clipboardFlags() 是一读一写的数据竞争。事件循环
+     线程处理 caps 时同步存进这个原子，UI 线程只读它。 */
+  std::atomic<uint32_t> serverClipboardFlags_{0};
+
   /* 协议层的音频消息（CMsgHandler 纯虚）。转发到 handleAudio*，
      由子类决定是否真的播放。 */
   void audioBegin() override;

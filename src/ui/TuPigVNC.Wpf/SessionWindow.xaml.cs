@@ -425,6 +425,22 @@ public partial class SessionWindow : Window
     /// <summary>首次拿到画面（或分辨率变化）时建立位图并初始化界面状态。</summary>
     private void InitializeBitmap(byte[] pixels, int w, int h)
     {
+        // 分辨率变了而还在录制：录制文件的头（宽高）是最开始写死的，
+        // 后续帧按新矩形写进去，回放侧会用旧宽高做边界检查，
+        // 超出部分整块丢弃——后半段回放空白。
+        // 录像格式没有「中途改分辨率」的记录类型，只能停录并明确告诉
+        // 用户，不能录出一个看着成功、回放却残缺的文件。
+        string? recordStopReason = null;
+        if (_recorder is not null && (_frameWidth != 0 || _frameHeight != 0)
+            && (w != _frameWidth || h != _frameHeight))
+        {
+            RunLog.Warn($"[录制] 远程分辨率 {_frameWidth}×{_frameHeight} → {w}×{h}，"
+                + "录制无法继续，已自动停止并保存");
+            recordStopReason = $"远程分辨率已改变（{w}×{h}），录制已自动停止并保存。";
+            StopRecording(recordStopReason);
+            // StopRecording 里已经处理了按钮状态，这里继续初始化新位图。
+        }
+
         _receivedFrame = true;
         _bitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgr32, null);
         _frameBuffer = pixels;
@@ -432,7 +448,11 @@ public partial class SessionWindow : Window
         _frameHeight = h;
         DesktopImage.Source = _bitmap;
         FrameInfoText.Text = $"{w} × {h}";
-        StatusText.Text = "已收到远程画面";
+        // 停录提示要留到最后设：下面这条「已收到远程画面」会把它盖掉，
+        // 用户就永远看不到「录像被自动停了」。
+        StatusText.Text = recordStopReason is null
+            ? "已收到远程画面"
+            : recordStopReason;
         WaitingPanel.Visibility = Visibility.Collapsed;
         ScaleButton.IsEnabled = true;
         ApplyScale();
@@ -609,26 +629,7 @@ public partial class SessionWindow : Window
     {
         if (_recorder is not null)
         {
-            // ---- 停止并保存 ----
-            try
-            {
-                var duration = _recorder.Elapsed;
-                long frames = _recorder.FrameCount;
-                long events = _recorder.EventCount;
-                string? path = _recorder.Path;
-                _recorder.Dispose();
-                _recorder = null;
-
-                SetRecordingVisual(false);
-                StatusText.Text =
-                    $"录制已保存（{duration:mm\\:ss}，{frames} 帧，{events} 个事件）：\n{path}";
-            }
-            catch (Exception ex)
-            {
-                _recorder = null;
-                SetRecordingVisual(false);
-                StatusText.Text = $"保存录像失败：{ex.Message}";
-            }
+            StopRecording(null);
             return;
         }
 
@@ -661,6 +662,43 @@ public partial class SessionWindow : Window
         {
             _recorder = null;
             StatusText.Text = $"开始录制失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// 停止录制并落盘。手点「停止录制」和「远程分辨率变了」两条路径共用。
+    ///
+    /// 为什么必须抽出来：录制器是按启动时的 _frameWidth/_frameHeight 建的文件头，
+    /// 分辨率一变，后续帧的尺寸对不上，录像直接废掉。所以 InitializeBitmap
+    /// 检测到尺寸变化必须先停录保存，而不是让它继续写坏文件。
+    ///
+    /// reason 非空时拼在状态栏前面，告诉用户为什么自动停了。
+    /// </summary>
+    private void StopRecording(string? reason)
+    {
+        var recorder = _recorder;
+        if (recorder is null) return;
+
+        // 先摘掉引用再 Dispose：Dispose 内部若有回调重入，
+        // 不会再走进来第二次。
+        _recorder = null;
+        try
+        {
+            var duration = recorder.Elapsed;
+            long frames = recorder.FrameCount;
+            long events = recorder.EventCount;
+            string? path = recorder.Path;
+            recorder.Dispose();
+
+            SetRecordingVisual(false);
+            string saved =
+                $"录制已保存（{duration:mm\\:ss}，{frames} 帧，{events} 个事件）：\n{path}";
+            StatusText.Text = string.IsNullOrEmpty(reason) ? saved : $"{reason}\n{saved}";
+        }
+        catch (Exception ex)
+        {
+            SetRecordingVisual(false);
+            StatusText.Text = $"保存录像失败：{ex.Message}";
         }
     }
 
@@ -818,7 +856,12 @@ public partial class SessionWindow : Window
     {
         if (_closing || _viewOnly || !MapPoint(e, out int x, out int y)) return;
         DesktopImage.Focus();
-        DesktopImage.CaptureMouse();
+        // CaptureMouse 返回 false 表示捕获失败（另一个窗口已经捕获、
+        // 或鼠标设备被独占）。失败不致命——按下事件照样发给远端，
+        // 只是拖出画面后收不到 MouseUp，远端会卡在「按下未抬起」。
+        // 至少记一条日志，用户报「拖拽粘住」时能查到原因。
+        if (!DesktopImage.CaptureMouse())
+            RunLog.Debug("[鼠标] 捕获鼠标失败，拖出画面后可能收不到松开事件");
         _buttons |= ButtonMask(e.ChangedButton);
         _lastPoint = (x, y);
         // 按下是**按键状态变化**，必须跑模拟状态机（Update），不能走

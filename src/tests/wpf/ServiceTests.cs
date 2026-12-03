@@ -589,6 +589,35 @@ internal static partial class Program
                    reloaded.Entries.Count == store.Entries.Count,
                    $"{reloaded.Entries.Count} vs {store.Entries.Count}");
 
+            // ---- 回归：磁盘已有文件时删除必须真的生效 ----
+            //
+            // 这是「锁内重读磁盘合并」引入的回归：Save 前先 MergeFromDisk，
+            // 把磁盘上「内存里没有」的记录当「别的实例新增」加回来——
+            // 用户删掉的记录复活，界面上点了删除列表纹丝不动。
+            //
+            // 上面那条 Remove 测试没抓到，因为它在首次 Save 之前就删了，
+            // 磁盘文件还不存在。真实用户路径是「用过一段时间（磁盘有
+            // 文件）→ 删一条 → 保存」。
+            var victim = store.Entries[0];
+            string victimHost = victim.Host;
+            Expect("删除磁盘上已有的记录", store.Remove(victim));
+            store.Save();
+
+            var afterDelete = new HistoryStore(tmp.FilePath);
+            afterDelete.Load();
+            Expect("删除后磁盘上确实没有这条",
+                !afterDelete.Entries.Any(e => e.Host == victimHost),
+                $"被删的 {victimHost} 又回来了");
+
+            // 删除后再加回来（用户重新连了这台机器）：墓碑必须已清空，
+            // 否则会被误判成「已删除」而不写盘。
+            afterDelete.AddOrTouch(victimHost);
+            afterDelete.Save();
+            var readded = new HistoryStore(tmp.FilePath);
+            readded.Load();
+            Expect("删除后重新添加能正常保存",
+                readded.Entries.Any(e => e.Host == victimHost), victimHost);
+
             // HumanAgo：时间显示
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             Expect("刚刚", HistoryStore.HumanAgo(now).Contains("刚") ||

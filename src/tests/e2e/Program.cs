@@ -47,6 +47,7 @@ internal static class Program
         try
         {
             Run("真实握手 + 首帧 + 像素逐字节", TestHandshakeAndPixels);
+            Run("回归：编码/压缩/质量设置真的发到服务端", TestEncodingSettingsReachServer);
             Run("脏矩形增量拷贝与整帧一致", TestDirtyRectCopy);
             Run("整数溢出与负跨度防护", TestOverflowGuards);
             Run("会话语义：真实渲染回读像素", TestRenderReadback);
@@ -130,6 +131,61 @@ internal static class Program
                 }
             Check("像素内容完全正确", bad == 0,
                 bad == 0 ? $"{w * h} 像素全对" : $"{bad} 个不符，首个 ({bx},{by})");
+        }
+    }
+
+    /// <summary>
+    /// 回归：编码 / 压缩等级 / JPEG 质量设置必须真的发到服务端。
+    ///
+    /// 老板现象：改编码设置后没反应，服务器用的还是默认 Tight。
+    /// 根因：setEncoding/setCompressLevel/setQualityLevel 原来走
+    /// enqueue，队列在事件循环第一次 drainInput 时（握手之前）就执行，
+    /// 那时 state() 还是 PROTOCOL_VERSION，if (state()==NORMAL) 守卫
+    /// 为假——设置被静默丢弃。改成同步写成员后修复。
+    ///
+    /// 断言方式：假服务器记录 SetEncodings 的原始编码列表（含伪编码）。
+    /// 压缩等级 9 对应 pseudoEncodingCompressLevel0(-256)+9 = -247，
+    /// 质量 6 对应 pseudoEncodingQualityLevel0(-32)+6 = -26。
+    /// 默认这两个都是 -1（不发），所以出现即证明设置生效。
+    ///
+    /// 变异验证：把三个 setter 改回 enqueue，这条必须失败。
+    /// </summary>
+    private static void TestEncodingSettingsReachServer()
+    {
+        using var server = new FakeRfbServer(64, 48);
+        var session = new VncSession();
+        session.SetSecurityTypes("None");
+        try
+        {
+            var rc = session.Connect("127.0.0.1", server.Port, out string error);
+            if (rc != VncConnectResult.Ok)
+                throw new InvalidOperationException($"连接失败 {rc}: {error}");
+
+            // 关键：在 StartLoop 之前设（真实 MainWindow 就是这个顺序）。
+            session.SetEncoding(16);        // ZRLE
+            session.SetCompressLevel(9);    // 最高压缩
+            session.SetQualityLevel(6);     // JPEG 质量 6
+            session.StartLoop();
+
+            var evt = server.WaitForEvent("SETENCODINGS", 10_000);
+            var encodings = evt[evt.IndexOf('[')..];
+
+            Check("SetEncodings 包含自定义压缩等级 9（-247）",
+                encodings.Contains("-247,") || encodings.EndsWith("-247]"),
+                evt);
+            Check("SetEncodings 包含 JPEG 质量 6（-26）",
+                encodings.Contains("-26,") || encodings.EndsWith("-26]"),
+                evt);
+            // preferredEncoding 会排在列表最前面（-26 之前的负伪编码之后）。
+            // 16=ZRLE 必须出现；默认 Tight=7 时用户没设 ZRLE 也不该出现，
+            // 这里设了就必须有。
+            Check("SetEncodings 包含首选编码 ZRLE(16)",
+                encodings.Contains("16,") || encodings.Contains("16]"),
+                evt);
+        }
+        finally
+        {
+            session.Dispose();
         }
     }
 

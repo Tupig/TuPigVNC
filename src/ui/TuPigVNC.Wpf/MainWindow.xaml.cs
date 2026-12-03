@@ -467,10 +467,10 @@ public partial class MainWindow : Window
                         cancellation.Token.ThrowIfCancellationRequested();
                         if (result != VncConnectResult.Ok)
                             throw new IOException($"连接失败（{result}）：{error}");
-                        // setPreferredEncoding / setCompressLevel / setQualityLevel
-                        // 只是置 encodingChange 标志，真正的 SetEncodings 在事件循环
-                        // 第一次 updateEncodings() 时发出。必须在 StartLoop 之前设，
-                        // 否则第一次请求已经带上了默认编码。
+                        // 这三个 setter 同步写成员（只置 encodingChange 标志），
+                        // 真正的 SetEncodings 在事件循环第一次 updateEncodings()
+                        // 时发出。必须在 Connect 之后、StartLoop 之前设——之后再设
+                        // 的话第一次请求已经带上默认编码了。
                         quality.ApplyTo(session);
                         session.StartLoop();
                         // 握手超时：connect 本身是阻塞 P/Invoke，卡在

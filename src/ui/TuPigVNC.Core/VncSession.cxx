@@ -437,15 +437,23 @@ void VncSession::requestStop()
 {
   stop_.store(true);
 
+  /* 不允许在事件循环线程里 join 自己（例如回调里同步调用 vnc_stop）。
+     那种情况下对象销毁必须由调用方延迟到循环退出之后，
+     否则 joinable 的 thread 在析构里会触发 std::terminate。
+
+     ⚠ 这个判断必须在拿 loopMutex_ **之前**做，而且必须用原子的
+     isOnEventLoopThread()，不能读 loopThread_.get_id()：
+       - 放到锁内的话，事件循环线程在回调里调 requestStop 会卡在
+         lock_guard 上，而持锁的 UI 线程正阻塞在 join() 等它退出
+         ——互锁死锁。
+       - loopThread_.get_id() 本身也不安全：runLoop 退出时会 detach()
+         这个 std::thread 对象，并发读是标准 UB。 */
+  if (isOnEventLoopThread())
+    return;
+
   std::lock_guard<std::mutex> lock(loopMutex_);
 
   if (!loopThread_.joinable())
-    return;
-
-  /* 不允许在事件循环线程里 join 自己（例如回调里同步调用 vnc_stop）。
-     那种情况下对象销毁必须由调用方延迟到循环退出之后，
-     否则 joinable 的 thread 在析构里会触发 std::terminate。 */
-  if (std::this_thread::get_id() == loopThread_.get_id())
     return;
 
   /* 光靠 stop_ 标志停不下来：事件循环可能正阻塞在 recv()/send() 里，
@@ -884,28 +892,30 @@ void VncSession::sendClipboard(const char* text)
   });
 }
 
+/* 编码 / 压缩 / 质量三个 setter 必须同步执行，不能 enqueue。
+ *
+ * 为什么：它们只是写 preferredEncoding / compressLevel / qualityLevel
+ * 三个成员并置 encodingChange 标志，真正的 SetEncodings 在事件循环
+ * 第一次 updateEncodings() 时发出。如果排进队列，第一次 drainInput()
+ * 发生在握手之前（此时 state() 还是 PROTOCOL_VERSION），
+ * if (state() == RFBSTATE_NORMAL) 守卫为假——设置被静默丢弃，
+ * 之后的 SetEncodings 用的还是默认编码，用户改的全不生效。
+ *
+ * 同步安全：这几个函数不碰 socket，只写成员，不会和事件循环抢 IO。
+ * 和 setSharedFlag / setSecurityTypes 的「必须同步」是同一个道理。 */
 void VncSession::setEncoding(int encoding)
 {
-  enqueue([this, encoding]() {
-    if (state() == RFBSTATE_NORMAL)
-      setPreferredEncoding(encoding);
-  });
+  setPreferredEncoding(encoding);
 }
 
 void VncSession::setCompressLevel(int level)
 {
-  enqueue([this, level]() {
-    if (state() == RFBSTATE_NORMAL)
-      rfb::CConnection::setCompressLevel(level);
-  });
+  rfb::CConnection::setCompressLevel(level);
 }
 
 void VncSession::setQualityLevel(int level)
 {
-  enqueue([this, level]() {
-    if (state() == RFBSTATE_NORMAL)
-      rfb::CConnection::setQualityLevel(level);
-  });
+  rfb::CConnection::setQualityLevel(level);
 }
 
 void VncSession::setSharedFlag(bool sharedRequested)
@@ -1414,7 +1424,14 @@ void VncSession::measureRtt()
 
      所以：服务器没通告支持，就绝不发，直接标记「不支持」，UI 显示
      「不支持」。不能反过来强行置 server.supportsFence=true 再发。 */
-  if (sock_ == nullptr) return;
+
+  /* 未连接（事件循环没起来）时直接返回，不往队列里塞操作。
+     判空用原子的 loopStarted_，**不能**读裸指针 sock_：measureRtt
+     由 UI 线程的统计定时器调用，而 sock_ 是普通指针、由事件循环
+     线程写，跨线程读是数据竞争（x64 上不撕裂，但标准意义是 UB）。
+     loopStarted_ 是 atomic，UI 线程读安全。 */
+  if (!loopStarted_.load(std::memory_order_relaxed))
+    return;
 
   /* 同一时间只允许一条测量在路上：fence 是异步的，
      如果每次都发，服务器没回时又发新的，时间戳就乱了。 */
@@ -1443,6 +1460,12 @@ void VncSession::measureRtt()
      这里之前漏了，是 RTT 从「永不发」改成「真发」后才暴露出来的。 */
   if (!enqueue([this]() {
     try {
+      /* 连接已关闭（sock_ 为空）：回滚 pending，否则它会一直悬着
+         到 2 秒超时，期间真实的 fence 回应都被误判成「还在飞那条」。 */
+      if (sock_ == nullptr) {
+        rttPending_.store(false, std::memory_order_relaxed);
+        return;
+      }
       /* 服务器没通告支持 fence（Apple Remote Desktop 等）：主动发会被
          当成未知消息直接踢掉连接。标记「不支持」后不再尝试。 */
       if (!server.supportsFence) {
@@ -1497,6 +1520,10 @@ void VncSession::setLEDState(unsigned int state)
 
 void VncSession::clipboardCaps(uint32_t flags, const uint32_t* lengths)
 {
+  /* 先存原子快照再转给基类：sendExtendedClipboard 在 UI 线程上
+     要用它做「服务器支不支持 provide」的预检，直接读 server 的
+     普通字段是跨线程数据竞争。 */
+  serverClipboardFlags_.store(flags, std::memory_order_relaxed);
   rfb::CConnection::clipboardCaps(flags, lengths);
 }
 
@@ -1599,17 +1626,21 @@ bool VncSession::sendExtendedClipboard(int formatFlag, const uint8_t* data,
   /* 服务器没协商「提供」动作时不能发 Provide——协议上对方不认这个
      消息类型，会把连接搞乱。clipboardProvide 是能力位（1<<28），
      和格式位（1<<0..4）不是一回事，必须查它。调用方应回退到纯文本。
-     这个预检可以同步做（只读 server 状态）。 */
-  if (!(server.clipboardFlags() & rfb::clipboardProvide))
+     读原子快照（由事件循环线程在处理 ClipboardCaps 时写入），
+     不能直接读 server.clipboardFlags()——那是跨线程数据竞争。 */
+  if (!(serverClipboardFlags_.load(std::memory_order_relaxed)
+        & rfb::clipboardProvide))
     return false;
 
   /* 真正写 socket 必须投到事件循环线程：CMsgWriter 是单线程设计、
      无锁。UI 线程（本地剪贴板变化走 WndProc）直接写会和事件循环线程
      正在发的键鼠/帧请求交错，损坏协议流。和其它出站操作一样走
-     enqueue，并在循环内复查连接状态。 */
+     enqueue，并在循环内复查连接状态。
+     队列满时必须如实返回 false——否则调用方以为发出去了，实际被丢，
+     剪贴板静默不同步。 */
   const uint32_t flag = clipboardFlagOf(index);
   std::vector<uint8_t> payload(data, data + len);
-  enqueue([this, flag, payload = std::move(payload)]() {
+  return enqueue([this, flag, payload = std::move(payload)]() {
     if (state() != RFBSTATE_NORMAL)
       return;
     const size_t n = payload.size();
@@ -1620,7 +1651,6 @@ bool VncSession::sendExtendedClipboard(int formatFlag, const uint8_t* data,
       // 写失败交给上层断线处理，这里不抛（在事件循环里）
     }
   });
-  return true;
 }
 
 /* 扩展剪贴板：服务器请求我们发送本地剪贴板。 */

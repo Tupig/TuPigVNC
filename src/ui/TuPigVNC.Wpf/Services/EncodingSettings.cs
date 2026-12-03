@@ -72,7 +72,14 @@ internal readonly record struct EncodingSettings(
             : Disabled;
     }
 
-    /// <summary>把这份设置套到会话上。调用方保证在 StartLoop 之后、第一次更新之前调用。</summary>
+    /// <summary>
+    /// 把这份设置套到会话上。必须在 Connect 成功之后、StartLoop 之前调用。
+    ///
+    /// 这三个 setter 是同步写成员的（只置 encodingChange 标志），
+    /// 真正的 SetEncodings 在事件循环第一次 updateEncodings() 时发出。
+    /// 若改成入队，队列在握手之前就 drain，state() 还没到 NORMAL，
+    /// 会被守卫静默丢弃——用户改的编码全不生效。
+    /// </summary>
     public void ApplyTo(VncSession session)
     {
         session.SetEncoding(PreferredEncoding);
