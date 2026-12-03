@@ -1012,6 +1012,20 @@ internal static partial class Program
             }
             Expect("零尺寸被拒", Throws<InvalidDataException>(() => new SessionPlayer(badSize)));
 
+            // 单边合法但总量离谱：65000×65000 的 BGRX 位图要 16GB，
+            // 必须在分配前拒掉，不能靠 OOM 兜底。
+            string huge = Path.Combine(dir, "huge.tvnc");
+            using (var fs = new FileStream(huge, FileMode.Create))
+            using (var bw = new BinaryWriter(fs))
+            {
+                bw.Write(0x434E5654u);
+                bw.Write((ushort)1);
+                bw.Write(16000u);   // 单边没超 16384
+                bw.Write(16000u);
+                bw.Write(0u);
+            }
+            Expect("超大分辨率被拒", Throws<InvalidDataException>(() => new SessionPlayer(huge)));
+
             // 不存在的文件：抛 FileNotFoundException。
             Expect("不存在文件抛异常",
                    Throws<FileNotFoundException>(() =>

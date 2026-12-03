@@ -614,7 +614,7 @@ bool VncSession::processNetwork()
   return true;
 }
 
-void VncSession::enqueue(std::function<void()> fn)
+bool VncSession::enqueue(std::function<void()> fn)
 {
   {
     std::lock_guard<std::mutex> lock(queueMutex_);
@@ -622,11 +622,11 @@ void VncSession::enqueue(std::function<void()> fn)
        无限堆积。设上限，满了直接丢弃——积压到这个程度数据已经没意义，
        继续攒只会把内存吃光。 */
     if (queue_.size() >= kMaxQueuedEvents) {
-      ++droppedEvents_;
-      return;
+      return false;
     }
     queue_.push_back(std::move(fn));
   }
+  return true;
 }
 
 void VncSession::reportError(const std::string& msg, int fatal)
@@ -760,8 +760,8 @@ int VncSession::copyFrame(uint8_t* data, size_t capacity, int stride,
   *height = snapshotHeight_;
   if (snapshot_.empty()) return 1;
   /* 负跨度：stride 参与 size_t 乘法，负数转 size_t 会变成天文数字，
-     必须先挡掉。snapshotWidth_ 已在 copyToExternal 里限定 <= 32768，
-     这里的 width*4 不会溢出 int。 */
+     必须先挡掉。snapshotWidth_ 已在 copyToExternal 里限定
+     <= kMaxSnapshotSide（16384），这里的 width*4 不会溢出 int。 */
   if (!data || stride < 0 || stride < snapshotWidth_ * 4) return -1;
   if (static_cast<uint64_t>(stride) * static_cast<uint64_t>(snapshotHeight_) > capacity)
     return -1;
@@ -1441,7 +1441,7 @@ void VncSession::measureRtt()
      「连上 → 立刻断 → 自动重连 → 再断」的死循环。
      所有其他发送操作（sendKey/sendPointer/...）都走 enqueue，
      这里之前漏了，是 RTT 从「永不发」改成「真发」后才暴露出来的。 */
-  enqueue([this]() {
+  if (!enqueue([this]() {
     try {
       /* 服务器没通告支持 fence（Apple Remote Desktop 等）：主动发会被
          当成未知消息直接踢掉连接。标记「不支持」后不再尝试。 */
@@ -1465,7 +1465,12 @@ void VncSession::measureRtt()
     } catch (...) {
       rttPending_.store(false, std::memory_order_relaxed);
     }
-  });
+  })) {
+    /* 入队失败（事件队列已满）：fence 根本没发出去，立刻回滚
+       pending 标志。否则它会一直悬着到 2 秒超时，期间真实的 fence
+       回应都被误判成「还在飞那条」，RTT 统计卡住不动。 */
+    rttPending_.store(false, std::memory_order_relaxed);
+  }
 }
 
 void VncSession::setColourMapEntries(int firstColour, int nColours,

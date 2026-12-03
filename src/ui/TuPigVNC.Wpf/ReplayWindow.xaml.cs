@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
@@ -24,11 +25,25 @@ public partial class ReplayWindow : Window
     private readonly WriteableBitmap _bitmap;
     private readonly byte[] _frameBuffer;
     private readonly int _stride;
+    /// <summary>
+    /// 播放推进用的真实时钟。不能靠「每 tick 固定加 50ms」——
+    /// DispatcherTimer 在渲染繁忙时会延后，固定步长会越播越慢，
+    /// 且倍速下误差被放大。
+    /// </summary>
+    private readonly Stopwatch _tickClock = new();
 
     private TimeSpan _position;
+    private TimeSpan _lastTick;
     private double _speed = 1.0;
     private bool _dragging;
     private bool _closing;
+    /// <summary>
+    /// 程序自己更新滑块时置位，用来区分「用户拖动」和「定时器刷新」。
+    /// WPF 的 Slider.ValueChanged 不区分来源，不加这个门就会在
+    /// OnTick 里反过来触发 Position_Changed → SeekTo，每帧多做一次
+    /// 全表扫描，还可能重复派发已经播过的记录。
+    /// </summary>
+    private bool _updatingSlider;
 
     public ReplayWindow(string path)
     {
@@ -52,15 +67,15 @@ public partial class ReplayWindow : Window
         _player.OnFrame += OnFrame;
         _player.OnFinished += OnFinished;
 
+        // 只挂定时器、不自动播放：打开录像应该停在第一帧等用户点播放。
+        // OnTick 在 _player 未播放时直接返回，空转无副作用。
         _ticker = new DispatcherTimer(TimeSpan.FromMilliseconds(50),
             DispatcherPriority.Render, OnTick, Dispatcher);
         _ticker.Start();
 
-        App.ApplyDarkTitleBar(this, systemRoundCorners: false);
+        // 暗色标题栏放在 SourceInitialized 里做：构造期窗口还没有 HWND，
+        // 这里调用是空操作（App.ApplyDarkTitleBar 的 hwnd == Zero 直接返回）。
     }
-
-    /// <summary>构造失败时给调用方看的错误（null 表示成功）。</summary>
-    public string? LoadError { get; private set; }
 
     private void Window_SourceInitialized(object? sender, EventArgs e)
     {
@@ -103,18 +118,27 @@ public partial class ReplayWindow : Window
         // OnFinished 会把文字改回「播放」，两处口径不一致会互相打架。
         if (!_player.IsPlaying) return;
 
-        _position += TimeSpan.FromMilliseconds(50 * _speed);
+        // 按真实经过时间推进，不用固定 50ms：定时器会漂移。
+        var now = _tickClock.Elapsed;
+        var delta = now - _lastTick;
+        _lastTick = now;
+        _position += TimeSpan.FromMilliseconds(delta.TotalMilliseconds * _speed);
         if (_position >= _player.Duration)
         {
             _position = _player.Duration;
+            // AdvanceTo 到达末尾时自己会调 OnFinished（SessionPlayer.cs 里），
+            // 这里不能再调一次，否则结束逻辑执行两遍。
             _player.AdvanceTo(_position);
-            OnFinished();
             return;
         }
 
         _player.AdvanceTo(_position);
         PositionText.Text = Format(_position);
-        PositionSlider.Value = _position.TotalMilliseconds;
+        // 程序更新滑块要置门，否则 ValueChanged 会把 _dragging 打开、
+        // 再反向 SeekTo 一次（见 Position_Changed）。
+        _updatingSlider = true;
+        try { PositionSlider.Value = _position.TotalMilliseconds; }
+        finally { _updatingSlider = false; }
     }
 
     private void PlayPause_Click(object sender, RoutedEventArgs e)
@@ -133,34 +157,53 @@ public partial class ReplayWindow : Window
 
         // 播完了再点是重播。
         if (_position >= _player.Duration)
-        {
-            _position = TimeSpan.Zero;
-            _player.SeekTo(TimeSpan.Zero);
-            PositionSlider.Value = 0;
-        }
+            RewindToStart();
 
-        _player.Play();
-        _ticker.Start();
-        PlayPauseText.Text = "暂停";
-        StatusText.Text = "正在回放…";
+        StartPlayback("正在回放…");
     }
 
     private void Restart_Click(object sender, RoutedEventArgs e)
     {
+        RewindToStart();
+        StartPlayback("从头回放…");
+    }
+
+    /// <summary>回到开头：位置、滑块、文字一起归零。</summary>
+    private void RewindToStart()
+    {
         _position = TimeSpan.Zero;
         _player.SeekTo(TimeSpan.Zero);
-        PositionSlider.Value = 0;
+        // 归零也要过门：否则 ValueChanged 会把它当成用户拖动再 SeekTo 一次。
+        _updatingSlider = true;
+        try { PositionSlider.Value = 0; }
+        finally { _updatingSlider = false; }
         PositionText.Text = "00:00";
+        // 时钟统一在 StartPlayback 里重置；这里只把位置归零。
+    }
+
+    /// <summary>
+    /// 进入播放态（构造、播放键、重播键共用）。
+    /// 必须同时把 _tickClock 拉起来并重置 _lastTick：OnTick 用
+    /// _tickClock 的差值推进位置，没 Start 的话它恒为 0，画面
+    /// 一帧都不会动。
+    /// </summary>
+    private void StartPlayback(string status)
+    {
         _player.Play();
+        _tickClock.Restart();
+        _lastTick = TimeSpan.Zero;
         _ticker.Start();
         PlayPauseText.Text = "暂停";
-        StatusText.Text = "从头回放…";
+        StatusText.Text = status;
     }
 
     private void Speed_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (SpeedBox.SelectedItem is System.Windows.Controls.ComboBoxItem item
-            && double.TryParse(item.Tag?.ToString(), out double speed))
+            // 固定 InvariantCulture：Tag 是 "0.5" 这种点号小数，
+            // 逗号做小数点的区域设置下会解析失败或解析错。
+            && double.TryParse(item.Tag?.ToString(), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double speed))
         {
             _speed = speed;
         }
@@ -168,8 +211,9 @@ public partial class ReplayWindow : Window
 
     private void Position_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        // 只在用户拖动时跳转，程序更新不触发。
-        if (_closing) return;
+        // 只在用户拖动时跳转。_updatingSlider 是 OnTick 自己改滑块时置的
+        // 门——WPF 的 Slider 不区分「用户拖动」和「代码赋值」，只看值变化。
+        if (_closing || _updatingSlider) return;
         _dragging = true;
         try
         {

@@ -45,6 +45,8 @@ public partial class SessionWindow : Window
 
     /// <summary>整帧像素缓冲（BGRX）。脏矩形只更新其中变化的部分。</summary>
     private byte[]? _frameBuffer;
+    /// <summary>录制脏矩形用的复用缓冲（见 RecordRegion）。</summary>
+    private byte[]? _regionBuffer;
     private int _frameWidth;
     private int _frameHeight;
 
@@ -138,8 +140,12 @@ public partial class SessionWindow : Window
         }
         _clipboard = new ClipboardBridge(session, viewOnly, acceptClipboard, sendClipboard, Dispatcher);
         // 鼠标限速：按键变化立即发，纯移动按 PointerEventInterval 合并。
+        // 录制挂在「实际发送」这条路径上而不是 MouseMove 上：MouseMove 的
+        // 频率是鼠标回报率（1000Hz 很常见），录制它会让录像体积膨胀约
+        // 17 倍，而且录的是「没合并过的原始轨迹」，和实际发给远端的
+        // 事件对不上。
         _pointer = new PointerThrottle(
-            (x, y, mask) => _session.SendPointer(x, y, mask),
+            SendPointerAndRecord,
             pointerEventInterval, Dispatcher);
         if (emulateMiddle && !viewOnly)
         {
@@ -147,7 +153,7 @@ public partial class SessionWindow : Window
                 DispatcherPriority.Input, (_, _) => { _middleTimer!.Stop(); _middle?.HandleTimeout(); }, Dispatcher);
             _middleTimer.Stop();   // 4 参构造会自动 Start，先停掉，等状态机真正延迟时才启动
             _middle = new MiddleButtonEmulator(
-                (x, y, mask) => _session.SendPointer(x, y, mask),
+                SendPointerAndRecord,
                 _ => _middleTimer.Start(),
                 () => _middleTimer.Stop());
         }
@@ -277,7 +283,12 @@ public partial class SessionWindow : Window
         try
         {
             int stride = _frameWidth * 4;
-            var region = new byte[(long)w * h * 4];
+            // 复用缓冲：这是逐帧、逐脏矩形调用的热路径，每帧 new 一块
+            // 几十 MB 的数组会把 GC 打爆。按最大脏区扩容，之后原地覆盖。
+            long need = (long)w * h * 4;
+            if (_regionBuffer is null || _regionBuffer.LongLength < need)
+                _regionBuffer = new byte[need];
+            var region = _regionBuffer;
             for (int row = 0; row < h; row++)
             {
                 // srcOffset 用 long 算：大分辨率下 (y+row)*stride 会溢出 int。
@@ -288,7 +299,9 @@ public partial class SessionWindow : Window
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[record] 录帧失败：{ex.GetType().Name}");
+            // 录帧失败会丢录像数据，必须能在发布版日志里看到——
+            // Debug.WriteLine 在 Release 下是空操作。
+            RunLog.Error($"[record] 录帧失败：{ex}");
         }
     }
 
@@ -533,15 +546,19 @@ public partial class SessionWindow : Window
                 StatsDropped.Text = $"{lossPct:0.0}% ({ext.DroppedFrames})";
                 StatsResolution.Text = $"{_frameWidth} × {_frameHeight}";
                 StatsTotal.Text = $"{now.Bytes / 1024.0 / 1024.0:0.0} MB · {mps:0.00} Mpx/s";
-                UpdateBandwidthWave(mbps);
             }
+
+            // 带宽趋势每秒采一个点，和浮层展开与否无关。放在展开判断
+            // 外面：否则用户收起浮层一段时间再展开，波形只剩零星几点，
+            // 看不出这段时间的带宽变化。
+            UpdateBandwidthWave(mbps);
         }
         catch (Exception ex)
         {
             // 统计失败不该影响会话本身，也**不能停掉定时器**——一次瞬时
             // 异常（比如某一帧 GetStats 撞上重连）就永久停摆，浮层会
             // 一直卡在最后一帧的旧数据上，看起来像卡死。下个 tick 重试即可。
-            Debug.WriteLine($"[stats] {ex.GetType().Name}");
+            RunLog.Error($"[stats] {ex.GetType().Name}");
         }
     }
 
@@ -706,13 +723,22 @@ public partial class SessionWindow : Window
             pos.X < left + _bitmap.PixelWidth * scale && pos.Y < top + _bitmap.PixelHeight * scale);
     }
 
+    /// <summary>
+    /// 发送指针事件并录制——录制必须挂在真实发送路径上，
+    /// 不能挂在 MouseMove 上（见构造函数里的说明）。
+    /// </summary>
+    private void SendPointerAndRecord(int x, int y, ushort mask)
+    {
+        _session.SendPointer(x, y, mask);
+        // RecordPointer 的 mask 是 int（录制格式只存 1 字节）。
+        _recorder?.RecordPointer(x, y, mask);
+    }
+
     private void Desktop_MouseMove(object sender, MouseEventArgs e)
     {
         if (_closing || _viewOnly || !MapPoint(e, out int x, out int y)) return;
         _lastPoint = (x, y);
-        // 录制鼠标移动。限速由 PointerThrottle 控制（纯移动合并），
-        // 这里跟着 _pointer 的实际发送节奏走即可。
-        _recorder?.RecordPointer(x, y, _buttons);
+        // 限速和录制都在 PointerThrottle 的发送回调里做（SendPointerAndRecord）。
         if (_middle is not null) _middle.Move(x, y, _buttons);
         else _pointer.Move(x, y, _buttons);
     }
@@ -802,8 +828,11 @@ public partial class SessionWindow : Window
     private void StatusOverlay_MouseDown(object sender, MouseButtonEventArgs e)
     {
         if (IsFromStatusButton(e.OriginalSource)) return;
-        // 转发的按下事件要建立鼠标捕获，否则拖动选择、拖拽会断。
-        DesktopImage.CaptureMouse();
+        // 只读会话不捕获鼠标：Desktop_MouseDown / Desktop_MouseUp 都会在
+        // _viewOnly 处提前返回，这里若先 CaptureMouse 就永远等不到
+        // ReleaseMouseCapture，之后整个窗口的鼠标都被 DesktopImage 吞掉，
+        // 工具栏按钮点不动，直到窗口失焦才恢复。
+        // 捕获本身由 Desktop_MouseDown 负责，这里不重复调用。
         Desktop_MouseDown(sender, e);
     }
 
@@ -819,9 +848,53 @@ public partial class SessionWindow : Window
         Desktop_MouseWheel(sender, e);
     }
 
+    // ---- 性能浮层的鼠标转发 ----
+    //
+    // 和状态浮层同样的道理：性能浮层有半透明背景，会命中测试，展开后
+    // 盖住右上角一大片。不转发的话那片区域点不到远端——老板截图里
+    // 浮层展开时「远程连输入都做不了」，很大一部分就是这个。
+    // 左键抬起留给 StatsOverlay_Click（切换展开），其余全部转给画面。
+
+    private void StatsOverlay_MouseMove(object sender, MouseEventArgs e) => Desktop_MouseMove(sender, e);
+
+    // 左键是「点浮层切换展开」，按下/抬起都不转发给远端：只转一个方向
+    // 会让远端停在「按下未抬起」的悬挂状态（拖选/拖拽会一直粘着）。
+    // 中间/右键照常转发。
+    private void StatsOverlay_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left) return;
+        Desktop_MouseDown(sender, e);
+    }
+
+    private void StatsOverlay_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left) return;
+        Desktop_MouseUp(sender, e);
+    }
+
+    private void StatsOverlay_MouseWheel(object sender, MouseWheelEventArgs e) => Desktop_MouseWheel(sender, e);
+
+    /// <summary>
+    /// 当前键盘焦点是否落在本窗口的文本输入类控件上。
+    /// 只有这类控件才该独占键盘；Button / Slider 等「点一下就完事」的
+    /// 控件抢走焦点后，用户紧接着敲的键仍然应该发给远端。
+    /// </summary>
+    private static bool IsTextInputFocused()
+    {
+        return Keyboard.FocusedElement is TextBox or PasswordBox or ComboBox;
+    }
+
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
-        if (_closing || _viewOnly || !DesktopImage.IsKeyboardFocused) return;
+        if (_closing || _viewOnly) return;
+        // 点过工具栏按钮后 WPF 会把键盘焦点给按钮，直接 return 会让远程
+        // 键盘输入失效（全屏时尤其明显：点「全屏」再打字，全丢）。
+        // 焦点不在文本输入控件上就把焦点还给画面，然后照常处理。
+        if (!DesktopImage.IsKeyboardFocused)
+        {
+            if (IsTextInputFocused()) return;
+            DesktopImage.Focus();
+        }
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         uint sym = RemoteKeyMapper.SpecialKey(key);
         if (sym == 0) sym = RemoteKeyMapper.CharacterKey(key);
@@ -901,7 +974,10 @@ public partial class SessionWindow : Window
                 // 原版这三个动作都需要「先松开远端按住的键」再执行，
                 // 否则远端会停留在按住状态。
                 ReleaseAllKeys();
-                if (key == Key.G) _grabber?.Start();
+                // 只有全屏时抓取键盘才有意义：KeyboardGrabber 的 shouldGrab
+                // 是「全屏且前台」，窗口模式下装了钩子也是全程放行，纯属
+                // 无谓地占用一个低级钩子。窗口模式按 Ctrl+G 本就不该有动作。
+                if (key == Key.G && _fullscreen) _grabber?.Start();
                 // Enter 是双向切换（原版 fullscreen_active() 真假各走一支）：
                 // 不能加 && _fullscreen，否则窗口态按不出全屏。
                 else if (key == Key.Enter) Fullscreen_Click(this, new RoutedEventArgs());
@@ -1152,13 +1228,13 @@ public partial class SessionWindow : Window
         var chosen = new List<NativeRect>();
         foreach (int index in selected)
             if (index >= 1 && index <= monitors.Count)
-                chosen.Add(monitors[index - 1].Monitor);
+                chosen.Add(monitors[index - 1]);
 
         if (chosen.Count == 0)
         {
             // 原版语义：没选中任何屏幕就用窗口当前所在的那台。
             var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            if (handle == IntPtr.Zero || !TryGetWorkArea(handle, out var area)) return false;
+            if (handle == IntPtr.Zero || !TryGetMonitorBounds(handle, out var area)) return false;
             ApplyMonitorRect(area);
             return true;
         }
@@ -1178,16 +1254,19 @@ public partial class SessionWindow : Window
     /// 枚举本机所有显示器。用 Win32 的 <c>EnumDisplayMonitors</c>，
     /// 和设置页的 <c>MainWindow</c> 保持同一套编号和坐标语义。
     /// </summary>
-    private static List<(string Device, NativeRect Monitor)> EnumerateMonitors()
+    private static List<NativeRect> EnumerateMonitors()
     {
-        var result = new List<(string, NativeRect)>();
+        var result = new List<NativeRect>();
         try
         {
             EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data) =>
             {
                 var info = new MonitorInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<MonitorInfo>() };
+                // 只取整屏矩形。Device 名本类用不到——但 MonitorInfo 里
+                // 那三个字段不能删，它们是 MONITORINFOEXW 的布局，
+                // 删了结构体变小，GetMonitorInfo 会因 cbSize 不符失败。
                 if (GetMonitorInfo(monitor, ref info))
-                    result.Add((info.Device, info.Monitor));
+                    result.Add(info.Monitor);
                 return true;
             }, IntPtr.Zero);
         }
@@ -1202,13 +1281,13 @@ public partial class SessionWindow : Window
     private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
 
     /// <summary>
-    /// 把无边框窗口贴满当前显示器的工作区（不含任务栏）。
+    /// 把无边框窗口贴满当前显示器的整屏矩形（含任务栏）。
     /// 用 Win32 而不是 WinForms：项目没有启用 WinForms，不该为一次查询多引一个框架。
     /// </summary>
     private void FitToCurrentMonitor()
     {
         var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-        if (handle == IntPtr.Zero || !TryGetWorkArea(handle, out var area)) return;
+        if (handle == IntPtr.Zero || !TryGetMonitorBounds(handle, out var area)) return;
         ApplyMonitorRect(area);
     }
 
@@ -1268,14 +1347,21 @@ public partial class SessionWindow : Window
     private static extern bool GetMonitorInfo(IntPtr monitor,
         ref MonitorInfo info);
 
-    private static bool TryGetWorkArea(IntPtr handle, out NativeRect area)
+    /// <summary>
+    /// 取窗口当前所在显示器的**整屏**矩形（含任务栏区域）。
+    ///
+    /// 全屏一律用整屏而不是工作区：全屏的目的就是盖住任务栏，
+    /// 用 WorkArea 会留出底部一条。这和「选定显示器全屏」用的
+    /// MONITORINFO.rcMonitor 是同一套语义。
+    /// </summary>
+    private static bool TryGetMonitorBounds(IntPtr handle, out NativeRect bounds)
     {
-        area = default;
+        bounds = default;
         IntPtr monitor = MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST);
         if (monitor == IntPtr.Zero) return false;
         var info = new MonitorInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<MonitorInfo>() };
         if (!GetMonitorInfo(monitor, ref info)) return false;
-        area = info.Work;
+        bounds = info.Monitor;
         return true;
     }
 

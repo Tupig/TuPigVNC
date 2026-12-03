@@ -84,7 +84,7 @@ internal delegate void BellCallback(IntPtr ud);
 
 /// <summary>
 /// 与 VncAbi.h 的 struct VncCallbacks 严格同布局：
-/// void* ud + 13 个函数指针。字段顺序不能动。
+/// void* ud + 15 个函数指针。字段顺序不能动。
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct VncCallbacks

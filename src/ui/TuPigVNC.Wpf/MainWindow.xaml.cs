@@ -191,7 +191,10 @@ public partial class MainWindow : Window
             && interval >= 0 ? interval : 17;
 
         ClearError();
-        _credentialRetried = false;
+        // 监听模式不重置 _credentialRetried、也不设 _authAddress：
+        // 这里是等别人连进来，没有「服务器地址」可作凭据存储的键，
+        // TryUseRememberedCredentials 自然返回 null，每次都由用户手输。
+        // 别为此补 _authAddress——拿监听端口当键会把凭据存串。
         _connecting = true;
         using var cancellation = new CancellationTokenSource();
         _connectionCancellation = cancellation;
@@ -566,7 +569,9 @@ public partial class MainWindow : Window
                     Hide();
                     return;
                 }
-                if ((Stopwatch.GetTimestamp() - firstFrameStart) / Stopwatch.Frequency > 30)
+                // 用 double 除：long/long 会截断成整秒，实际要等到 31 秒
+                // 才触发，和注释里写的「30 秒」差一秒。
+                if ((double)(Stopwatch.GetTimestamp() - firstFrameStart) / Stopwatch.Frequency > 30.0)
                 {
                     firstFrame.Stop();
                     SetStatus("已连接 · 未收到画面", "WarnBrush");
@@ -702,7 +707,19 @@ public partial class MainWindow : Window
             SetStatus("等待认证", "AccentBrush");
             if (needsUser) AuthUser.Focus(); else if (needsPassword) AuthPassword.Focus(); else AuthContinue.Focus();
         }).Task.WaitAsync(token).GetAwaiter().GetResult();
-        return response.Task.WaitAsync(token).GetAwaiter().GetResult();
+        // 等待期间被取消（用户在认证框弹出前/中取消连接）会抛
+        // OperationCanceledException。这个方法是从原生回调里同步调的，
+        // 异常穿透 C++ 栈会破坏协议状态甚至 terminate 进程。
+        // 和 RequestTrust 保持一致：取消当作「没拿到凭据」，返回 null。
+        try
+        {
+            return response.Task.WaitAsync(token).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException)
+        {
+            _credentials = null;
+            return null;
+        }
     }
 
     /// <summary>
@@ -782,7 +799,15 @@ public partial class MainWindow : Window
 
             SetStatus($"连接中断 · {wait.TotalSeconds:F0} 秒后重连（第 {policy.Attempts}/{ReconnectPolicy.MaxAttempts} 次）", "WarnBrush");
             ShowInfo($"连接已中断，{wait.TotalSeconds:F0} 秒后自动重连（第 {policy.Attempts}/{ReconnectPolicy.MaxAttempts} 次）。");
-            try { await Task.Delay(wait); }
+            // 必须带取消令牌：不带的话 Task.Delay 永不抛
+            // OperationCanceledException，下面那段 catch 是死分支，
+            // 用户关窗/取消要等完整个退避延迟（最长 30 秒）才响应。
+            // _connectionCancellation 在 CancelConnection 里被 Cancel。
+            try
+            {
+                var token = _connectionCancellation?.Token ?? CancellationToken.None;
+                await Task.Delay(wait, token);
+            }
             catch (OperationCanceledException) { break; }
 
             if (_closeWhenIdle || _connecting || _sessionWindow is not null) return;
@@ -1202,8 +1227,8 @@ public partial class MainWindow : Window
         try
         {
             var replay = new ReplayWindow(dialog.FileName);
-            // 关掉时一起释放，不留孤儿窗口。
-            replay.Closed += (_, _) => { };
+            // ReplayWindow.OnClosed 自己负责停定时器、退订、释放 player，
+            // 不需要外面再挂空的 Closed 处理器。
             replay.Show();
         }
         catch (InvalidDataException ex)
@@ -1220,6 +1245,9 @@ public partial class MainWindow : Window
         }
     }
 
+    /* 展开/收起浮层后都要重算窗口尺寸：浮层变高就撑高窗口，
+       浮层收起就缩回去。两条路径最终都走同一个自适应逻辑——
+       不是漏写，是「按内容撑到最小」本来就不区分方向。 */
     private void GrowForOverlay() => QueueWindowFit();
     private void ShrinkAfterOverlay() => QueueWindowFit();
 
@@ -2036,8 +2064,6 @@ public partial class MainWindow : Window
     private IReadOnlyList<MarkdownBlock> _releaseBlocks = Array.Empty<MarkdownBlock>();
     /* 按可用高度排好的页；翻页只切已排好的页，不重排。 */
     private IReadOnlyList<List<MarkdownBlock>> _releasePages = Array.Empty<List<MarkdownBlock>>();
-    /* 重排时用来恢复阅读位置的块序号。 */
-    private int _releaseAnchor;
     private int _releasePage;
     private CancellationTokenSource? _updateCancellation;
 
@@ -2300,6 +2326,9 @@ public partial class MainWindow : Window
             // 关键：安装脚本在等本进程（PID）退出才继续。这里必须真的退出，
             // 否则安装被动静默跳过（这正是「下载完不自动安装」的根因）。
             // 给 UI 一点时间把提示刷出来，再退出。
+            // 先禁用取消按钮：这 800ms 里点它只会被忽略（马上就要关机），
+            // 留着可点会让人以为能取消。
+            CancelUpdate.IsEnabled = false;
             await Task.Delay(800);
             Application.Current.Shutdown();
         }
@@ -2829,7 +2858,14 @@ public partial class MainWindow : Window
         }
         catch (InvalidDataException)
         {
-            SettingsNotice.Text = "配置已达到大小上限，本次没有应用任何设置。";
+            // _configuration.Set 逐个执行、每个自身事务，但多个 Set
+            // 之间不是原子的。中途超限时前面已成功的字段已经写进去了，
+            // 这里必须如实说明，不能骗用户「没有应用任何设置」——
+            // 否则下次连接用的是半套配置，排查时完全对不上。
+            SettingsNotice.Text = applied.Count == 0
+                ? "配置已达到大小上限，本次没有应用任何设置。"
+                : $"配置已达到大小上限，只应用了部分设置：{string.Join("、", applied)}。"
+                  + "请减少改动后重试。";
             return;
         }
 

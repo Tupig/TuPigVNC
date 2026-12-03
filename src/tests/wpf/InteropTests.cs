@@ -165,8 +165,29 @@ internal static partial class Program
             bool acceptsNone = session.SetSecurityTypes("None");
             Expect("接受 None 安全类型", acceptsNone, acceptsNone ? "ok" : "被拒");
 
-            // 空组合：核心可能接受也可能拒绝，只要不抛就行。
-            session.SetSecurityTypes("");
+            // 空组合：没有任何可用安全类型，必须拒绝（返回 false）。
+            // 接受空组合会让连接阶段因为「没有任何安全类型」失败，
+            // 而且错误信息离真实原因很远。
+            bool acceptsEmpty = session.SetSecurityTypes("");
+            Expect("空安全类型被拒", !acceptsEmpty, acceptsEmpty ? "被接受（错误）" : "ok");
+
+            // 未知名字必须整份拒绝，绝不静默丢弃——否则会出现
+            // 「以为启用了 VncAuth，实际只剩 None」这种静默降级。
+            bool acceptsUnknown = session.SetSecurityTypes("None,不存在的类型");
+            Expect("未知安全类型整份被拒", !acceptsUnknown,
+                   acceptsUnknown ? "被接受（降级风险）" : "ok");
+
+            // 大小写：secTypeNum 用 strncasecmp，全小写必须能识别。
+            bool acceptsLower = session.SetSecurityTypes("none");
+            Expect("安全类型大小写不敏感", acceptsLower, acceptsLower ? "ok" : "被拒");
+
+            // 只有逗号没有内容：等价于空组合，拒绝。
+            bool acceptsComma = session.SetSecurityTypes(",");
+            Expect("只有逗号被拒", !acceptsComma, acceptsComma ? "被接受（错误）" : "ok");
+
+            // 前后空白必须被裁掉（和 ListParameter 解析一致）。
+            bool acceptsSpaces = session.SetSecurityTypes("  None  ");
+            Expect("安全类型两端空白被裁", acceptsSpaces, acceptsSpaces ? "ok" : "被拒");
 
             // X509 路径（未编译 GnuTLS 时应安静跳过）。
             session.SetX509CA(@"C:\nonexistent\ca.pem");

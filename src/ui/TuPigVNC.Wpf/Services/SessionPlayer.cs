@@ -23,7 +23,6 @@ namespace TuPigVNC.Wpf.Services;
 internal sealed class SessionPlayer : IDisposable
 {
     private const uint Magic = 0x434E5654; // "TVNC"
-    private const int MaxRecordSize = 512 * 1024 * 1024; // 512MB 上限，防损坏文件吃爆内存
     /// <summary>
     /// 回放时所有帧像素加起来的内存上限（500MB）。超过就停止加载后续帧记录，
     /// 只保留时间轴和事件——总比 OutOfMemoryException 把进程整个搞崩强。
@@ -32,7 +31,6 @@ internal sealed class SessionPlayer : IDisposable
     private const long MaxFrameMemory = 500L * 1024 * 1024;
 
     private readonly List<SessionRecord> _records = new();
-    private readonly Stopwatch _clock = new();
     private int _next;
     private bool _disposed;
     private bool _playing;
@@ -65,9 +63,6 @@ internal sealed class SessionPlayer : IDisposable
     public TimeSpan Duration { get; private set; }
     public int RecordCount => _records.Count;
 
-    /// <summary>当前播放位置（毫秒）。未播放时为 0。</summary>
-    public TimeSpan Position => _playing ? _clock.Elapsed : TimeSpan.Zero;
-
     public bool IsPlaying => _playing;
 
     /// <summary>从当前位置开始播放。重复调用无副作用。</summary>
@@ -75,13 +70,11 @@ internal sealed class SessionPlayer : IDisposable
     {
         if (_disposed || _playing) return;
         _playing = true;
-        _clock.Restart();
     }
 
     public void Pause()
     {
         if (!_playing) return;
-        _clock.Stop();
         _playing = false;
     }
 
@@ -124,9 +117,16 @@ internal sealed class SessionPlayer : IDisposable
         if (_disposed) return;
         ulong target = (ulong)Math.Max(0, positionMs.TotalMilliseconds);
         // 找到第一条时间戳 >= target 的记录，从那里继续。
-        int index = _records.FindIndex(r => r.TimestampMs >= target);
-        _next = index < 0 ? _records.Count : index;
-        _clock.Restart();
+        // 用二分查找：拖动进度条是热路径，几万条记录时 FindIndex
+        // 每次 O(n) 扫描，拖动时会明显卡顿。
+        int lo = 0, hi = _records.Count;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (_records[mid].TimestampMs < target) lo = mid + 1;
+            else hi = mid;
+        }
+        _next = lo;
         _playing = resumePlaying;
     }
 
@@ -177,8 +177,17 @@ internal sealed class SessionPlayer : IDisposable
         Height = (int)reader.ReadUInt32();
         _ = reader.ReadUInt32(); // reserved
 
-        if (Width is <= 0 or > 65536 || Height is <= 0 or > 65536)
+        // 尺寸上限必须和「整帧位图要分配多少内存」挂钩，不能只看单边。
+        // 65000×65000 单边合法，但 BGRX 位图要 16GB，new WriteableBitmap
+        // 会先尝试分配再 OutOfMemory。用和核心一致的 16384 单边上限，
+        // 再叠加单帧 256MB 上限（够 8K 的 132MB 用，挡住畸形的超大帧）。
+        const int MaxSide = 16384;
+        const long MaxFramePixels = 256L * 1024 * 1024;
+        if (Width is <= 0 or > MaxSide || Height is <= 0 or > MaxSide)
             throw new InvalidDataException($"录制文件尺寸异常：{Width}×{Height}");
+        if ((long)Width * Height * 4 > MaxFramePixels)
+            throw new InvalidDataException(
+                $"录制文件分辨率过大（{Width}×{Height}），超出可回放的内存上限。");
 
         ulong lastTimestamp = 0;
 
@@ -268,7 +277,6 @@ internal sealed class SessionPlayer : IDisposable
         if (_disposed) return;
         _disposed = true;
         _playing = false;
-        _clock.Stop();
         _records.Clear();
     }
 }

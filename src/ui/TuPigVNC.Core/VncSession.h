@@ -217,7 +217,10 @@ private:
   bool drainInput();
   bool flushOutput() noexcept;
 
-  void enqueue(std::function<void()> fn);
+  /* 返回 false 表示队列已满、事件被丢弃。调用方若在此之前置了
+     「等待中」之类的状态位，必须在 false 时回滚，否则该状态会一直
+     悬着（RTT 的 rttPending_ 就是这么泄漏的，导致统计卡 2 秒）。 */
+  bool enqueue(std::function<void()> fn);
   void reportError(const std::string& msg, int fatal);
 
   /* 调用托管回调并吞掉所有异常。托管侧随时可能抛（Dispatcher 取消、
@@ -421,8 +424,6 @@ private:
   /* 输入队列：任意线程入队，事件循环线程消费。 */
   std::mutex queueMutex_;
   std::deque<std::function<void()>> queue_;
-  /* 队列满时丢弃的事件数。仅用于排查，不对外暴露。 */
-  unsigned long long droppedEvents_ = 0;
 
   std::string host_;
   int port_ = 0;

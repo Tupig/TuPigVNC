@@ -1,0 +1,35 @@
+# TuPigVNC 代码规范与分析器配置
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cs,xaml}]
+indent_style = space
+indent_size = 4
+
+[*.{cxx,h,c}]
+indent_style = space
+indent_size = 2
+
+# ---- .NET 分析器：把死代码/未使用成员报成警告 ----
+[*.cs]
+# IDE0051: 未使用的 private 成员
+dotnet_diagnostic.IDE0051.severity = warning
+# IDE0052: 从未读取的 private 成员
+dotnet_diagnostic.IDE0052.severity = warning
+# IDE0005: 未使用的 using（需要 GenerateDocumentationFile）
+dotnet_diagnostic.IDE0005.severity = warning
+# IDE0060: 未使用的参数
+dotnet_diagnostic.IDE0060.severity = suggestion
+# CS0169/CS0414: 未使用的字段（编译器自带）
+# 不主动改严重性，保持默认 warning
+
+# 代码质量分析器（CA 规则）中的冗余检查
+dotnet_diagnostic.CA1801.severity = warning   # 未使用的局部变量
+dotnet_diagnostic.CA1804.severity = warning   # 未使用的私有字段
+dotnet_diagnostic.CA1813.severity = warning   # 避免不可序列化类型
+dotnet_diagnostic.CA1823.severity = warning   # 避免未使用私有方法

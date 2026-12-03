@@ -256,6 +256,8 @@
            Background="#B31A1A1A" BorderBrush="#40FFFFFF" BorderThickness="1"
            Visibility="Visible" TextOptions.TextFormattingMode="Display"
            Cursor="Hand" MouseLeftButtonUp="StatsOverlay_Click"
+           MouseMove="StatsOverlay_MouseMove" MouseDown="StatsOverlay_MouseDown"
+           MouseUp="StatsOverlay_MouseUp" MouseWheel="StatsOverlay_MouseWheel"
            ToolTip="点击展开/收起详细统计"
            AutomationProperties.Name="性能统计浮层">
     <StackPanel IsHitTestVisible="False">

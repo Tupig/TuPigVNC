@@ -199,8 +199,7 @@ internal sealed class FakeRfbServer : IDisposable
                     Record($"CLIPBOARD {Encoding.UTF8.GetString(text)}");
                     break;
                 }
-                case 150: // 客户端 Fence（TigerVNC 扩展，类型 248 是 ServerFence，客户端发 248）
-                case 248:
+                case 248: // ClientFence（TigerVNC 扩展；150 不是标准消息类型，别加回来）
                 {
                     // ClientFence 消息（TigerVNC CMsgWriter::writeFence）：
                     //   type(1) + padding(3) + flags(4) + len(1) + data(len)

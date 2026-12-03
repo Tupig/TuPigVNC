@@ -229,15 +229,6 @@ internal static partial class Program
             return m.Invoke(null, args);
         }
 
-        private static void InvokePrivate(object target, string method, params object[] args)
-        {
-            var m = target.GetType().GetMethod(method,
-                System.Reflection.BindingFlags.Instance |
-                System.Reflection.BindingFlags.NonPublic |
-                System.Reflection.BindingFlags.Public)!;
-            m.Invoke(target, args);
-        }
-
         private static void SetPrivateField(object target, string field, object? value)
         {
             target.GetType().GetField(field,

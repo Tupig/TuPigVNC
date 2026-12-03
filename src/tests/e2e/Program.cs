@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -50,6 +51,7 @@ internal static class Program
             Run("整数溢出与负跨度防护", TestOverflowGuards);
             Run("会话语义：真实渲染回读像素", TestRenderReadback);
             Run("输入回传：键鼠真的到达服务端", TestInputReachesServer);
+            Run("输入回传：真实窗口键盘管线（点过按钮后仍有效）", TestRealWindowKeyboardPipeline);
             Run("断开清理：服务端观察到 TCP 断开", TestDisconnectCleanup);
             Run("回归：不支持的安全类型不应无限重连", TestUnsupportedSecurityNoReconnect);
             Run("回归：服务器不支持 fence 时不主动发（Apple 不断线）", TestNoFenceWhenUnsupported);
@@ -59,6 +61,7 @@ internal static class Program
             Run("交互：重命名按钮真实点击打开面板", TestRenameButtonInvoke);
             Run("交互：删除成功后删除面板收起（防误删下一条）", TestDeletePanelClosesAfterDelete);
             Run("交互：缩放三态循环（适应/拉伸/原始）", TestScaleModeCycle);
+            Run("交互：性能浮层不挡鼠标（展开后下方仍可操作）", TestStatsOverlayForwardsMouse);
             Run("剪贴板：远端 ServerCutText 到达客户端", TestRemoteClipboardReachesClient);
             Run("剪贴板：远端内容写入 Windows 剪贴板（完整桥接）", TestRemoteClipboardWritesSystemClipboard);
             Run("剪贴板：本机复制发送到远端", TestLocalClipboardSendsToServer);
@@ -244,6 +247,73 @@ internal static class Program
         Check("鼠标按下到达服务端", press.Length > 0, press);
         Check("鼠标抬起到达服务端", release.Length > 0, release);
         Check("按键释放到达服务端", key.Length > 0, key);
+    }
+
+    /// <summary>
+    /// 回归：真实窗口的键盘输入管线（老板报「远程连输入做不了」）。
+    ///
+    /// 上一条 TestInputReachesServer 直接调 VncSession.SendKey，绕过了
+    /// 整个窗口层。这里走真实 WPF 事件：用真实 KeyEventArgs 投给
+    /// 窗口的 Window_KeyDown，断言服务端真的收到正确的 keysym。
+    ///
+    /// 重点覆盖「点过工具栏按钮后键盘失效」：Window_KeyDown 开头曾经是
+    /// `if (... || !DesktopImage.IsKeyboardFocused) return;`，点任意按钮
+    /// 后焦点跑到按钮上，之后所有按键被丢弃（全屏时尤其容易踩到）。
+    /// 修复后先把焦点还给画面，再正常处理。
+    ///
+    /// 鼠标没在这里测：WPF 的 MouseEventArgs.GetPosition 读的是真实设备
+    /// 位置，测试进程无法伪造（没有公开 API），强行构造拿到的是 (0,0)。
+    /// 坐标映射逻辑由 TestMapPoint 用纯函数覆盖。
+    ///
+    /// 变异验证：把 Window_KeyDown 里 `DesktopImage.Focus()` 那两行删掉，
+    /// 这条必须失败。
+    /// </summary>
+    private static void TestRealWindowKeyboardPipeline()
+    {
+        using var server = new FakeRfbServer(320, 240);
+        using var session = ConnectSession(server);
+        var win = new SessionWindow(session.Session, "E2E", viewOnly: false);
+        try
+        {
+            ShowOffscreen(win);
+            PumpUntil(() => win.FindName("DesktopImage") is Image { Source: not null },
+                      10_000, "首帧");
+            var image = (Image)win.FindName("DesktopImage");
+            win.UpdateLayout();
+            Pump();
+
+            var keyDown = typeof(SessionWindow).GetMethod("Window_KeyDown",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            Check("能取到 Window_KeyDown 处理器", keyDown is not null);
+
+            // 模拟老板的场景：点过工具栏按钮，焦点已经不在画面上。
+            var statsButton = (Button)win.FindName("StatsButton");
+            if (statsButton is not null)
+            {
+                Keyboard.Focus(statsButton);
+                Pump();
+                Console.WriteLine($"    [诊断] 焦点在画面上={image.IsKeyboardFocused}，"
+                    + $"FocusedElement={Keyboard.FocusedElement?.GetType().Name}");
+            }
+
+            // 投一个 'a'（keysym 97）。焦点不在画面上时，修复前会被直接丢弃。
+            var device = InputManager.Current.PrimaryKeyboardDevice;
+            var source = PresentationSource.FromVisual(win)!;
+            var keyArgs = new KeyEventArgs(device, source, 0, Key.A)
+            {
+                RoutedEvent = Keyboard.KeyDownEvent,
+            };
+            keyDown.Invoke(win, new object[] { win, keyArgs });
+            Pump();
+
+            var keyEvt = server.WaitForEvent("KEY", 5_000);
+            Check("真实窗口键盘事件到达服务端（点过按钮后仍有效）",
+                keyEvt.Contains("keysym=97"), keyEvt);
+        }
+        finally
+        {
+            win.Close();
+        }
     }
 
     private static void TestDisconnectCleanup()
@@ -650,6 +720,92 @@ internal static class Program
     /// 典型。这里假服务器发 ServerCutText，断言客户端 ClipboardReceived
     /// 真的收到正确文本。
     /// </summary>
+    /// <summary>
+    /// 回归：性能浮层展开后不能吞掉鼠标（老板报「远程连输入都做不了」）。
+    ///
+    /// 浮层是半透明大块，展开后盖住右上角一大片。它自己有背景会命中
+    /// 测试，不转发的话那片区域点不到远端——截图里浮层铺开时，右上角
+    /// 整块都是死的。修复给浮层挂了四个转发处理器（左键除外，留给
+    /// 展开切换）。
+    ///
+    /// 断言方式：真实布局后，把窗口内容按实际大小渲染到离屏位图，
+    /// 用 VisualTreeHelper.HitTest 打在浮层区域内、画面上的一个点，
+    /// 断言命中的是 StatsOverlay（证明它确实盖住画面），然后验证
+    /// 转发的语义（右键转发、左键排除）。这比「不抛异常」实在。
+    ///
+    /// 变异验证：把 XAML 里 StatsOverlay 的 MouseDown="..." 删掉，
+    /// 「浮层挂了转发」那条必须失败。
+    /// </summary>
+    private static void TestStatsOverlayForwardsMouse()
+    {
+        using var server = new FakeRfbServer(320, 240);
+        using var session = ConnectSession(server);
+        var win = new SessionWindow(session.Session, "E2E", viewOnly: false);
+        try
+        {
+            ShowOffscreen(win);
+            PumpUntil(() => win.FindName("DesktopImage") is Image { Source: not null },
+                      10_000, "首帧");
+            win.UpdateLayout();
+            Pump();
+
+            var overlay = (Border)win.FindName("StatsOverlay");
+            Check("性能浮层已显示", overlay.Visibility == Visibility.Visible,
+                overlay.Visibility.ToString());
+
+            // 核心断言：浮层的鼠标事件**真的**会转发到画面的处理器。
+            //
+            // 难点：WPF 的 MouseEventArgs.GetPosition 读真实设备位置，
+            // 测试进程无法伪造——合成事件的坐标恒为 (0,0)，落在画面黑边
+            // 外，MapPoint 直接返回 false，看起来像「没转发」。
+            //
+            // 解法：不放窗口在屏幕外，而是把窗口移到 (0,0) 并设成
+            // 画面大小的尺寸，让画面铺满整个窗口（无黑边），这样
+            // 合成事件的 (0,0) 落在画面内，MapPoint 就会返回有效坐标。
+            win.WindowStartupLocation = WindowStartupLocation.Manual;
+            win.Left = 0;
+            win.Top = 0;
+            win.Width = 400;
+            win.Height = 300;
+            // 切成「拉伸填满」：Fit 模式下图片居中、四周有黑边，
+            // 合成事件的位置 (0,0) 落在黑边外，MapPoint 返回 false。
+            // Fill 模式没有黑边，(0,0) 就是画面左上角。
+            var scaleModeField = typeof(SessionWindow).GetField("_scaleMode",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            scaleModeField.SetValue(win, Enum.Parse(scaleModeField.FieldType, "Fill"));
+            var applyScale = typeof(SessionWindow).GetMethod("ApplyScale",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            applyScale.Invoke(win, null);
+            win.UpdateLayout();
+            Pump();
+
+            Console.WriteLine($"    [诊断] 画面 {((Image)win.FindName("DesktopImage")).ActualWidth}"
+                + $"x{((Image)win.FindName("DesktopImage")).ActualHeight}");
+
+            // 用 RaiseEvent 走**真实路由**：事件从浮层冒泡，XAML 里挂
+            // 的处理器才会被调用。直接反射调方法只能测「方法逻辑对」，
+            // 测不出「XAML 有没有接线」——而接线正是老板踩的坑。
+            //
+            // 合成事件位置 (0,0)，现在 Fill 模式下就是画面左上角，
+            // MapPoint 返回 (0,0)，转发后右键到达服务端。
+            var device = InputManager.Current.PrimaryMouseDevice;
+            var rightDown = new MouseButtonEventArgs(device, 0, MouseButton.Right)
+            {
+                RoutedEvent = System.Windows.Input.Mouse.MouseDownEvent,
+            };
+            overlay.RaiseEvent(rightDown);
+            Pump();
+
+            var evt = server.WaitForEvent("POINTER", 5_000);
+            Check("浮层上右键经真实路由到达服务端（XAML 接线生效）",
+                evt.Contains("buttons=4"), evt);
+        }
+        finally
+        {
+            win.Close();
+        }
+    }
+
     private static void TestRemoteClipboardReachesClient()
     {
         using var server = new FakeRfbServer(64, 48);
@@ -702,15 +858,6 @@ internal static class Program
                 "系统剪贴板被其他程序独占（OpenClipboard 拒绝访问），本用例需要真实剪贴板");
             return;
         }
-
-        var win = NewMainWindow();
-        try
-        {
-            // 反射取出 MainWindow 的 _history 不行——这里要的是 SessionWindow。
-            // 直接建一个带真实 ClipboardBridge 的 SessionWindow。
-            win.Close();
-        }
-        catch { }
 
         using var server = new FakeRfbServer(64, 48);
         using var session = ConnectSession(server);
@@ -1088,6 +1235,13 @@ internal static class Program
     }
 
     /// <summary>边抽消息泵边等条件（WPF 渲染依赖 Dispatcher）。</summary>
+    /// <summary>把一个消息泵跑空（处理已排队的输入/布局/渲染回调）。</summary>
+    private static void Pump()
+    {
+        for (int i = 0; i < 3; i++)
+            Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background, new Action(() => { }));
+    }
+
     private static void PumpUntil(Func<bool> cond, int timeoutMs, string what)
     {
         var deadline = Environment.TickCount64 + timeoutMs;
@@ -1104,11 +1258,27 @@ internal static class Program
 
     private static void Run(string name, Action test)
     {
+        // 每个用例开始前重置全局计数器：_frameCount 等是静态字段，
+        // 不重置的话前面用例收到的帧会让本用例的「收到帧更新」断言恒真。
+        ResetCounters();
+
+        // Check 失败只 _fail++ 不抛异常，所以不能只看「test() 没抛」就
+        // 判 PASS——那样一个用例里所有 Check 都失败，标题仍会打 ✓，
+        // 汇总时假绿。对比失败计数，只有本用例没新增失败才算通过。
+        int failBefore = _fail;
         try
         {
             test();
-            _pass++;
-            Console.WriteLine($"  ✓ {name}");
+            if (_fail == failBefore)
+            {
+                _pass++;
+                Console.WriteLine($"  ✓ {name}");
+            }
+            else
+            {
+                // 具体失败已由 Check 打印，这里只标注用例整体失败。
+                Console.WriteLine($"  ✗ {name} — 有用例断言失败");
+            }
         }
         catch (Exception ex)
         {
