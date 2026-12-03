@@ -63,8 +63,28 @@ public partial class App : Application
             return;
         }
 
-        MainWindow = new MainWindow(options);
-        MainWindow.Show();
+        // 必须包 try/catch。
+        //
+        // App.xaml 里 ShutdownMode="OnMainWindowClose"——进程只在主窗口
+        // 关闭时才退出。如果构造抛异常（主题资源缺失、XAML 解析失败、
+        // 命令行应用失败），异常会被 DispatcherUnhandledException 接住
+        // 并 e.Handled=true，但 MainWindow 仍是 null，ShutdownMode 等
+        // 不到主窗口关闭 → **进程挂在后台没有窗口**，用户在任务管理器
+        // 里只能看到一个不响应的 TuPigVNC，再启动也只会多一个。
+        try
+        {
+            MainWindow = new MainWindow(options);
+            MainWindow.Show();
+        }
+        catch (Exception ex)
+        {
+            string log = WriteCrashLog("Startup", ex);
+            MessageBox.Show(
+                $"程序启动失败：\n\n{ex.Message}\n\n详细信息已写入：\n{log}",
+                "TuPigVNC · 启动失败", MessageBoxButton.OK, MessageBoxImage.Error);
+            // 用非 0 退出码，便于脚本/快捷方式判断失败。
+            Shutdown(3);
+        }
     }
 
     /// <summary>

@@ -56,8 +56,22 @@ public:
     /* 拷一份回调到局部：托管侧可能在回调里改全局（注销），
        避免读到半更新状态。 */
     VncLogFn cb = g_logCb;
-    if (cb != nullptr)
+    if (cb == nullptr)
+      return;
+
+    /* 必须兜住所有异常。
+       这是个 C++ 虚函数，但回调进的是托管代码——托管侧一旦抛
+       （RunLog 写盘失败、磁盘满、权限不足等），异常会穿回 C++
+       再穿回 C ABI 边界，那是未定义行为（在 MSVC 上通常是
+       直接 terminate）。
+       当前 VncLogSink → RunLog.Write 内部吞了所有异常所以没炸，
+       但那是**隐式契约**——RunLog 哪天改了一个 catch 就变成崩溃。
+       日志写不进去绝不能让整个程序挂掉。 */
+    try {
       cb(g_logUd, level, logname, message);
+    } catch (...) {
+      // 日志回调失败静默忽略，不影响主流程。
+    }
   }
 };
 

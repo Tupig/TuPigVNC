@@ -1147,6 +1147,46 @@ internal static partial class Program
         /// 不测「清理旧日志」：那依赖真实日期和目录，会把用户的
         /// 历史日志删掉，风险大于收益。
         /// </summary>
+        /// <summary>
+        /// ReleaseInfo 的定长字段必须按 UTF-8 解释，而不是系统 ANSI。
+        ///
+        /// 原生侧 copyError 是裸 memcpy 写 UTF-8 字节；用 ByValTStr
+        /// 会让封送层按系统代码页（中文机 GBK）解码，中文名字/描述
+        /// 直接乱码。纯英文碰巧正常，所以极易漏测。
+        ///
+        /// 变异验证：把 ReadFixedUtf8 改成 Encoding.Default
+        /// （即系统 ANSI），中文那条必须失败。
+        /// </summary>
+        public static void TestReleaseInfoUtf8Decoding()
+        {
+            Encoding utf8 = new UTF8Encoding(false);
+
+            // 纯 ASCII：任何编码都对，先确认基本路径。
+            byte[] ascii = new byte[64];
+            utf8.GetBytes("v1.2.3").CopyTo(ascii, 0);
+            Expect("ASCII 字段正确", VncInterop.ReadFixedUtf8(ascii) == "v1.2.3",
+                VncInterop.ReadFixedUtf8(ascii));
+
+            // 中文：UTF-8 编码后必须原样还原。
+            byte[] chinese = new byte[256];
+            utf8.GetBytes("被控端 中文描述").CopyTo(chinese, 0);
+            string got = VncInterop.ReadFixedUtf8(chinese);
+            Expect("中文字段不乱码", got == "被控端 中文描述", got);
+
+            // 全零缓冲（原生没写）：必须返回空串而不是一堆 \0。
+            Expect("全零缓冲返回空串", VncInterop.ReadFixedUtf8(new byte[64]) == "");
+
+            // null（封送层没分配）：安全返回空串。
+            Expect("null 缓冲安全", VncInterop.ReadFixedUtf8(null) == "");
+
+            // 缓冲写满但没有 NUL：必须读完整段，不能越界。
+            byte[] full = new byte[8];
+            utf8.GetBytes("12345678").CopyTo(full, 0);
+            Expect("写满无 NUL 时读完整段",
+                VncInterop.ReadFixedUtf8(full) == "12345678",
+                VncInterop.ReadFixedUtf8(full));
+        }
+
         public static void TestRunLogWritesAndSurvives()
         {
             // 目录必须解析成功且存在。

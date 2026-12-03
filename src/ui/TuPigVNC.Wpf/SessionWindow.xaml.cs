@@ -860,8 +860,11 @@ public partial class SessionWindow : Window
         ushort wheel = e.Delta > 0 ? (ushort)8 : (ushort)16;
         for (int i = 0; i < Math.Max(1, Math.Abs(e.Delta) / 120); i++)
         {
-            _session.SendPointer(x, y, (ushort)(buttons | wheel));
-            _session.SendPointer(x, y, buttons);
+            // 必须走 SendPointerAndRecord，不能用 _session.SendPointer
+            // 直调——那样录制收不到滚轮，回放里「滚动网页」的画面
+            // 完全不动。鼠标移动/按下早就走了这条路，这里之前漏了。
+            SendPointerAndRecord(x, y, (ushort)(buttons | wheel));
+            SendPointerAndRecord(x, y, buttons);
         }
         e.Handled = true;
     }
@@ -997,6 +1000,12 @@ public partial class SessionWindow : Window
     }
     private void Window_KeyUp(object sender, KeyEventArgs e)
     {
+        // 关窗时原生会话可能已经在后台线程被 Dispose（Window_Closing 里
+        // await Task.Run(_session.Dispose)）。KeyDown 有这个判断，KeyUp
+        // 之前漏了——极端时序下会拿已经 delete 的原生指针发包，
+        // 表现为偶发崩溃/堆损坏。
+        if (_closing) return;
+
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
 
         if (_shortcut is not null)
@@ -1022,6 +1031,14 @@ public partial class SessionWindow : Window
 
         if (_keys.Remove((int)key))
         {
+            // 松开的按键必须也录下来。只录 KeyDown 的话，回放里所有键
+            // 都停留在「按住」状态——做「按住 Shift 拖选」「Ctrl+C」
+            // 这类操作的回放会完全错乱。
+            // sym 要和按下时算得一模一样（SpecialKey 优先，再 CharacterKey）。
+            uint sym = RemoteKeyMapper.SpecialKey(key);
+            if (sym == 0) sym = RemoteKeyMapper.CharacterKey(key);
+            if (sym != 0) _recorder?.RecordKey(sym, down: false);
+
             _session.SendKeyRelease((int)key);
             e.Handled = true;
         }

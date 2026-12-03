@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace TuPigVNC.Wpf.Services;
 
@@ -167,18 +168,42 @@ internal static class VncInterop
 
     // ---- 自动更新（阻塞，调用方负责放后台线程）----
 
+    /// <summary>
+    /// 原生 <c>VncReleaseInfo</c> 的镜像。
+    ///
+    /// **字段必须是字节数组，不能是 string**：
+    /// 原生侧 <c>copyError</c>（VncAbi.cxx:30）是裸 <c>memcpy</c>，
+    /// 写进去的是 release.version 的**原始 UTF-8 字节**。
+    /// 用 <c>ByValTStr</c> 会让封送层按 <c>CharSet</c> 解码——默认 Ansi
+    /// 即系统代码页（中文机 GBK），中文名字/描述直接乱码，纯英文碰巧
+    /// 正常所以很难发现。
+    ///
+    /// 也不能改成 <c>CharSet.Unicode</c>：原生是 <c>char[]</c> 不是
+    /// <c>wchar_t[]</c>，按 2 字节/字符读会整体错位。
+    ///
+    /// 正确做法：按字节收，再手动 UTF-8 解码（见 <see cref="ReadFixedUtf8"/>）。
+    /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct VncReleaseInfo
     {
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string version;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string name;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string publishedAt;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 1024)] public string htmlUrl;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 1024)] public string downloadUrl;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 1024)] public string checksumUrl;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 64)] public byte[]? version;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)] public byte[]? name;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 64)] public byte[]? publishedAt;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 1024)] public byte[]? htmlUrl;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 1024)] public byte[]? downloadUrl;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 1024)] public byte[]? checksumUrl;
         public long size;
         public IntPtr notes;
         public UIntPtr notesCapacity;
+    }
+
+    /// <summary>把定长字节缓冲按 UTF-8 解到第一个 NUL 为止。</summary>
+    internal static string ReadFixedUtf8(byte[]? buffer)
+    {
+        if (buffer is null || buffer.Length == 0) return "";
+        int end = Array.IndexOf(buffer, (byte)0);
+        if (end < 0) end = buffer.Length;
+        return end == 0 ? "" : Encoding.UTF8.GetString(buffer, 0, end);
     }
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -230,9 +255,13 @@ internal static class VncInterop
 
     // ---- 富格式剪贴板 ----
 
+    // [Out] 不能省：原生写入、托管回读的缓冲必须标 Out，否则封送层
+    // 可能走「复制入 / 复制出」以外的路径（虽然对 blittable 的 byte[]
+    // 当前实现是直接 pin，但那是实现细节，不该依赖）。
+    // vnc_copy_frame 早就标了，这两处之前漏了。
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern UIntPtr vnc_get_clipboard_data(IntPtr s, int format,
-        byte[]? buf, UIntPtr capacity);
+        [Out] byte[]? buf, UIntPtr capacity);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern uint vnc_get_clipboard_formats(IntPtr s);
@@ -255,14 +284,24 @@ internal static class VncInterop
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
     public static extern int vnc_set_security_types(IntPtr s, string types);
 
+    // [Out] 同理：原生写、托管读。
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int vnc_security_types(byte[] buffer, UIntPtr capacity);
+    public static extern int vnc_security_types([Out] byte[] buffer, UIntPtr capacity);
 
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-    public static extern void vnc_set_x509_ca(IntPtr s, string path);
+    // 必须 CharSet.Utf8，不能 Ansi。
+    //
+    // 头文件（VncAbi.h:234）约定 const char* 是 UTF-8，路径最终交给
+    // GnuTLS 的 X509CA.setParam——它按 UTF-8 解释文件路径。
+    // Ansi 会按系统 ACP（中文系统 GBK）编码，两边都碰巧是 ACP 时能跑，
+    // 一旦路径含生僻字/emoji、或系统切到「UTF-8 beta」，CA 就加载失败，
+    // 表现为 TLS 握手失败、且报错和路径完全无关。
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_set_x509_ca(IntPtr s,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
 
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-    public static extern void vnc_set_x509_crl(IntPtr s, string path);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_set_x509_crl(IntPtr s,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
 
     // ---- 音频 ----
 
@@ -363,6 +402,24 @@ internal sealed class VncSession : IDisposable
 {
     private IntPtr _handle;
     private readonly VncCallbacks _callbacks;
+
+    /// <summary>
+    /// 保护「取句柄 → 调原生」这一段。
+    ///
+    /// 为什么需要：所有输入方法都是
+    /// <c>if (_handle != IntPtr.Zero) VncInterop.xxx(_handle, ...)</c>——
+    /// 两次独立读 _handle。SessionWindow.Window_Closing 里是
+    /// <c>await Task.Run(_session.Dispose)</c>，后台线程可能正好在
+    /// 这两次读之间把 _handle 置零并 vnc_destroy。
+    ///
+    /// C 侧只有「在事件循环线程上」才延迟删除（VncAbi.cxx:206），
+    /// 从 UI 线程调就是立即 <c>delete s</c>。于是 UI 线程拿着已经
+    /// 释放的指针调 vnc_send_key → 堆损坏 / 偶发崩溃。
+    ///
+    /// 加一把锁让「判空 + 调用」和 Dispose 的「置零 + 销毁」互斥。
+    /// 锁粒度极小（只包一次原生调用），不会成为性能瓶颈。
+    /// </summary>
+    private readonly object _handleLock = new();
 
     // 必须用字段钉住这些委托：原生侧只存函数指针，托管对象一旦被 GC
     // 回收就会变成野指针。
@@ -578,26 +635,38 @@ internal sealed class VncSession : IDisposable
 
     public void SendKey(int systemKeyCode, uint keyCode, uint keySym)
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_send_key(_handle, systemKeyCode, keyCode, keySym);
+        lock (_handleLock)
+        {
+            if (_handle != IntPtr.Zero)
+                VncInterop.vnc_send_key(_handle, systemKeyCode, keyCode, keySym);
+        }
     }
 
     public void SendKeyRelease(int systemKeyCode)
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_send_key_release(_handle, systemKeyCode);
+        lock (_handleLock)
+        {
+            if (_handle != IntPtr.Zero)
+                VncInterop.vnc_send_key_release(_handle, systemKeyCode);
+        }
     }
 
     public void SendPointer(int x, int y, ushort buttonmask)
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_send_pointer(_handle, x, y, buttonmask);
+        lock (_handleLock)
+        {
+            if (_handle != IntPtr.Zero)
+                VncInterop.vnc_send_pointer(_handle, x, y, buttonmask);
+        }
     }
 
     public void Refresh()
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_refresh(_handle);
+        lock (_handleLock)
+        {
+            if (_handle != IntPtr.Zero)
+                VncInterop.vnc_refresh(_handle);
+        }
     }
 
     /// <summary>
@@ -782,22 +851,31 @@ internal sealed class VncSession : IDisposable
 
     public void SendClipboard(string text)
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_send_clipboard(_handle, text);
+        lock (_handleLock)
+        {
+            if (_handle != IntPtr.Zero)
+                VncInterop.vnc_send_clipboard(_handle, text);
+        }
     }
 
     /// <summary>向服务器请求当前剪贴板内容（收到远端 announce 后调用）。</summary>
     public void RequestClipboard()
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_request_clipboard(_handle);
+        lock (_handleLock)
+        {
+            if (_handle != IntPtr.Zero)
+                VncInterop.vnc_request_clipboard(_handle);
+        }
     }
 
     /// <summary>告诉服务器本机剪贴板是否有内容；false 表示请服务器推送当前内容。</summary>
     public void AnnounceClipboard(bool available)
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_announce_clipboard(_handle, available ? 1 : 0);
+        lock (_handleLock)
+        {
+            if (_handle != IntPtr.Zero)
+                VncInterop.vnc_announce_clipboard(_handle, available ? 1 : 0);
+        }
     }
 
     // ---- 富格式剪贴板 ----
@@ -864,26 +942,38 @@ internal sealed class VncSession : IDisposable
 
     public void SetEncoding(int encoding)
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_set_encoding(_handle, encoding);
+        lock (_handleLock)
+        {
+            if (_handle != IntPtr.Zero)
+                VncInterop.vnc_set_encoding(_handle, encoding);
+        }
     }
 
     public void SetCompressLevel(int level)
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_set_compress_level(_handle, level);
+        lock (_handleLock)
+        {
+            if (_handle != IntPtr.Zero)
+                VncInterop.vnc_set_compress_level(_handle, level);
+        }
     }
 
     public void SetQualityLevel(int level)
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_set_quality_level(_handle, level);
+        lock (_handleLock)
+        {
+            if (_handle != IntPtr.Zero)
+                VncInterop.vnc_set_quality_level(_handle, level);
+        }
     }
 
     public void RequestScreenLayout(int width, int height, int[] screens, int count)
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_request_screen_layout(_handle, width, height, screens, count);
+        lock (_handleLock)
+        {
+            if (_handle != IntPtr.Zero)
+                VncInterop.vnc_request_screen_layout(_handle, width, height, screens, count);
+        }
     }
 
     private void OnServerInit(IntPtr ud, int w, int h, string? name,
@@ -1144,10 +1234,17 @@ internal sealed class VncSession : IDisposable
 
     public void Dispose()
     {
-        // 原子地「取走」句柄：并发 Dispose 时只有一个线程拿到非零值，
-        // 另一个拿到 Zero 直接返回。若用「先检查再置零」，两个线程都会
-        // 通过检查并各调一次 vnc_destroy —— 那是 double free。
-        IntPtr handle = Interlocked.Exchange(ref _handle, IntPtr.Zero);
+        // 锁内「取走」句柄，但 **vnc_destroy 必须在锁外**。
+        //
+        // 为什么不整个放锁内：vnc_destroy 会 requestStop + join 事件循环
+        // 线程，而事件循环线程上的回调（Error/Cursor 等）可能反过来
+        // 调托管代码甚至 SendPointer——持锁 join 就是死锁。
+        //
+        // 只把「置零」放锁内已经足够：输入方法的判空和调用都在同一把
+        // 锁里，两者不可能交错。取走之后 _handle 已是 Zero，任何后来
+        // 的输入方法都会直接返回，不会碰到正在销毁的对象。
+        IntPtr handle;
+        lock (_handleLock) { handle = Interlocked.Exchange(ref _handle, IntPtr.Zero); }
         if (handle == IntPtr.Zero)
             return;
 

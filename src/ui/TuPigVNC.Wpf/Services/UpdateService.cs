@@ -36,10 +36,16 @@ internal static class UpdateService
             // 不清零时 PtrToStringUTF8 会读到未初始化内存，甚至越过缓冲区。
             Marshal.Copy(new byte[notesCapacity], 0, notes, notesCapacity);
 
+            // 6 个定长字段现在是 byte[]（原生写的是原始 UTF-8 字节），
+            // 必须分配缓冲，否则封送层没法写入。
             var info = new VncInterop.VncReleaseInfo
             {
-                version = "", name = "", publishedAt = "", htmlUrl = "",
-                downloadUrl = "", checksumUrl = "",
+                version = new byte[64],
+                name = new byte[256],
+                publishedAt = new byte[64],
+                htmlUrl = new byte[1024],
+                downloadUrl = new byte[1024],
+                checksumUrl = new byte[1024],
                 notes = notes, notesCapacity = (UIntPtr)notesCapacity,
             };
             var error = new byte[1024];
@@ -48,8 +54,12 @@ internal static class UpdateService
                 throw new UpdateException(DecodeError(error));
 
             return new ReleaseInfo(
-                info.version ?? "", info.name ?? "", info.publishedAt ?? "",
-                info.htmlUrl ?? "", info.downloadUrl ?? "", info.checksumUrl ?? "",
+                VncInterop.ReadFixedUtf8(info.version),
+                VncInterop.ReadFixedUtf8(info.name),
+                VncInterop.ReadFixedUtf8(info.publishedAt),
+                VncInterop.ReadFixedUtf8(info.htmlUrl),
+                VncInterop.ReadFixedUtf8(info.downloadUrl),
+                VncInterop.ReadFixedUtf8(info.checksumUrl),
                 info.size, Marshal.PtrToStringUTF8(notes) ?? "");
         }
         finally

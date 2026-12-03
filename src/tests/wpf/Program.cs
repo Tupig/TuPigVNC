@@ -111,6 +111,7 @@ internal static partial class Program
             Run("会话录制回放", ServiceTests.TestSessionRecorderRoundTrip);
             Run("会话录制拒绝像素不足的帧", ServiceTests.TestSessionRecorderRejectsShortPixels);
             Run("运行日志写入可靠", ServiceTests.TestRunLogWritesAndSurvives);
+            Run("发行版信息的 UTF-8 解码", ServiceTests.TestReleaseInfoUtf8Decoding);
             Run("录制文件健壮性", ServiceTests.TestSessionPlayerRejectsCorruptFiles);
             Run("回放拖动不改变播放状态", ServiceTests.TestSessionPlayerSeekPreservesPlayState);
             Run("远程管理通道", ServiceTests.TestRemoteDeployChannels);
