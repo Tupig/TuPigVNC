@@ -710,15 +710,13 @@ public partial class SessionWindow : Window
     /// <param name="pixelW">远程位图宽。</param>
     /// <param name="pixelH">远程位图高。</param>
     /// <param name="mode">当前缩放模式。</param>
-    /// <param name="buttons">当前按住的鼠标键位（非 0 表示正在拖拽）。</param>
     /// <returns>
-    /// <c>Hit=false</c> 表示该点不该发往远端：要么尺寸非法，要么没按键
-    /// 且落在等比缩放的黑边上。按住键时永远 <c>Hit=true</c>——拖拽出了
-    /// 画面也要继续发，否则远端会卡在「按下未抬起」。
+    /// <c>Hit=false</c> 只在尺寸非法时出现（首帧未到 / 窗口被压成 0）。
+    /// 其余情况一律 <c>Hit=true</c>，坐标已 Clamp 到位图范围内。
     /// </returns>
     internal static (bool Hit, int X, int Y) MapViewToBitmap(
         double viewX, double viewY, double viewW, double viewH,
-        int pixelW, int pixelH, ScaleMode mode, ushort buttons)
+        int pixelW, int pixelH, ScaleMode mode)
     {
         // 尺寸非法（首帧未到 / 窗口被压成 0）时无从映射。
         if (viewW <= 0 || viewH <= 0 || pixelW <= 0 || pixelH <= 0)
@@ -739,14 +737,20 @@ public partial class SessionWindow : Window
 
         double left = (viewW - pixelW * scale) / 2;
         double top = (viewH - pixelH * scale) / 2;
-        // 先用未 Clamp 的原始坐标做命中判断：Clamp 会把黑边外的点
-        // 拉回边缘，直接拿 Clamp 后的值判断永远为真，等于没判断。
+
+        // 黑边**不丢弃**，贴边映射到远端边界。
+        //
+        // 为什么不能 return false：Fit 模式下黑边可能很宽。实测
+        // 2560×1440 的远程画面放进 1104×702 的窗口，上下各有 40 像素
+        // 是黑的；320×240 这种窄画面放进宽窗口，左右黑边能到 84 像素。
+        // 用户点那几条完全没反应——而且没有任何提示，看起来就像
+        // 「鼠标坏了」。老板截图里点的很可能就是这块。
+        //
+        // 贴边映射符合直觉：点画面左边外面 = 点远端最左边，
+        // 点上面外面 = 点远端最上面。原版 Viewport 也是这么做的
+        // （把坐标 Clamp 到画面范围，不丢弃）。
         double rawX = (viewX - left) / scale;
         double rawY = (viewY - top) / scale;
-        bool inside = rawX >= 0 && rawY >= 0 && rawX < pixelW && rawY < pixelH;
-        // 按住键时即使移出画面也要继续发（拖拽不能断）。
-        if (!inside && buttons == 0) return (false, 0, 0);
-
         return (true,
             Math.Clamp((int)rawX, 0, pixelW - 1),
             Math.Clamp((int)rawY, 0, pixelH - 1));
@@ -775,7 +779,7 @@ public partial class SessionWindow : Window
         // 映射本身抽成纯函数，这样能脱离 WPF 直接测（MapPoint 依赖
         // MouseEventArgs.GetPosition，测试里伪造不出真实设备坐标）。
         var result = MapViewToBitmap(pos.X, pos.Y, w, h,
-            _bitmap.PixelWidth, _bitmap.PixelHeight, _scaleMode, _buttons);
+            _bitmap.PixelWidth, _bitmap.PixelHeight, _scaleMode);
         if (!result.Hit)
         {
             RunLog.Debug($"[鼠标] 落在画面外，忽略：视图 ({pos.X:F1}, {pos.Y:F1}) "

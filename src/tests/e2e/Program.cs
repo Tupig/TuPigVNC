@@ -63,6 +63,7 @@ internal static class Program
             Run("交互：缩放三态循环（适应/拉伸/原始）", TestScaleModeCycle);
             Run("交互：性能浮层不挡鼠标（展开后下方仍可操作）", TestStatsOverlayForwardsMouse);
             Run("交互：鼠标坐标映射（缩放模式 / 黑边边界）", TestMapViewToBitmap);
+            Run("交互：真实布局下画面尺寸与映射一致", TestDesktopImageLayoutMatchesMapping);
             Run("剪贴板：远端 ServerCutText 到达客户端", TestRemoteClipboardReachesClient);
             Run("剪贴板：远端内容写入 Windows 剪贴板（完整桥接）", TestRemoteClipboardWritesSystemClipboard);
             Run("剪贴板：失焦期间的远端内容回焦后落地", TestRemoteClipboardSurvivesDefocus);
@@ -779,51 +780,126 @@ internal static class Program
     /// 变异验证：把 MapViewToBitmap 里 `if (!inside && buttons == 0)`
     /// 这行删掉，第 3、4 条断言必须失败。
     /// </summary>
+    /// <summary>
+    /// 真实窗口布局下，DesktopImage 的实际尺寸必须和 MapPoint 的假设一致。
+    ///
+    /// 为什么单独测：MapPoint 用 DesktopImage.ActualWidth/ActualHeight
+    /// 做缩放分母。如果 Image 在 ScrollViewer 里被拉伸到整个视口
+    /// （而不是内容需要的尺寸），分母就错了——坐标会整体偏移，
+    /// 表现为「鼠标点得到但位置不对」或「完全点不到」。
+    ///
+    /// 这条不看源码，只看真实渲染后的布局数值。
+    /// </summary>
+    private static void TestDesktopImageLayoutMatchesMapping()
+    {
+        using var server = new FakeRfbServer(320, 240);
+        using var session = ConnectSession(server);
+        var win = new SessionWindow(session.Session, "E2E", viewOnly: false);
+        try
+        {
+            ShowOffscreen(win);
+            PumpUntil(() => win.FindName("DesktopImage") is Image { Source: not null },
+                      10_000, "首帧");
+            win.UpdateLayout();
+            Pump();
+
+            var image = (Image)win.FindName("DesktopImage");
+            var viewport = (ScrollViewer)win.FindName("DesktopViewport");
+            Console.WriteLine($"    [诊断] Image={image.ActualWidth}x{image.ActualHeight} "
+                + $"Viewport={viewport.ActualWidth}x{viewport.ActualHeight} "
+                + $"Stretch={image.Stretch}");
+
+            // 尺寸必须为正（为 0 时 MapPoint 直接 return false）。
+            Check("画面尺寸为正", image.ActualWidth > 0 && image.ActualHeight > 0,
+                $"{image.ActualWidth}x{image.ActualHeight}");
+
+            // 默认 Fit 模式：等比缩放，图像宽高比必须和位图一致（320:240）。
+            // 不一致说明 Stretch 没生效或布局有问题。
+            double ratio = image.ActualWidth / image.ActualHeight;
+            Check("画面保持等比", Math.Abs(ratio - 320.0 / 240.0) < 0.01,
+                $"{ratio:F3}（期望 {320.0 / 240.0:F3}）");
+
+            // 用真实尺寸做一次映射：画面中心必须落在位图中心附近。
+            var center = SessionWindow.MapViewToBitmap(
+                image.ActualWidth / 2, image.ActualHeight / 2,
+                image.ActualWidth, image.ActualHeight,
+                320, 240, SessionWindow.ScaleMode.Fit);
+            Check("画面中心映射到位图中心",
+                center.Hit && Math.Abs(center.X - 160) <= 1 && Math.Abs(center.Y - 120) <= 1,
+                $"{center}");
+
+            // 四个角必须命中（不能因为浮点误差被判定在黑边外）。
+            Check("左上角命中",
+                SessionWindow.MapViewToBitmap(0, 0, image.ActualWidth, image.ActualHeight,
+                    320, 240, SessionWindow.ScaleMode.Fit).Hit);
+            Check("右下角命中",
+                SessionWindow.MapViewToBitmap(image.ActualWidth - 1, image.ActualHeight - 1,
+                    image.ActualWidth, image.ActualHeight,
+                    320, 240, SessionWindow.ScaleMode.Fit).Hit);
+        }
+        finally
+        {
+            win.Close();
+        }
+    }
+
     private static void TestMapViewToBitmap()
     {
         const int PW = 1000, PH = 500;
 
         // 1. Fill 模式：拉伸填满，左上角映射到 (0,0)。
         var r = SessionWindow.MapViewToBitmap(
-            0, 0, 200, 100, PW, PH, SessionWindow.ScaleMode.Fill, 0);
+            0, 0, 200, 100, PW, PH, SessionWindow.ScaleMode.Fill);
         Check("Fill 左上角", r.Hit && r is { X: 0, Y: 0 }, $"{r}");
 
         // 2. Fill 模式：右下角映射到最后一个像素。
         r = SessionWindow.MapViewToBitmap(
-            200, 100, 200, 100, PW, PH, SessionWindow.ScaleMode.Fill, 0);
+            200, 100, 200, 100, PW, PH, SessionWindow.ScaleMode.Fill);
         Check("Fill 右下角", r.Hit && r is { X: PW - 1, Y: PH - 1 }, $"{r}");
 
         // 3. Fit 模式：视图 200×100 vs 位图 1000×500，等比 scale=0.2，
         //    正好铺满没有黑边。视图中心 (100,50) 应映射到位图中心 (500,250)。
         r = SessionWindow.MapViewToBitmap(
-            100, 50, 200, 100, PW, PH, SessionWindow.ScaleMode.Fit, 0);
+            100, 50, 200, 100, PW, PH, SessionWindow.ScaleMode.Fit);
         Check("Fit 中心点", r.Hit && r is { X: 500, Y: 250 }, $"{r}");
 
         // 4. Fit 模式 + 竖屏视图：位图 1000×500 放进 100×100 的方形视图，
-        //    scale=0.1，上下各留 25 黑边。y=0 落在**上黑边**里，
-        //    没按键时必须判为不命中。
+        //    scale=0.1，上下各留 25 黑边。y=0 落在**上黑边**里。
+        //
+        //    黑边必须**贴边映射**而不是丢弃——这是老板报「鼠标点不到」
+        //    的直接原因：2560×1440 放进 1104×702 的窗口，上下各有
+        //    40 像素是黑的，点那儿完全没反应，看起来就像鼠标坏了。
         r = SessionWindow.MapViewToBitmap(
-            50, 0, 100, 100, PW, PH, SessionWindow.ScaleMode.Fit, 0);
-        Check("Fit 黑边内不发送（没按键）", !r.Hit, $"{r}");
+            50, 0, 100, 100, PW, PH, SessionWindow.ScaleMode.Fit);
+        Check("Fit 上黑边贴边映射到远端顶部",
+            r.Hit && r is { X: 500, Y: 0 }, $"{r}");
 
-        // 5. 同上位置，但按住左键拖拽：必须继续发（拖拽不能断）。
+        // 5. 下黑边同理：贴边映射到远端底部（不能越界）。
         r = SessionWindow.MapViewToBitmap(
-            50, 0, 100, 100, PW, PH, SessionWindow.ScaleMode.Fit, 1);
-        Check("Fit 黑边内仍发送（拖拽中）", r.Hit && r is { X: 500, Y: 0 }, $"{r}");
+            50, 100, 100, 100, PW, PH, SessionWindow.ScaleMode.Fit);
+        Check("Fit 下黑边贴边映射到远端底部",
+            r.Hit && r is { X: 500, Y: PH - 1 }, $"{r}");
+
+        // 6. 左黑边：视图 100×100 放 1000×500 位图时左右各留 45，
+        //    但这里换成宽视图让左右有黑边。位图 100x500 放进 200x100，
+        //    scale=0.2，左右各留 40。
+        r = SessionWindow.MapViewToBitmap(
+            0, 50, 200, 100, 100, 500, SessionWindow.ScaleMode.Fit);
+        Check("Fit 左黑边贴边映射到远端最左", r.Hit && r is { X: 0 }, $"{r}");
 
         // 6. 尺寸非法：首帧未到 / 窗口被压成 0，必须安全返回。
         r = SessionWindow.MapViewToBitmap(
-            10, 10, 0, 0, PW, PH, SessionWindow.ScaleMode.Fit, 0);
+            10, 10, 0, 0, PW, PH, SessionWindow.ScaleMode.Fit);
         Check("视图尺寸为 0 安全返回", !r.Hit, $"{r}");
 
         // 7. 位图尺寸非法同样安全返回（不能除零）。
         r = SessionWindow.MapViewToBitmap(
-            10, 10, 200, 100, 0, 0, SessionWindow.ScaleMode.Fit, 0);
+            10, 10, 200, 100, 0, 0, SessionWindow.ScaleMode.Fit);
         Check("位图尺寸为 0 安全返回", !r.Hit, $"{r}");
 
         // 8. 视图外的坐标不能越界成负数或超上限。
         r = SessionWindow.MapViewToBitmap(
-            -50, -50, 200, 100, PW, PH, SessionWindow.ScaleMode.Fill, 1);
+            -50, -50, 200, 100, PW, PH, SessionWindow.ScaleMode.Fill);
         Check("越界坐标被 Clamp 到边界", r.Hit && r is { X: 0, Y: 0 }, $"{r}");
     }
 
