@@ -547,6 +547,30 @@ internal static class Program
             ReconnectPolicy.IsRetryable("The operation has timed out"));
         Check("空错误不可重试",
             !ReconnectPolicy.IsRetryable(null));
+
+        // ---- 子串误伤边界 ----
+        //
+        // permanent 列表里有 "auth"，它是按「包含」匹配的。真实世界里
+        // PAM 的报错是 "PAM authorization failed"——这是认证失败，
+        // 重试多少次结果都一样。必须判成不可重试，否则又是死循环。
+        Check("PAM authorization failed 不可重试",
+            !ReconnectPolicy.IsRetryable("PAM authorization failed: 3 (13)"));
+        // 反过来，"authentication" 已覆盖所有真实认证文案，"auth" 是
+        // 冗余的短词；但既然留着，就得保证它不会把网络错误误判成永久。
+        Check("网络错误不会被 auth 误伤",
+            ReconnectPolicy.IsRetryable("Connection reset by peer"));
+
+        // ---- 兜底语义 ----
+        //
+        // 未知错误按「可重试」处理是保守选择（宁可多试一次，也不吞掉
+        // 本可恢复的瞬时故障）。这个兜底必须显式钉住：改成 false 会
+        // 让所有未列举的瞬时故障都不再重连，用户得手动点。
+        Check("未知错误兜底为可重试",
+            ReconnectPolicy.IsRetryable("some brand new error nobody listed"));
+
+        // 大小写不敏感：原生层可能给全大写。
+        Check("大写 SECURITY 不可重试",
+            !ReconnectPolicy.IsRetryable("NO MATCHING SECURITY TYPES"));
     }
 
     /// <summary>
