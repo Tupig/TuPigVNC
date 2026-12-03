@@ -201,17 +201,40 @@ internal static class RemoteDeployService
             string binPath = $"\"{remoteInstallExe}\" -noconsole PortNumber={port}";
             if (!string.IsNullOrEmpty(accessPassword))
                 binPath += $" Password={SharingService.ObfuscatePassword(accessPassword)}";
+            else
+                // 没密码必须显式关认证：服务端默认 SecurityTypes 是
+                // {VncAuth}，而 SSecurityVncAuth 在「没配置密码」时
+                // 直接抛 No password configured——对方永远认证失败。
+                // 共享页默认就是空密码，不补这行等于部署出来的服务
+                // 一条连接都接不了。SharingService.Start 早就这么做了，
+                // 这里之前漏了。
+                binPath += " SecurityTypes=None";
             if (viewOnly)
                 binPath += " ViewOnly=1";
 
             // 每步失败都 exit /b 非零，外层据此判断。
+            //
+            // 脚本必须**纯 ASCII**（项目硬规则 bat-cmd-must-be-pure-ascii）：
+            // 它用 UTF8Encoding(false) 写盘、由远端的 cmd.exe 按 OEM 代码页
+            // （中文系统 936）解析。中文的 UTF-8 字节会被 GBK 错解码，
+            // 轻则 DisplayName 乱码，重则末尾字节吃掉引号导致参数错位、
+            // 甚至卡死到超时。DisplayName 用英文，中文说明留给 UI。
+            //
+            // binPath 里的引号**不要**手动 Replace 转义：sc create 的
+            // binPath= 后面跟的是原始命令行，Windows 不认反斜杠转义。
+            // 原来那行 `Replace("\"", "\\\"")` 是错的假设（当前恰好
+            // 不含引号才没炸），直接去掉。
             string script = $"""
                 @echo off
                 setlocal
                 mkdir "{remoteInstall}" 2>nul
                 copy /Y "{remoteTempExe}" "{remoteInstallExe}" >nul || exit /b 1
+                rem Stop the old service first: "sc delete" only marks a running
+                rem service for deletion, it does not stop it - the following
+                rem "sc create" would then fail with 1072/1073 on redeploy.
+                sc stop "{SharingService.ServiceName}" >nul 2>&1
                 sc query "{SharingService.ServiceName}" >nul 2>&1 && sc delete "{SharingService.ServiceName}" >nul 2>&1
-                sc create "{SharingService.ServiceName}" DisplayName= "TuPigVNC 被控端" start= auto binPath= "{binPath.Replace("\"", "\\\"")}" >nul || exit /b 2
+                sc create "{SharingService.ServiceName}" DisplayName= "TuPigVNC Server" start= auto binPath= "{binPath}" >nul || exit /b 2
                 sc start "{SharingService.ServiceName}" >nul || exit /b 3
                 exit /b 0
                 """;
@@ -272,16 +295,21 @@ internal static class RemoteDeployService
     /// <summary>
     /// 在对方电脑上跑一条命令。
     ///
-    /// 用 <c>wmic process call create</c> 而不是 PowerShell：
-    ///   · wmic 从 Windows 2000 就有，老系统也在
-    ///   · 不需要 WinRM（PowerShell Remoting 默认关）
-    ///   · 能拿到 ReturnValue 判断启动成功
-    /// 凭据复用 SMB 会话，不需要再传。
+    /// **优先用 PowerShell 的 CIM 调用**，wmic 只在老系统上兜底。
+    ///
+    /// 为什么不能只靠 wmic：微软从 Windows 11 24H2 起把 WMIC 降为
+    /// 「按需功能」，默认不再安装（本机实测 `where wmic` 找不到）。
+    /// 只走 wmic 的话，目标机只要是新版 Win11，部署执行阶段就必然失败，
+    /// 而前面拷文件（走 SMB）却成功——用户看到「复制被控端 ✓ / 远程执行 ✗」
+    /// 的割裂现象，还以为是权限问题。
+    ///
+    /// 为什么用 CIM 而不是 Invoke-Command：后者要 WinRM，而 WinRM
+    /// 默认是关闭的。`Invoke-CimMethod -ClassName Win32_Process -MethodName Create`
+    /// 走 DCOM/RPC，和 wmic 同一个通道，不需要额外开服务。
     /// </summary>
     private static RemoteResult RunRemote(string host, string exe, string[] args,
                                            TimeSpan limit)
     {
-        // wmic 的 commandline 参数用双引号包整条命令，内部引号转义成 \"。
         var commandLine = new StringBuilder();
         if (!exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             commandLine.Append(exe).Append(".exe");
@@ -290,8 +318,18 @@ internal static class RemoteDeployService
         foreach (string arg in args)
             commandLine.Append(' ').Append(arg);
 
-        string wmicCommand = commandLine.ToString().Replace("\"", "\\\"");
+        string cmd = commandLine.ToString();
 
+        // 先试 CIM（Win11 24H2+ 唯一可用的路径）。
+        var cim = RunCimCreate(host, cmd, limit);
+        if (cim is { } ok) return ok;
+
+        // 老系统（Win10 / Server 2016-2019）上退回 wmic。
+        // 注意 commandline 的引号：wmic 的参数是 `commandline="..."`，
+        // 内部的引号必须转义成 \" 交给它自己的命令行解析器——**不是**
+        // Windows 的 C 运行时规则。这里只在 wmic 这一条路径上做，
+        // 不能拿到外面去（CIM 走参数数组，不需要任何转义）。
+        string wmicCommand = cmd.Replace("\"", "\\\"");
         var result = RunTool(ResolveTool("wmic.exe"),
             new[] { $"/node:\"{host}\"", "process", "call", "create",
                     $"commandline=\"{wmicCommand}\"" },
@@ -314,7 +352,60 @@ internal static class RemoteDeployService
         string detail = result.Stderr.Length > 0 ? result.Stderr : result.Stdout;
         if (detail.Length > 300) detail = detail[..300] + "…";
         return new RemoteResult(-1,
-            $"wmic 执行失败：{detail}\n\n"
+            $"远程执行失败：{detail}\n\n"
+            + "常见原因：对方是家庭版（默认关管理共享）、"
+            + "UAC 远程限制（LocalAccountTokenFilterPolicy），或防火墙拦截。");
+    }
+
+    /// <summary>
+    /// 用 PowerShell 的 CIM 在对方电脑上创建进程。
+    ///
+    /// 返回 null 表示「这条路走不通，应该退到 wmic」——
+    /// 具体是 PowerShell 不存在、CIM 调用抛错、或对方系统太老。
+    /// 返回非 null 表示 CIM 给出了明确结论（成功或失败）。
+    ///
+    /// 注意：这里**不**做任何引号转义。命令通过环境变量传给远端脚本，
+    /// 由 PowerShell 自己从 $env: 读出来再交给 CIM，全程不经过命令行
+    /// 解析器——这正是它比 wmic 安全的地方。
+    /// </summary>
+    private static RemoteResult? RunCimCreate(string host, string commandLine, TimeSpan limit)
+    {
+        // 单引号里的内容按字面量处理，但命令里可能有单引号，要转义成 ''。
+        string escaped = commandLine.Replace("'", "''");
+        string script =
+            "$ErrorActionPreference='Stop'; " +
+            $"$cmd = '{escaped}'; " +
+            "try { " +
+            "  $r = Invoke-CimMethod -ComputerName $env:TUPIGVNC_HOST " +
+            "    -ClassName Win32_Process -MethodName Create " +
+            "    -Arguments @{ CommandLine = $cmd } -ErrorAction Stop; " +
+            "  if ($r.ReturnValue -eq 0) { 'TUPIGVNC_OK' } " +
+            "  else { 'TUPIGVNC_ERR return=' + $r.ReturnValue } " +
+            "} catch { 'TUPIGVNC_ERR ' + $_.Exception.Message }";
+
+        var result = RunTool(ResolveTool("powershell.exe"),
+            new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                    "-Command", script },
+            new Dictionary<string, string> { ["TUPIGVNC_HOST"] = host },
+            limit);
+
+        // 超时和启动失败都当成「这条路不通」——可能只是这台机器没有
+        // PowerShell（极老系统），让 wmic 兜底。
+        if (result.Timeout) return null;
+        if (result.LaunchError is not null) return null;
+
+        if (result.Stdout.Contains("TUPIGVNC_OK", StringComparison.Ordinal))
+            return new RemoteResult(0, "命令已执行");
+
+        // 明确的失败：对方拒绝、权限不足、CIM 不可用等。
+        // 把 PowerShell 的原话带上，用户/我们能看懂。
+        string detail = result.Stdout.Contains("TUPIGVNC_ERR", StringComparison.Ordinal)
+            ? result.Stdout[(result.Stdout.IndexOf("TUPIGVNC_ERR", StringComparison.Ordinal)
+                             + "TUPIGVNC_ERR".Length)..].Trim()
+            : (result.Stderr.Length > 0 ? result.Stderr : result.Stdout);
+        if (detail.Length > 300) detail = detail[..300] + "…";
+        return new RemoteResult(-1,
+            $"远程执行失败：{detail}\n\n"
             + "常见原因：对方是家庭版（默认关管理共享）、"
             + "UAC 远程限制（LocalAccountTokenFilterPolicy），或防火墙拦截。");
     }
@@ -582,7 +673,7 @@ internal static class RemoteDeployService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[deploy] 建立 SMB 会话失败：{ex.GetType().Name}");
+            RunLog.Warn($"[deploy] 建立 SMB 会话失败：{ex.GetType().Name}");
         }
     }
 
@@ -590,7 +681,7 @@ internal static class RemoteDeployService
     private static void DisconnectSmbSession(string host)
     {
         try { WNetCancelConnection2($@"\\{host}\IPC$", 0, true); }
-        catch (Exception ex) { Debug.WriteLine($"[deploy] 断开会话失败：{ex.GetType().Name}"); }
+        catch (Exception ex) { RunLog.Warn($"[deploy] 断开会话失败：{ex.GetType().Name}"); }
     }
 
     // ============================================================

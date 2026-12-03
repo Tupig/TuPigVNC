@@ -92,10 +92,17 @@ internal sealed class SharingService : IDisposable
             // 线程可能失败，且托盘对共享毫无用处。也避免它去抢一个
             // 根本不存在的系统托盘。
             "ShowTrayIcon=0",
-            // 只监听回环 + 本机地址，不要绑到所有网卡上暴露出去。
-            // 用户如果确实要对外共享，应该用 SSH 隧道或防火墙规则，
-            // 而不是让 VNC 服务端直接监听公网。
-            "LocalHost=1",
+            // 不要设 LocalHost=1！
+            //
+            // 它只绑 127.0.0.1 / ::1（见 ManagedListener.cxx 的
+            // createLocalTcpListeners），别的机器连内网 IP 会被拒——
+            // 而「本机共享」这个功能的意义就是让局域网内的另一台机器
+            // 连进来。UI 那边（GetLocalAddresses）也把内网 IP 显示成
+            // 「对方可以连接」，两处矛盾时以功能目标为准。
+            //
+            // 访问控制靠密码（见下面的 Password 分支）+ 防火墙，
+            // 不是靠只绑回环——那只让功能彻底不可用。
+            // 想限制来源就配防火墙规则，别在这里绑死。
         };
 
         // 没设密码时必须显式关掉认证——否则服务端默认要求 VncAuth，
@@ -136,17 +143,54 @@ internal sealed class SharingService : IDisposable
             while (Environment.TickCount64 < deadline)
             {
                 if (_process.HasExited)
-                    return $"被控端启动后立即退出（退出码 {_process.ExitCode}），端口可能已被占用。";
+                {
+                    // 进程已退出，先收尸再报错，否则 _process 留着，
+                    // IsRunning 为真，用户下次点「开启共享」被拦。
+                    int exitCode = _process.ExitCode;
+                    KillProcess();
+                    return $"被控端启动后立即退出（退出码 {exitCode}），端口可能已被占用。";
+                }
                 if (IsPortListening(port))
                     return null;
                 Thread.Sleep(100);
             }
+
+            // 超时：进程还活着但没监听。必须杀掉——留着的孤儿进程
+            // 会占着端口和 _process 字段，用户既连不上也重试不了
+            // （IsRunning 为真，报「共享已经在运行了」）。
+            KillProcess();
             return $"被控端已启动但没有监听端口 {port}，端口可能已被其他程序占用。";
         }
         catch (Exception ex)
         {
+            // 异常路径同样要收尸：Process.Start 成功但后续探测抛异常
+            // （比如 TcpClient 抛非预期错误）时不能留下孤儿进程。
+            KillProcess();
             return $"启动被控端失败：{ex.Message}";
         }
+    }
+
+    /// <summary>
+    /// 结束并释放被控端进程。所有失败路径都必须调——否则进程留在后台，
+    /// 占着端口，且 <see cref="IsRunning"/> 为真让用户无法重试。
+    /// </summary>
+    private void KillProcess()
+    {
+        Process? process = _process;
+        _process = null;
+        if (process is null) return;
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                // Kill 是异步的：给一点时间真正退出，否则端口还占着，
+                // 用户立刻重试仍然失败。
+                if (!process.WaitForExit(2000)) process.WaitForExit(1000);
+            }
+        }
+        catch (Exception) { /* 已经退出或没权限，不影响清理 */ }
+        finally { process.Dispose(); }
     }
 
     /// <summary>
@@ -169,26 +213,7 @@ internal sealed class SharingService : IDisposable
     }
 
     /// <summary>停止用户模式的被控端。幂等，没在跑也不报错。</summary>
-    public void Stop()
-    {
-        try
-        {
-            if (_process is { HasExited: false })
-            {
-                _process.Kill(entireProcessTree: true);
-                _process.WaitForExit(3000);
-            }
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[sharing] 停止被控端失败：{ex.GetType().Name}");
-        }
-        finally
-        {
-            _process?.Dispose();
-            _process = null;
-        }
-    }
+    public void Stop() => KillProcess();
 
     /// <summary>
     /// 列出本机可用于被连接的内网地址（IPv4）。
@@ -217,7 +242,7 @@ internal sealed class SharingService : IDisposable
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[sharing] 枚举本机地址失败：{ex.GetType().Name}");
+            RunLog.Warn($"[sharing] 枚举本机地址失败：{ex.GetType().Name}");
         }
 
         // 全无网卡时至少给回环，方便本机自测。
@@ -281,21 +306,29 @@ internal sealed class SharingService : IDisposable
             File.Copy(source, exeDest, overwrite: true);
 
             // 一键启动脚本：双击就用默认端口起来，用户不用记参数。
+            //
+            // 脚本内容必须**纯 ASCII**（项目硬规则，见记忆
+            // bat-cmd-must-be-pure-ascii）：cmd.exe 按控制台代码页
+            // （zh-CN 是 GBK/936）解析 .bat，而这里用 UTF-8 无 BOM 写盘。
+            // 中文的 UTF-8 字节被当 GBK 解码会错位，重的会让 cmd 卡死，
+            // 轻的让 echo 全是乱码。要显示中文只能用 chcp 65001 + 纯
+            // ASCII 之外的非常规手段，不值得——中文说明放单独的 .txt。
             string startScript = Path.Combine(targetDir, "启动共享.bat");
             File.WriteAllText(startScript, """
                 @echo off
-                chcp 65001 >nul
+                rem TuPigVNC portable server launcher.
+                rem Keep this file pure ASCII - see project rules.
                 echo ========================================
-                echo   TuPigVNC 绿色版被控端
+                echo   TuPigVNC Portable Server
                 echo ========================================
                 echo.
-                echo 启动后，把这个窗口最小化，别关。
-                echo 对方用 TuPigVNC 连接「本机IP:5900」即可。
-                echo 本机 IP 可以在「本机共享」页看到。
+                echo Minimize this window. Do not close it.
+                echo Remote side connects to  YOUR-IP:5900
+                echo (find your IP on the Sharing page)
                 echo.
-                echo 关闭这个窗口 = 停止共享。
+                echo Closing this window stops sharing.
                 echo.
-                "%~dp0TuPigVNCServer.exe" -noconsole PortNumber=5900
+                "%~dp0TuPigVNCServer.exe" -noconsole PortNumber=5900 SecurityTypes=None
                 """, new UTF8Encoding(false));
 
             // 说明文件：写清楚怎么用、有什么限制。

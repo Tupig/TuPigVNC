@@ -628,6 +628,23 @@ internal static partial class Program
                    remaining.Text.Contains("无法估算剩余时间"), remaining.Text);
         }
         finally { win.Close(); }
+
+        // Percent 是纯计算，单独验证边界。
+        // 走浮点而不是 ulong 整数除法：后者会把 1/3 截成 33（可以接受），
+        // 但大数相乘在极端值下容易出偏差，浮点更直观也更不容易写错。
+        Expect("进度 0%", new UpdateService.DownloadProgress(0, 100, 0).Percent == 0);
+        Expect("进度 100%", new UpdateService.DownloadProgress(100, 100, 0).Percent == 100);
+        Expect("进度三分之一向下取整",
+            new UpdateService.DownloadProgress(1, 3, 0).Percent == 33,
+            new UpdateService.DownloadProgress(1, 3, 0).Percent.ToString());
+        // 已下载超过总量（服务器先给错的总大小、或用镜像时内容长度不一致）
+        // 必须夹到 100，不能画出超过满格的进度条。
+        Expect("超量下载夹到 100%",
+            new UpdateService.DownloadProgress(200, 100, 0).Percent == 100,
+            new UpdateService.DownloadProgress(200, 100, 0).Percent.ToString());
+        // Total=0（服务器没给 Content-Length）返回 -1，UI 据此显示不确定进度。
+        Expect("总量未知返回 -1",
+            new UpdateService.DownloadProgress(50, 0, 0).Percent == -1);
     }
 
     /// <summary>

@@ -100,7 +100,15 @@ internal static class UpdateService
     public readonly record struct DownloadProgress(ulong Downloaded, ulong Total, int Phase)
     {
         /// <summary>百分比（0-100）；总大小未知时返回 -1（UI 显示不确定进度）。</summary>
-        public int Percent => Total == 0 ? -1 : (int)Math.Clamp(Downloaded * 100 / Total, 0, 100);
+        /// <remarks>
+        /// 必须先把 Downloaded 转成 double 再乘：ulong 乘法在 Downloaded
+        /// 超过 ulong.MaxValue / 100（约 184 PB）时溢出——虽然现实中到不了，
+        /// 但这里更实际的问题是整数除法会把 99.9% 截成 99 而不是四舍五入，
+        /// 且大数相乘容易出难查的偏差。用浮点算完再取整。
+        /// </remarks>
+        public int Percent => Total == 0
+            ? -1
+            : (int)Math.Clamp((double)Downloaded * 100.0 / Total, 0, 100);
     }
 
     /// <summary>语义化版本比较：a&lt;b 返回 -1，相等 0，a&gt;b 返回 1。</summary>

@@ -1247,12 +1247,47 @@ internal static class Program
         {
             Check("共享启动成功", error is null, error ?? "");
             if (error is null)
+            {
                 Check("端口真的在监听", IsPortOpen(port), $"port={port}");
+
+                // 关键回归：必须绑到**所有**网卡，不能只绑回环。
+                //
+                // 之前参数里有 LocalHost=1，服务端只监听 127.0.0.1/::1，
+                // 而 UI 却把内网 IP（192.168.x.x）显示成「对方可以连接」。
+                // 局域网里的另一台机器连过来会被拒——本机共享对外部
+                // 机器完全是废的。
+                //
+                // 只连回环测不出来（回环永远通），必须用本机内网 IP 连。
+                var lan = SharingService.GetLocalAddresses()
+                    .FirstOrDefault(a => a != IPAddress.Loopback.ToString());
+                if (lan is null)
+                {
+                    Check("本机有内网网卡（用来验证非回环绑定）", false,
+                        "只有回环地址，无法验证对外可连");
+                }
+                else
+                {
+                    Check($"监听绑定到内网地址 {lan}",
+                        IsPortOpenAt(lan, port), $"{lan}:{port}");
+                }
+            }
         }
         finally
         {
             sharing.Stop();
         }
+    }
+
+    /// <summary>连接指定地址的端口，判断是否有监听者。</summary>
+    private static bool IsPortOpenAt(string host, int port)
+    {
+        try
+        {
+            using var client = new System.Net.Sockets.TcpClient();
+            var task = client.ConnectAsync(host, port);
+            return task.Wait(2000) && client.Connected;
+        }
+        catch (Exception) { return false; }
     }
 
     /// <summary>
