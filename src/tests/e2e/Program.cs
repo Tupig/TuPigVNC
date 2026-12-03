@@ -66,6 +66,7 @@ internal static class Program
             Run("交互：删除成功后删除面板收起（防误删下一条）", TestDeletePanelClosesAfterDelete);
             Run("交互：缩放三态循环（适应/拉伸/原始）", TestScaleModeCycle);
             Run("交互：性能浮层不挡鼠标（展开后下方仍可操作）", TestStatsOverlayForwardsMouse);
+            Run("交互：鼠标坐标映射（缩放模式 / 黑边边界）", TestMapViewToBitmap);
             Run("剪贴板：远端 ServerCutText 到达客户端", TestRemoteClipboardReachesClient);
             Run("剪贴板：远端内容写入 Windows 剪贴板（完整桥接）", TestRemoteClipboardWritesSystemClipboard);
             Run("剪贴板：失焦期间的远端内容回焦后落地", TestRemoteClipboardSurvivesDefocus);
@@ -744,6 +745,71 @@ internal static class Program
     /// 变异验证：把 XAML 里 StatsOverlay 的 MouseDown="..." 删掉，
     /// 「浮层挂了转发」那条必须失败。
     /// </summary>
+    /// <summary>
+    /// 鼠标坐标映射的纯函数测试。
+    ///
+    /// 为什么不测 MapPoint 本身：它要 MouseEventArgs.GetPosition，
+    /// 读的是真实设备位置，合成事件恒为 (0,0)，测不出任何映射行为。
+    /// 把映射抽成 MapViewToBitmap 才能覆盖到真正会出错的地方。
+    ///
+    /// 覆盖的核心风险：
+    /// - Fit 模式有黑边，落在黑边上的点**不该**发往远端（否则远端
+    ///   光标会在画面边缘乱跳）；但按住键拖拽出画面时**必须**继续发，
+    ///   否则远端卡在「按下未抬起」。
+    /// - 命中判断必须用未 Clamp 的原始坐标。用 Clamp 后的值判断永远
+    ///   为真，等于没判断——这是最容易写错的一处。
+    ///
+    /// 变异验证：把 MapViewToBitmap 里 `if (!inside && buttons == 0)`
+    /// 这行删掉，第 3、4 条断言必须失败。
+    /// </summary>
+    private static void TestMapViewToBitmap()
+    {
+        const int PW = 1000, PH = 500;
+
+        // 1. Fill 模式：拉伸填满，左上角映射到 (0,0)。
+        var r = SessionWindow.MapViewToBitmap(
+            0, 0, 200, 100, PW, PH, SessionWindow.ScaleMode.Fill, 0);
+        Check("Fill 左上角", r.Hit && r is { X: 0, Y: 0 }, $"{r}");
+
+        // 2. Fill 模式：右下角映射到最后一个像素。
+        r = SessionWindow.MapViewToBitmap(
+            200, 100, 200, 100, PW, PH, SessionWindow.ScaleMode.Fill, 0);
+        Check("Fill 右下角", r.Hit && r is { X: PW - 1, Y: PH - 1 }, $"{r}");
+
+        // 3. Fit 模式：视图 200×100 vs 位图 1000×500，等比 scale=0.2，
+        //    正好铺满没有黑边。视图中心 (100,50) 应映射到位图中心 (500,250)。
+        r = SessionWindow.MapViewToBitmap(
+            100, 50, 200, 100, PW, PH, SessionWindow.ScaleMode.Fit, 0);
+        Check("Fit 中心点", r.Hit && r is { X: 500, Y: 250 }, $"{r}");
+
+        // 4. Fit 模式 + 竖屏视图：位图 1000×500 放进 100×100 的方形视图，
+        //    scale=0.1，上下各留 25 黑边。y=0 落在**上黑边**里，
+        //    没按键时必须判为不命中。
+        r = SessionWindow.MapViewToBitmap(
+            50, 0, 100, 100, PW, PH, SessionWindow.ScaleMode.Fit, 0);
+        Check("Fit 黑边内不发送（没按键）", !r.Hit, $"{r}");
+
+        // 5. 同上位置，但按住左键拖拽：必须继续发（拖拽不能断）。
+        r = SessionWindow.MapViewToBitmap(
+            50, 0, 100, 100, PW, PH, SessionWindow.ScaleMode.Fit, 1);
+        Check("Fit 黑边内仍发送（拖拽中）", r.Hit && r is { X: 500, Y: 0 }, $"{r}");
+
+        // 6. 尺寸非法：首帧未到 / 窗口被压成 0，必须安全返回。
+        r = SessionWindow.MapViewToBitmap(
+            10, 10, 0, 0, PW, PH, SessionWindow.ScaleMode.Fit, 0);
+        Check("视图尺寸为 0 安全返回", !r.Hit, $"{r}");
+
+        // 7. 位图尺寸非法同样安全返回（不能除零）。
+        r = SessionWindow.MapViewToBitmap(
+            10, 10, 200, 100, 0, 0, SessionWindow.ScaleMode.Fit, 0);
+        Check("位图尺寸为 0 安全返回", !r.Hit, $"{r}");
+
+        // 8. 视图外的坐标不能越界成负数或超上限。
+        r = SessionWindow.MapViewToBitmap(
+            -50, -50, 200, 100, PW, PH, SessionWindow.ScaleMode.Fill, 1);
+        Check("越界坐标被 Clamp 到边界", r.Hit && r is { X: 0, Y: 0 }, $"{r}");
+    }
+
     private static void TestStatsOverlayForwardsMouse()
     {
         using var server = new FakeRfbServer(320, 240);

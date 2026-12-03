@@ -62,7 +62,11 @@ public partial class SessionWindow : Window
     private bool _fullscreen;
 
     /// <summary>画面缩放模式。点工具栏「大小」按钮在三种之间循环。</summary>
-    private enum ScaleMode
+    /// <summary>
+    /// 缩放模式。internal 是为了让 e2e 测试能直接验证
+    /// <see cref="MapViewToBitmap"/>——这条坐标映射逻辑没有其他可测入口。
+    /// </summary>
+    internal enum ScaleMode
     {
         /// <summary>等比缩放，完整显示（可能留黑边）。默认。</summary>
         Fit,
@@ -694,6 +698,60 @@ public partial class SessionWindow : Window
             : "显示性能浮层";
     }
 
+    /// <summary>
+    /// 把「视图坐标」换算成「远程位图坐标」。纯函数，不碰任何 WPF 状态，
+    /// 因此可以脱离 UI 直接测——否则这条逻辑在测试里根本跑不起来
+    /// （MouseEventArgs.GetPosition 读真实设备，伪造出来只有 (0,0)）。
+    /// </summary>
+    /// <param name="viewX">鼠标在图控件内的 X（DIP）。</param>
+    /// <param name="viewY">鼠标在图控件内的 Y（DIP）。</param>
+    /// <param name="viewW">图控件布局宽。</param>
+    /// <param name="viewH">图控件布局高。</param>
+    /// <param name="pixelW">远程位图宽。</param>
+    /// <param name="pixelH">远程位图高。</param>
+    /// <param name="mode">当前缩放模式。</param>
+    /// <param name="buttons">当前按住的鼠标键位（非 0 表示正在拖拽）。</param>
+    /// <returns>
+    /// <c>Hit=false</c> 表示该点不该发往远端：要么尺寸非法，要么没按键
+    /// 且落在等比缩放的黑边上。按住键时永远 <c>Hit=true</c>——拖拽出了
+    /// 画面也要继续发，否则远端会卡在「按下未抬起」。
+    /// </returns>
+    internal static (bool Hit, int X, int Y) MapViewToBitmap(
+        double viewX, double viewY, double viewW, double viewH,
+        int pixelW, int pixelH, ScaleMode mode, ushort buttons)
+    {
+        // 尺寸非法（首帧未到 / 窗口被压成 0）时无从映射。
+        if (viewW <= 0 || viewH <= 0 || pixelW <= 0 || pixelH <= 0)
+            return (false, 0, 0);
+
+        // 拉伸填满：没有黑边，宽高各自独立缩放。
+        if (mode == ScaleMode.Fill)
+        {
+            int fx = Math.Clamp((int)(viewX / viewW * pixelW), 0, pixelW - 1);
+            int fy = Math.Clamp((int)(viewY / viewH * pixelH), 0, pixelH - 1);
+            return (true, fx, fy);
+        }
+
+        // 适应窗口 / 原始大小：等比缩放 + 居中，可能留黑边。
+        // 原始大小时 viewW==pixelW 且 scale==1，同一套公式成立。
+        double scale = Math.Min(viewW / pixelW, viewH / pixelH);
+        if (scale <= 0) return (false, 0, 0);
+
+        double left = (viewW - pixelW * scale) / 2;
+        double top = (viewH - pixelH * scale) / 2;
+        // 先用未 Clamp 的原始坐标做命中判断：Clamp 会把黑边外的点
+        // 拉回边缘，直接拿 Clamp 后的值判断永远为真，等于没判断。
+        double rawX = (viewX - left) / scale;
+        double rawY = (viewY - top) / scale;
+        bool inside = rawX >= 0 && rawY >= 0 && rawX < pixelW && rawY < pixelH;
+        // 按住键时即使移出画面也要继续发（拖拽不能断）。
+        if (!inside && buttons == 0) return (false, 0, 0);
+
+        return (true,
+            Math.Clamp((int)rawX, 0, pixelW - 1),
+            Math.Clamp((int)rawY, 0, pixelH - 1));
+    }
+
     private bool MapPoint(MouseEventArgs e, out int x, out int y)
     {
         x = y = 0;
@@ -714,24 +772,20 @@ public partial class SessionWindow : Window
             return false;
         }
 
-        // 拉伸填满：没有黑边，直接按显示区域的比例映射（宽高各自独立）。
-        if (_scaleMode == ScaleMode.Fill)
+        // 映射本身抽成纯函数，这样能脱离 WPF 直接测（MapPoint 依赖
+        // MouseEventArgs.GetPosition，测试里伪造不出真实设备坐标）。
+        var result = MapViewToBitmap(pos.X, pos.Y, w, h,
+            _bitmap.PixelWidth, _bitmap.PixelHeight, _scaleMode, _buttons);
+        if (!result.Hit)
         {
-            x = Math.Clamp((int)(pos.X / w * _bitmap.PixelWidth), 0, _bitmap.PixelWidth - 1);
-            y = Math.Clamp((int)(pos.Y / h * _bitmap.PixelHeight), 0, _bitmap.PixelHeight - 1);
-            return true;
+            RunLog.Debug($"[鼠标] 落在画面外，忽略：视图 ({pos.X:F1}, {pos.Y:F1}) "
+                + $"视图尺寸 {w:F0}×{h:F0}，位图 {_bitmap.PixelWidth}×{_bitmap.PixelHeight}，"
+                + $"模式 {_scaleMode}，按钮 {_buttons}");
+            return false;
         }
-
-        // 适应窗口 / 原始大小：等比缩放 + 居中，可能有黑边。
-        // 原始大小时 Image 的宽高就是像素尺寸、scale=1，这套算法同样成立。
-        double scale = Math.Min(w / _bitmap.PixelWidth, h / _bitmap.PixelHeight);
-        if (scale <= 0) return false;
-        double left = (w - _bitmap.PixelWidth * scale) / 2;
-        double top = (h - _bitmap.PixelHeight * scale) / 2;
-        x = Math.Clamp((int)((pos.X - left) / scale), 0, _bitmap.PixelWidth - 1);
-        y = Math.Clamp((int)((pos.Y - top) / scale), 0, _bitmap.PixelHeight - 1);
-        return _buttons != 0 || (pos.X >= left && pos.Y >= top &&
-            pos.X < left + _bitmap.PixelWidth * scale && pos.Y < top + _bitmap.PixelHeight * scale);
+        x = result.X;
+        y = result.Y;
+        return true;
     }
 
     /// <summary>
