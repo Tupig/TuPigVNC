@@ -126,8 +126,14 @@ internal static partial class Program
         {
             using var tunnel = new SshTunnel();
 
-            // 未启动时端口是 0，本地地址应为 localhost::0。
-            Expect("未启动时本地地址", tunnel.LocalAddress == "localhost::0",
+            // 未启动时端口是 0，本地地址应为 localhost:0。
+            // 必须是**单**冒号：这个值直接填进 VNC 地址输入框，
+            // "localhost::0" 是 IPv6 字面量语法，会被当主机名解析失败。
+            Expect("未启动时本地地址", tunnel.LocalAddress == "localhost:0",
+                   tunnel.LocalAddress);
+            // 显式断言不含双冒号——这条才是真正的回归护栏。
+            // 变异验证：把 LocalAddress 改回 $"localhost::{_localPort}"，必须失败。
+            Expect("本地地址不含双冒号", !tunnel.LocalAddress.Contains("::"),
                    tunnel.LocalAddress);
 
             // FindFreeTcpPort 应返回一个可绑定的端口。

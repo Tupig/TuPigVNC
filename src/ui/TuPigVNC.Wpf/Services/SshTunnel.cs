@@ -27,8 +27,14 @@ internal sealed class SshTunnel : IDisposable
     private Process? _process;
     private int _localPort;
 
-    /// <summary>隧道就绪后，应该连接的本机地址（<c>localhost:端口</c>）。</summary>
-    public string LocalAddress => $"localhost::{_localPort}";
+    /// <summary>
+    /// 隧道就绪后应该连接的本机地址。
+    ///
+    /// 注意是单冒号。原版 vncviewer 的 <c>-via</c> 语义就是「本地端口」，
+    /// 调用方拿到后填进 VNC 地址的端口位。写成 <c>localhost::port</c>
+    /// （双冒号）是 IPv6 字面量语法，会被当成主机名解析失败。
+    /// </summary>
+    public string LocalAddress => $"localhost:{_localPort}";
 
     /// <summary>
     /// 建立隧道。成功返回 null；失败返回中文错误说明。
@@ -159,7 +165,17 @@ internal sealed class SshTunnel : IDisposable
             if (!process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
-                process.WaitForExit(2000);
+                // Kill 是异步的：WaitForExit(超时) 返回 false 表示进程
+                // 还活着。此时直接 Dispose 会留下孤儿 ssh 进程，它持有
+                // 已绑定的本地端口，下次 -via 连同一网关就「端口被占用」。
+                // 超时后再补一刀（不带 entireProcessTree，避免再枚举子进程
+                // 时和刚被杀掉的进程竞争）。
+                if (!process.WaitForExit(2000))
+                {
+                    try { process.Kill(); }
+                    catch (Exception) { /* 已经退出 */ }
+                    process.WaitForExit(1000);
+                }
             }
         }
         catch (Exception) { /* 进程已经退出，或没权限；不影响后续清理。 */ }

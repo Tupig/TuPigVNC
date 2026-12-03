@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -87,7 +86,7 @@ internal static class CredentialStore
         catch (Exception ex)
         {
             // 凭据损坏不能让程序起不来；退回重新输入即可。
-            Debug.WriteLine($"[credentials] {ex.GetType().Name}");
+            RunLog.Warn($"[credentials] {ex.GetType().Name}");
         }
         return null;
     }
@@ -106,7 +105,7 @@ internal static class CredentialStore
                 WriteAtomic(FilePath, json);
             }
         }
-        catch (Exception ex) { Debug.WriteLine($"[credentials] {ex.GetType().Name}"); }
+        catch (Exception ex) { RunLog.Warn($"[credentials] {ex.GetType().Name}"); }
     }
 
     /// <summary>
@@ -123,7 +122,20 @@ internal static class CredentialStore
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temp, content, new UTF8Encoding(false));
+            // 必须显式 Flush(true) 刷盘：File.WriteAllText 只把数据交给
+            // 操作系统缓存，紧接着 File.Replace 就把临时文件顶成正式文件。
+            // 此时若断电，正式文件里是「已改名但内容还在缓存」——重启后
+            // 可能是空文件或半截 JSON，LoadAll 解析失败 → 所有服务器密码
+            // 一起丢。HistoryStore.SaveLocked 早就这么做了，这里之前漏了。
+            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write,
+                       FileShare.None))
+            using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+            {
+                writer.Write(content);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+
             if (File.Exists(path))
                 File.Replace(temp, path, null);
             else
@@ -166,7 +178,12 @@ internal static class CredentialStore
                     IntPtr.Zero, CryptProtectUiForbidden, out DataBlob output))
                 return null;
             try { return Convert.ToBase64String(GetBytes(output)); }
-            finally { LocalFree(output.Data); }
+            finally
+            {
+                // 密文本身不是秘密（解开要 DPAPI），但统一清零是习惯。
+                ZeroNative(output.Data, output.Size);
+                LocalFree(output.Data);
+            }
         }
         finally
         {
@@ -236,11 +253,23 @@ internal static class CredentialStore
         if (blob.Data != IntPtr.Zero)
         {
             // 熵本身不是秘密，但统一清零是好习惯，避免残留。
-            for (int i = 0; i < blob.Size; i++)
-                Marshal.WriteByte(blob.Data, i, 0);
-            Marshal.FreeHGlobal(blob.Data);
+            ZeroNative(blob.Data, blob.Size);
         }
         Marshal.FreeHGlobal(structPtr);
+    }
+
+    /// <summary>
+    /// 把一块非托管内存清零（不释放）。
+    ///
+    /// 为什么必须做：Windows 的堆管理器不负责擦除内容。DPAPI 解出来的
+    /// **明文密码**就躺在这块内存里，直接还回去意味着它会在进程堆中
+    /// 残留，直到被别的分配覆盖——内存转储、崩溃报告、其他越界读漏洞
+    /// 都能捞到。清零是廉价的，残留是不可接受的。
+    /// </summary>
+    private static void ZeroNative(IntPtr ptr, uint size)
+    {
+        if (ptr == IntPtr.Zero || size == 0) return;
+        for (uint i = 0; i < size; i++) Marshal.WriteByte(ptr, (int)i, 0);
     }
 
     /// <summary>从 DPAPI 输出 blob 取出明文字符串，取完立刻清零并释放。</summary>
@@ -252,7 +281,12 @@ internal static class CredentialStore
             try { return Encoding.UTF8.GetString(plain); }
             finally { CryptographicOperations.ZeroMemory(plain); }
         }
-        finally { LocalFree(output.Data); }
+        finally
+        {
+            // 先清零再 LocalFree：明文密码不能留在堆里。
+            ZeroNative(output.Data, output.Size);
+            LocalFree(output.Data);
+        }
     }
 
     private static byte[] GetBytes(DataBlob blob)

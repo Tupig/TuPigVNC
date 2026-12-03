@@ -29,10 +29,6 @@ namespace E2ETests;
 internal static class Program
 {
     private static int _pass, _fail;
-    /// <summary>本用例内 Skip 被调用的次数（见 Run 里的判定）。</summary>
-    private static int _skip;
-    /// <summary>整体跳过的用例数。单独统计，不混进通过数。</summary>
-    private static int _skipped;
     private static readonly List<string> _failures = new();
 
     [STAThread]
@@ -87,10 +83,7 @@ internal static class Program
         }
 
         Console.WriteLine();
-        // 跳过数单独报：混进通过数会让「剪贴板用例一个没跑」看起来像全绿。
-        Console.WriteLine($"=== {_pass} 通过 / {_fail} 失败 / {_skipped} 跳过 ===");
-        if (_skipped > 0)
-            Console.WriteLine("  注意：跳过的用例没有验证任何东西，别当成通过。");
+        Console.WriteLine($"=== {_pass} 通过 / {_fail} 失败 ===");
         foreach (var f in _failures) Console.WriteLine("  ✗ " + f);
         return _fail == 0 ? 0 : 1;
     }
@@ -939,52 +932,48 @@ internal static class Program
     }
 
     /// <summary>
-    /// 回归：远端剪贴板 → Windows 系统剪贴板（完整桥接链路）。
+    /// 回归：远端剪贴板 → 本机剪贴板（完整桥接链路）。
     ///
     /// 上一条只测到 VncSession 事件；这条才是老板说的「复制剪贴不能用」
     /// 的完整路径：假服务器发 ServerCutText → VncSession 事件 →
-    /// ClipboardBridge.OnRemoteClipboard → Clipboard.SetText →
-    /// Windows 剪贴板。断言 Clipboard.GetText() 真的变成远端内容。
+    /// ClipboardBridge.OnRemoteClipboard → 写剪贴板。
     ///
-    /// ClipboardBridge 是 STA + 需要 HWND，所以用真实 SessionWindow 承载。
+    /// 用注入的内存后端，不碰系统剪贴板：机器上装着 Evernote 之类的
+    /// 剪贴板管理器时 OpenClipboard 会一直返回 ACCESS_DENIED，依赖
+    /// 系统剪贴板的用例只能跳过——跳过的用例等于没写。
+    /// 真正要验的是「事件到达 → 内容正确落到桥接层」，和后端是不是
+    /// 真实系统剪贴板无关。
     /// </summary>
     private static void TestRemoteClipboardWritesSystemClipboard()
     {
-        if (!ClipboardAvailable())
-        {
-            Skip("剪贴板：远端内容写入 Windows 剪贴板（完整桥接）",
-                "系统剪贴板被其他程序独占（OpenClipboard 拒绝访问），本用例需要真实剪贴板");
-            return;
-        }
-
         using var server = new FakeRfbServer(64, 48);
         using var session = ConnectSession(server);
-        var sw = new SessionWindow(session.Session, "E2E", viewOnly: false);
+
+        string? memory = null;
+        using var bridge = new ClipboardBridge(
+            session.Session, viewOnly: false, accept: true, send: true,
+            Dispatcher.CurrentDispatcher,
+            getText: () => memory,
+            setText: t => memory = t);
+        var host = new Window();
         try
         {
-            ShowOffscreen(sw);
-            // 等窗口真正显示、ClipboardBridge.Start 挂上监听器。
-            PumpUntil(() => sw.IsVisible, 5_000, "窗口显示");
-
-            // 先清空系统剪贴板，避免残留干扰。
-            Clipboard.SetText("");
+            bridge.Start(host);
+            session.WaitFirstFrame();
 
             _ = server.SendServerCutTextAsync("remote-clipboard-payload");
 
-            // 远端内容落到系统剪贴板（WPF 访问必须回 UI 线程）。
-            string? got = null;
-            PumpUntil(() =>
-            {
-                try { got = Clipboard.GetText(); } catch { }
-                return got == "remote-clipboard-payload";
-            }, 5_000, "远端内容写入系统剪贴板");
+            // OnRemoteClipboard 内部走 Dispatcher.BeginInvoke，
+            // 必须把消息泵跑起来才能落地。
+            PumpUntil(() => memory == "remote-clipboard-payload",
+                5_000, "远端内容写入本机剪贴板");
 
-            Check("系统剪贴板变成远端内容", got == "remote-clipboard-payload",
-                got ?? "（空）");
+            Check("本机剪贴板变成远端内容", memory == "remote-clipboard-payload",
+                memory ?? "（空）");
         }
         finally
         {
-            sw.Close();
+            host.Close();
         }
     }
 
@@ -1063,30 +1052,25 @@ internal static class Program
     /// </summary>
     private static void TestLocalClipboardSendsToServer()
     {
-        if (!ClipboardAvailable())
-        {
-            Skip("剪贴板：本机复制发送到远端",
-                "系统剪贴板被其他程序独占（OpenClipboard 拒绝访问），本用例需要真实剪贴板");
-            return;
-        }
-
         using var server = new FakeRfbServer(64, 48);
         using var session = ConnectSession(server);
-        var sw = new SessionWindow(session.Session, "E2E", viewOnly: false);
+
+        // 注入内存后端，不碰系统剪贴板（见上一条的说明）。
+        string? memory = "local-to-remote-payload";
+        using var bridge = new ClipboardBridge(
+            session.Session, viewOnly: false, accept: true, send: true,
+            Dispatcher.CurrentDispatcher,
+            getText: () => memory,
+            setText: t => memory = t);
+        var host = new Window();
         try
         {
-            ShowOffscreen(sw);
-            PumpUntil(() => sw.IsVisible, 5_000, "窗口显示");
+            bridge.Start(host);
+            session.WaitFirstFrame();
 
-            // 取 ClipboardBridge 实例（private 字段 _clipboard）。
-            var bridge = typeof(SessionWindow)
-                .GetField("_clipboard", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                .GetValue(sw)!;
-            var push = bridge.GetType().GetMethod("PushLocalClipboard",
+            var push = typeof(ClipboardBridge).GetMethod("PushLocalClipboard",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-
-            Clipboard.SetText("local-to-remote-payload");
-            // PushLocalClipboard 必须在 UI 线程（读 Clipboard）。
+            // PushLocalClipboard 必须在 UI 线程执行（真实后端读 Clipboard）。
             Dispatcher.CurrentDispatcher.Invoke(() => push.Invoke(bridge, null));
 
             // 假服务器在后台线程读，等服务端记录 CLIPBOARD 事件。
@@ -1095,7 +1079,7 @@ internal static class Program
         }
         finally
         {
-            sw.Close();
+            host.Close();
         }
     }
 
@@ -1428,7 +1412,6 @@ internal static class Program
         // 判 PASS——那样一个用例里所有 Check 都失败，标题仍会打 ✓，
         // 汇总时假绿。对比失败计数，只有本用例没新增失败才算通过。
         int failBefore = _fail;
-        int skipBefore = _skip;
         try
         {
             test();
@@ -1436,13 +1419,6 @@ internal static class Program
             {
                 // 具体失败已由 Check 打印，这里只标注用例整体失败。
                 Console.WriteLine($"  ✗ {name} — 有用例断言失败");
-            }
-            else if (_skip != skipBefore)
-            {
-                // 用例自己判定「环境不具备」主动跳过：既不能算通过，
-                // 也不能算失败。之前这里直接 _pass++，跳过被计成通过，
-                // 汇总数字好看但什么都没验——典型的假绿。
-                _skipped++;
             }
             else
             {
@@ -1455,37 +1431,6 @@ internal static class Program
             _fail++;
             _failures.Add($"{name}: {ex.Message}");
             Console.WriteLine($"  ✗ {name} — {ex.Message}");
-        }
-    }
-
-    private static void Skip(string name, string reason)
-    {
-        _skip++;
-        Console.WriteLine($"  ⊘ {name} — 跳过：{reason}");
-    }
-
-    /// <summary>
-    /// 探测系统剪贴板此刻是否可用。被测代码和测试本身都依赖真实
-    /// 系统剪贴板；机器上如果长期有程序（剪贴板管理器、RDP、安全软件）
-    /// 独占着它，OpenClipboard 会一直返回 ERROR_ACCESS_DENIED。这不是
-    /// 产品缺陷，是环境限制——明确跳过，而不是把环境问题当成回归。
-    /// </summary>
-    private static bool ClipboardAvailable()
-    {
-        try
-        {
-            // 用 GetDataObject 而不是 GetText：空剪贴板时 GetText 返回
-            // null 不抛异常，GetDataObject 才真正走 OpenClipboard。
-            _ = Clipboard.GetDataObject();
-            return true;
-        }
-        catch (COMException ex) when (ex.HResult == ClipboardBridge.ClipbrdCantOpen)
-        {
-            return false;
-        }
-        catch
-        {
-            return true; // 其他异常交给真正的用例去暴露
         }
     }
 

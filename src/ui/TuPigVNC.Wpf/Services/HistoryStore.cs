@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -94,6 +93,11 @@ internal sealed class HistoryStore
             {
                 foreach (var e in list)
                 {
+                    // 手工编辑或旧版本写出的文件里可能有 null 元素。
+                    // 不加这行，e.Host 直接 NRE → 外层 catch → _loadFailed
+                    // → 整场会话历史只读，界面还只显示空列表不告诉原因。
+                    // 一个 null 元素就让功能全废，代价太大。
+                    if (e is null) continue;
                     if (string.IsNullOrEmpty(e.Host))
                         continue;
                     if (string.IsNullOrEmpty(e.Name))
@@ -108,7 +112,7 @@ internal sealed class HistoryStore
         {
             // 读失败时 _entries 是不完整的。标记出来，阻止后续 Save 覆盖原文件。
             _loadFailed = true;
-            Debug.WriteLine($"[history] 读取失败：{ex.Message}");
+            RunLog.Warn($"[history] 读取失败：{ex.Message}");
         }
     }
 
@@ -125,7 +129,7 @@ internal sealed class HistoryStore
         // 上次读取失败时列表不完整，写回去等于删掉用户的历史。
         if (_loadFailed)
         {
-            Debug.WriteLine("[history] 载入失败，跳过保存以免覆盖原文件");
+            RunLog.Warn("[history] 载入失败，跳过保存以免覆盖原文件");
             return false;
         }
 
@@ -135,8 +139,68 @@ internal sealed class HistoryStore
             Directory.CreateDirectory(dir);
 
         using var _ = new HistoryLock();
+        // 关键：锁内**重新读盘并合并**，不能直接拿内存快照整份覆盖。
+        //
+        // 互斥量只能串行化「这一次写」，拦不住「实例 A 启动时读到旧文件、
+        // 十分钟后实例 B 也启动、B 先存、A 再存」——A 的快照里没有 B 新增
+        // 的记录，整份覆盖就把 B 的抹掉了。用户在两个窗口各连过一台服务器，
+        // 重启后只剩一台，且没有任何报错。
+        //
+        // 合并规则：以磁盘为准做基底，把内存里「次数更多 / 更晚使用」的
+        // 记录叠上去。删除是有意的（Remove 后内存里就没有这条），所以
+        // 不能反过来用内存覆盖磁盘——那样删掉的记录会复活。
+        MergeFromDisk();
         SaveLocked();
         return true;
+    }
+
+    /// <summary>
+    /// 锁内把磁盘上的记录合并进内存（调用方必须已持有 <see cref="HistoryLock"/>）。
+    ///
+    /// 只合并「同一台服务器」的计数和时间戳，不新增内存里没有的记录——
+    /// 内存里的列表代表用户本轮的**期望状态**（含删除），磁盘是别人的
+    /// 写入。合并时取两者中更「新」的那份，既保住别人新增的，也不让
+    /// 自己删掉的复活。
+    /// </summary>
+    private void MergeFromDisk()
+    {
+        string path = _filePath;
+        if (!File.Exists(path)) return;
+
+        List<HistoryEntry>? disk;
+        try
+        {
+            disk = JsonSerializer.Deserialize<List<HistoryEntry>>(
+                File.ReadAllText(path, Encoding.UTF8), JsonOptions);
+        }
+        catch (Exception ex)
+        {
+            // 磁盘文件损坏：按原样覆盖写回去（至少能恢复一份可用的），
+            // 但不能因为读失败就整个放弃保存。
+            RunLog.Warn($"[history] 合并时读取磁盘失败，将直接覆盖：{ex.Message}");
+            return;
+        }
+        if (disk is null) return;
+
+        foreach (var d in disk)
+        {
+            if (string.IsNullOrEmpty(d.Host)) continue;
+            var mine = _entries.Find(e => SameServer(e.Host, d.Host));
+            if (mine is null)
+            {
+                // 磁盘上多出来的记录：是别的实例新增的，保留。
+                _entries.Add(d);
+            }
+            else if (d.LastUsed > mine.LastUsed)
+            {
+                // 别人用过更新的版本：保留它更新的计数（用户关心的是
+                // 「最近用的排前面」）。
+                mine.LastUsed = d.LastUsed;
+                if (d.UseCount > mine.UseCount) mine.UseCount = d.UseCount;
+            }
+        }
+        // 合并后可能超上限。
+        Prune();
     }
 
     /// <summary>已存在则累加次数并置顶，否则插入新记录。</summary>
@@ -256,7 +320,7 @@ internal sealed class HistoryStore
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[history] 旧版迁移失败：{ex.Message}");
+            RunLog.Warn($"[history] 旧版迁移失败：{ex.Message}");
         }
     }
 
@@ -458,7 +522,14 @@ internal sealed class HistoryStore
             }
             finally
             {
-                try { File.Delete(probe); } catch (IOException) { }
+                // 必须把 UnauthorizedAccessException 一起接住：权限不足时
+                // File.Delete 抛的是它，不是 IOException。漏掉的话异常
+                // 会从 finally 冒出去被外层 catch 接住 → 把「可写目录」
+                // 误判成「不可写」回退 LocalAppData，同时探针文件永久
+                // 残留在安装目录里越积越多。
+                try { File.Delete(probe); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
             return userDir;
         }
@@ -521,7 +592,7 @@ internal sealed class HistoryStore
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[history] 旧路径迁移失败：{ex.Message}");
+            RunLog.Warn($"[history] 旧路径迁移失败：{ex.Message}");
         }
     }
 
@@ -541,11 +612,22 @@ internal sealed class HistoryStore
                 _mutex = new Mutex(false, MutexName);
                 _acquired = _mutex.WaitOne(TimeSpan.FromSeconds(10));
                 if (!_acquired)
-                    Debug.WriteLine("[history] 等待互斥量超时，将在无锁状态下继续");
+                    RunLog.Warn("[history] 等待互斥量超时，将在无锁状态下继续");
+            }
+            catch (AbandonedMutexException ex)
+            {
+                // 上个持有者（另一个实例）在写盘中途崩溃，系统把互斥量
+                // 判给被遗弃状态并**交给本次调用**——也就是说我们其实
+                // 已经拿到了锁。必须把 _acquired 置 true，否则 Dispose
+                // 不会 ReleaseMutex，这个「已占用」状态一直挂着：
+                // 后续所有实例都走 Abandoned 分支，且本次是在无锁状态下
+                // 写盘的，等于互斥量完全失效。
+                _acquired = true;
+                RunLog.Warn($"[history] 接手上个实例遗留的互斥量：{ex.Message}");
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[history] 获取互斥量失败：{ex.Message}");
+                RunLog.Warn($"[history] 获取互斥量失败：{ex.Message}");
             }
         }
 
