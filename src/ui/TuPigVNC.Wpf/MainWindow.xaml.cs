@@ -2091,11 +2091,11 @@ public partial class MainWindow : Window
             bool hasUpdate = release.HasUpdate(CurrentVersion);
             _release = release;
             _canDownloadUpdate = hasUpdate && !string.IsNullOrWhiteSpace(release.ChecksumUrl);
-            // 远端 tag 本身带 "v" 前缀（v0.0.14），界面再拼一个 v 会变成 "vv0.0.14"。
-            string remote = release.Version.TrimStart('v', 'V');
             // 顶部标签显示「什么时候查的」，让用户知道这份信息是新拿的还是旧的。
+            // 版本一律走 FormatVersionTag，别内联拼 v（会把 vv0.0.41 拼出来）。
             UpdateCheckedAt.Text = $"检查于 {DateTime.Now:HH:mm}";
-            CurrentVersionText.Text = $"当前版本 v{CurrentVersion} · 远端最新 v{remote}";
+            CurrentVersionText.Text =
+                $"当前版本 v{CurrentVersion} · 远端最新 {FormatVersionTag(release.Version)}";
 
             // 更新说明只在拿到内容后展开；没有说明就整块收起来，不留空壳。
             bool hasNotes = !string.IsNullOrWhiteSpace(release.Notes);
@@ -2104,7 +2104,7 @@ public partial class MainWindow : Window
             {
                 ReleaseMetadata.Text = string.Join(" · ", new[]
                 {
-                    "v" + remote,
+                    FormatVersionTag(release.Version),
                     FormatPublishedAt(release.PublishedAt),
                     "Windows 64 位",
                 });
@@ -2124,7 +2124,7 @@ public partial class MainWindow : Window
                 string checksum = string.IsNullOrWhiteSpace(release.ChecksumUrl)
                     ? "；该版本未提供校验文件，不能自动安装，请到发布页手动下载"
                     : "；安装前会强制校验 SHA-256";
-                UpdateNotice.Text = $"发现新版本 v{remote}{size}{checksum}。";
+                UpdateNotice.Text = $"发现新版本 {FormatVersionTag(release.Version)}{size}{checksum}。";
                 DownloadArea.Visibility = Visibility.Visible;
                 UpdateProgress.Value = 0;
                 UpdateProgress.IsIndeterminate = false;
@@ -2162,6 +2162,17 @@ public partial class MainWindow : Window
                 QueueWindowFit();
         }
     }
+
+    /// <summary>
+    /// 把远端 tag 版本号格式化成「单 v 前缀」的展示串。
+    ///
+    /// 为什么需要：GitHub 的 release tag 本身带 v（v0.0.41），界面各处又
+    /// 习惯自己拼一个 "v"，直接拼就是 "vv0.0.41"。这个 bug 在「正在下载」
+    /// 提示里真实出现过。所有需要展示版本的地方都必须走这个函数，别内联
+    /// 拼 "v" + release.Version。
+    /// </summary>
+    private static string FormatVersionTag(string version)
+        => "v" + (version ?? "").TrimStart('v', 'V');
 
     /// <summary>
     /// 把 GitHub 的 ISO 时间（2026-11-29T06:36:39Z）转成本地可读日期。
@@ -2292,7 +2303,7 @@ public partial class MainWindow : Window
         DownloadAmount.Text = $"正在准备下载{size}";
         DownloadSpeed.Text = "";
         DownloadRemaining.Text = "正在连接服务器…";
-        UpdateNotice.Text = $"正在下载 v{release.Version}，校验通过后会自动安装…";
+        UpdateNotice.Text = $"正在下载 {FormatVersionTag(release.Version)}，校验通过后会自动安装…";
 
         _downloadProgress = new UpdateService.DownloadProgress(0, 0, 0);
         _downloadStartTicks = Stopwatch.GetTimestamp();

@@ -473,6 +473,21 @@ internal static partial class Program
         var fallback = fallbackObj.Cast<object>().ToList();
         Expect("空说明有兜底", fallback.Count == 1 && TextOf(fallback[0]) == "该版本没有提供更新说明。",
                TextOf(fallback[0]));
+
+        // 版本展示必须走 FormatVersionTag：GitHub tag 本身带 v，
+        // 界面再拼一个就是 vv0.0.41（下载提示里真实出现过）。
+        // 直接调实现，任何人把调用点改回内联拼 "v" + Version 都会被抓到
+        // （这里断言的是函数本身；调用点靠 code review + 这条注释守）。
+        var vtag = typeof(MainWindow).GetMethod("FormatVersionTag",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        Expect("FormatVersionTag 方法存在", vtag is not null);
+        foreach (var raw in new[] { "v0.0.41", "0.0.41", "V0.0.41", "vv0.0.41" })
+        {
+            string shown = (string)vtag.Invoke(null, new object[] { raw })!;
+            Expect($"版本单 v 前缀（{raw}）", shown == "v0.0.41", shown);
+        }
+        Expect("空版本安全",
+            (string)vtag.Invoke(null, new object[] { "" })! == "v", "空串应返回 v");
     }
 
     /// <summary>
