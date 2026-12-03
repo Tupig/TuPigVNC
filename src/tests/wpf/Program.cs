@@ -80,6 +80,7 @@ internal static partial class Program
             Run("地址栏占位符联动", TestAddressBar);
             Run("设置页六个分类", TestSettingsTabs);
             Run("关于页版本与更新入口", TestAboutPage);
+            Run("进关于页自动查更新", TestAboutAutoChecksUpdate);
             Run("更新说明格式化", TestReleaseVersionFormatting);
             Run("设置值纯函数（URL/显示器/等级）", TestSettingsPureHelpers);
             Run("更新下载按钮资格", TestUpdateDownloadEligibility);
@@ -602,6 +603,51 @@ internal static partial class Program
             Expect("复查取消后丢弃新结果并恢复按钮", download.IsEnabled && check.IsEnabled &&
                    cancelCheck.Visibility == Visibility.Collapsed && !cancelCheck.IsEnabled && !cancelDownload.IsEnabled &&
                    notice.Text == "已取消检查更新。");
+        }
+        finally { win.Close(); }
+    }
+
+    /// <summary>
+    /// 回归：切到「更新与关于」页应自动查一次远端版本，而不是停在
+    /// 「尚未获取远端发布说明」等用户点按钮。
+    ///
+    /// 用 AutoCheckUpdateOnAbout 开关控制：生产开、测试关。这里验证
+    /// 开关打开时切页确实会触发检查（把开关关掉再切，不应触发）。
+    /// </summary>
+    private static void TestAboutAutoChecksUpdate()
+    {
+        var win = NewMainWindow();
+        try
+        {
+            var autoField = typeof(MainWindow).GetField("AutoCheckUpdateOnAbout",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+            var checkedField = typeof(MainWindow).GetField("_autoCheckedUpdate",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            var navRecent = (RadioButton)win.FindName("NavRecent");
+            var navAbout = (RadioButton)win.FindName("NavAbout");
+
+            // 先把页面切回最近连接，并清掉「已查」标记，模拟全新的一次进页。
+            navRecent.IsChecked = true;
+            win.UpdateLayout();
+
+            // 开关关时切 about：不触发。
+            autoField.SetValue(win, false);
+            checkedField.SetValue(win, false);
+            navAbout.IsChecked = true;
+            win.UpdateLayout();
+            Expect("自动查更新关闭时切页不触发",
+                !(bool)checkedField.GetValue(win)!, "不应标记已查");
+
+            // 开关打开、重置标记，再切一次必须触发。
+            navRecent.IsChecked = true;
+            win.UpdateLayout();
+            autoField.SetValue(win, true);
+            checkedField.SetValue(win, false);
+            navAbout.IsChecked = true;
+            win.UpdateLayout();
+            Expect("自动查更新打开时切页触发",
+                (bool)checkedField.GetValue(win)!, "应标记已查");
         }
         finally { win.Close(); }
     }
@@ -1176,6 +1222,9 @@ internal static partial class Program
     {
         var win = (MainWindow)Activator.CreateInstance(
             typeof(MainWindow), new object[] { null });
+        // 关掉「进关于页自动查更新」：测试里要打真实网络，还会和用例
+        // 自己调的 CheckUpdateAsync 抢 _updateCancellation。
+        win.AutoCheckUpdateOnAbout = false;
         win.Show();
         win.UpdateLayout();
         Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Loaded, new Action(() => { }));

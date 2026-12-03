@@ -91,7 +91,7 @@ public partial class MainWindow : Window
         SetButton(CheckUpdate, "检查更新", "refresh");
         // 版本号只认程序集，不在 XAML 里硬编码，避免和实际构建不一致。
         AboutVersionText.Text = $"v{CurrentVersion} · Windows 64 位 · 基于 TigerVNC";
-        CurrentVersionText.Text = $"当前版本 v{CurrentVersion} · 尚未获取远端发布说明";
+        CurrentVersionText.Text = $"当前版本 v{CurrentVersion} · 正在获取远端版本…";
         SetButton(TrustAccept, "仅本次继续", "check");
         SetButton(TrustReject, "停止连接", "cancel");
         // 下载默认走国内镜像加速，失败自动回退直连——不再让用户选。
@@ -944,6 +944,14 @@ public partial class MainWindow : Window
         if (records) RefreshHistory();
         if (page == "share") RenderShare();
         if (page == "settings") RenderSettings();
+        // 进「更新与关于」页就自动查一次远端版本，别让用户先点「检查更新」
+        // 才知道有没有新版本。只查一次：_autoCheckedUpdate 记住已经查过，
+        // 来回切页面不重复打 GitHub 接口（有速率限制）。
+        if (page == "about" && AutoCheckUpdateOnAbout && !_autoCheckedUpdate)
+        {
+            _autoCheckedUpdate = true;
+            _ = CheckUpdateAsync(token => Task.Run(UpdateService.FetchLatest, token));
+        }
 
         QueueWindowFit();
     }
@@ -2068,6 +2076,15 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _updateCancellation;
 
     private bool _canDownloadUpdate;
+
+    /* 是否已经在切到「更新与关于」页时自动查过一次远端版本。
+       只查一次：GitHub 接口有速率限制，来回切页面不该重复请求。 */
+    private bool _autoCheckedUpdate;
+
+    /* 进「更新与关于」页是否自动查一次远端版本。
+       生产默认开；测试里关掉——否则会打真实网络，还会和用例自己调的
+       CheckUpdateAsync 抢 _updateCancellation。 */
+    internal bool AutoCheckUpdateOnAbout = true;
 
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e) =>
         await CheckUpdateAsync(token => Task.Run(UpdateService.FetchLatest, token));
