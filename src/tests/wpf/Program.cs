@@ -48,6 +48,7 @@ internal static partial class Program
                 Run("窗口最小宽度装得下全部内容", TestMinimumWindowWidth);
                 Run("记录列表按高度分页", TestHistoryPaging);
                 Run("更新说明按可用高度分页", TestReleasePaging);
+                Run("回归：短更新说明只占一页（不切 2/2 撑空白）", TestShortReleaseFitsOnePage);
                 Run("取消更新会真正停止原生下载", TestUpdateCancelInterop);
                 if (args.Contains("--shots")) Run("窗口截图（人工核对）", CapturePageShots);
                 if (args.Contains("--width-probe")) Run("最小宽度探测", ProbeMinWidth);
@@ -1043,6 +1044,71 @@ internal static partial class Program
             var tiny = Paginate(10);
             Expect("页高小于单块时仍不丢块", tiny.Sum(p => p.Count) == blocks.Count,
                    $"{tiny.Sum(p => p.Count)} vs {blocks.Count}");
+        }
+        finally { win.Close(); }
+    }
+
+    /// <summary>
+    /// 回归：短说明必须一页放得下，不能切成「2 / 2」再撑出一片空白。
+    ///
+    /// 老板截图里更新说明只有两行，分页器却显示「2 / 2」，窗口底下
+    /// 空出一大块。根因是 <c>ReleasePageHeight</c> 拿
+    /// <c>AboutPage.ActualHeight</c> 倒算页高——而 AboutPage 是
+    /// Grid 第 2 行的 StackPanel，它的 ActualHeight 就是「窗口给多高
+    /// 就有多高」，与分页结果互为因果：算小了就多切一页，多切一页
+    /// 窗口又撑高，永远差最后一行。
+    ///
+    /// 这条用一个短说明（三五行）走真实布局，断言分页结果只有 1 页。
+    ///
+    /// 变异验证：把 ReleasePageHeight 改回 `AboutPage.ActualHeight -
+    /// outside - ...` 的写法，这条必须失败。
+    /// </summary>
+    private static void TestShortReleaseFitsOnePage()
+    {
+        var win = NewMainWindow();
+        try
+        {
+            ((RadioButton)win.FindName("NavAbout")).IsChecked = true;
+            win.UpdateLayout();
+            Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Loaded, new Action(() => { }));
+            win.UpdateLayout();
+
+            var releaseNotes = (RichTextBox)win.FindName("ReleaseNotes");
+            var releasePager = (FrameworkElement)win.FindName("ReleasePager");
+            Expect("关于页可见", ((FrameworkElement)win.FindName("AboutPage")).Visibility == Visibility.Visible);
+
+            // 真实布局已经就绪，页高必须是正数（否则等于「还没量到」，
+            // 分页逻辑会退回一页——那就测不出问题了）。
+            var pageHeight = (double)typeof(MainWindow)
+                .GetProperty("ReleasePageHeight", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(win)!;
+            Expect("可用页高为正", pageHeight > 120, $"{pageHeight:F0}");
+
+            // 造一段短说明：三行，任何合理页高都放得下。
+            // ParseMarkdownBlocks 返回 IReadOnlyList<MarkdownBlock>，
+            // 必须原样取回（不能转 List<object>，反射赋值要精确类型）。
+            var parse = typeof(MainWindow).GetMethod("ParseMarkdownBlocks",
+                BindingFlags.NonPublic | BindingFlags.Static)!;
+            const string shortNotes = "## v0.0.43\n\n- 修复设置页布局错位\n- 修复关于页空白一页";
+            object blocks = parse.Invoke(null, new object[] { shortNotes })!;
+            int blockCount = ((System.Collections.ICollection)blocks).Count;
+            Expect("短说明解析出多个块", blockCount >= 2, $"{blockCount} 块");
+
+            // 走真实分页入口：先写进 _releaseBlocks，再调 RenderReleasePage。
+            typeof(MainWindow).GetField("_releaseBlocks", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .SetValue(win, blocks);
+            typeof(MainWindow).GetMethod("RenderReleasePage", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(win, null);
+            win.UpdateLayout();
+
+            var pages = (System.Collections.IList)typeof(MainWindow)
+                .GetField("_releasePages", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(win)!;
+            Expect("短说明只占一页", pages.Count == 1, $"{pages.Count} 页");
+            Expect("分页器不显示", releasePager.Visibility != Visibility.Visible,
+                   releasePager.Visibility.ToString());
+            Expect("说明内容确实渲染了", releaseNotes.Document is not null
+                   && releaseNotes.Document.Blocks.Count > 0);
         }
         finally { win.Close(); }
     }

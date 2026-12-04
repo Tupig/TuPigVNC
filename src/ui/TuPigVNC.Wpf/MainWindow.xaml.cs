@@ -1414,22 +1414,45 @@ public partial class MainWindow : Window
         UpdateReleasePager();
     }
 
-    /// <summary>更新说明可用的高度（DIP）；布局还没准备好时返回 0。</summary>
+    /// <summary>
+    /// 更新说明可用的高度（DIP）；布局还没准备好时返回 0。
+    ///
+    /// 必须按「窗口最高能长到多少」倒算。之前拿 <c>AboutPage.ActualHeight</c>
+    /// 倒算是错的：AboutPage 是 Grid 第 2 行的 StackPanel，ActualHeight 是
+    /// 窗口给多高就有多高，而窗口高度又由分页结果决定——拿它当输入会永远差
+    /// 最后一行，一页明明放得下也切成 2/2 页，窗口再被这一页撑出一片空白。
+    /// 头部（品牌行 / 链接 / 版本块）改用无限高度独立测量，和当前窗口高度无关。
+    /// </summary>
     private double ReleasePageHeight
     {
         get
         {
-            if (AboutPage is null || AboutPage.ActualHeight <= 0) return 0;
-            // 关于页里除了更新说明，还有版本块、链接行、检查更新按钮、下载区、分页器。
-            // 用「关于页实际高度 - 更新说明面板以外的高度」得到可用空间。
-            double outside = 0;
-            if (ReleaseNotesPanel.ActualHeight > 0)
-                outside = AboutPage.ActualHeight - ReleaseNotesPanel.ActualHeight;
-            else
-                outside = AboutPage.ActualHeight / 2;
+            if (AboutPage is null || ReleaseNotesPanel is null) return 0;
+
+            double contentWidth = AboutPage.ActualWidth > 0 ? AboutPage.ActualWidth : 400;
+            double Natural(FrameworkElement element)
+            {
+                if (element.Visibility == Visibility.Collapsed) return 0;
+                element.Measure(new Size(contentWidth, double.PositiveInfinity));
+                double height = element.DesiredSize.Height;
+                element.InvalidateMeasure();
+                return height;
+            }
+
+            // 关于页里除更新说明面板之外的固定高度：品牌行、链接行、说明、
+            // 版本块标题、检查更新按钮、提示文字。两部分都用无限高度量，差值即头部。
+            double header = Math.Max(0, Natural(AboutPage) - Natural(ReleaseNotesPanel));
+            if (header <= 0) return 0; // 布局还没就绪，先按一页渲染
+
+            double frame = WindowFrame.BorderThickness.Top + WindowFrame.BorderThickness.Bottom;
+            double chrome = frame + TitleBarRow.ActualHeight + AddressBarRow.ActualHeight
+                + (NoticePanel.Visibility == Visibility.Visible ? NoticePanel.ActualHeight : 0)
+                + StatusBarRow.ActualHeight;
             double download = DownloadArea.Visibility == Visibility.Visible ? DownloadArea.ActualHeight : 0;
             double pager = ReleasePager.ActualHeight > 0 ? ReleasePager.ActualHeight : 0;
-            return Math.Max(120, AboutPage.ActualHeight - outside - download - pager - 24);
+            double limit = Math.Min(MaxHeight, GetWindowWorkArea().Height);
+            return Math.Max(120, limit - chrome - AboutPage.Margin.Top - AboutPage.Margin.Bottom
+                - header - download - pager);
         }
     }
 
@@ -2688,7 +2711,9 @@ public partial class MainWindow : Window
                 Check("自动选择像素格式与编码", nameof(UiSettings.AutoSelect), span: false);
                 Field("首选编码", nameof(UiSettings.Encoding), new[] { "Tight", "JPEG", "ZRLE", "Hextile", "H.264", "Raw" }, span: false);
                 Field("颜色等级", nameof(UiSettings.Color), new[] { "全彩", "中", "低", "极低" }, span: false);
-                Check("自定义压缩等级", nameof(UiSettings.CustomCompression), span: false);
+                // 开关独占一行：下面两个数字框都是它的参数，跟着它换行；
+                // 若留 span:false 会只占左半格，两个数字框一右一左错开。
+                Check("自定义压缩等级", nameof(UiSettings.CustomCompression));
                 Field("JPEG 质量（0–9）", nameof(UiSettings.Quality), number: true, span: false);
                 Field("压缩等级（0–9）", nameof(UiSettings.Compression), number: true, span: false);
                 Note("0：速度快 / 质量低；9：压缩最好 / 质量高。编码、压缩等级和 JPEG 质量会在下一次连接时发给服务器；H.264 依赖核心编译支持，服务器不支持时自动跳过。 ");
