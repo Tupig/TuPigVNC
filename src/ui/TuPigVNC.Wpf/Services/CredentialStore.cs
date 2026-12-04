@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 
 namespace TuPigVNC.Wpf.Services;
 
@@ -22,6 +23,16 @@ namespace TuPigVNC.Wpf.Services;
 internal static class CredentialStore
 {
     private const string FileName = "credentials.json";
+
+    /// <summary>
+    /// 进程内互斥：Save / Load / Forget 都是「读整个文件 → 改 → 原子写回」，
+    /// 并发执行时后写的会覆盖先写的（丢失更新），读也可能撞上 File.Replace
+    /// 的瞬时窗口。多个连接同时握手、或界面操作与后台下载线程同时读写凭据
+    /// 时都会走到这里，必须串行化。
+    /// 用 static readonly 对象而不是 lock(this)/typeof：私有锁对象能杜绝外部代码
+    /// 误锁同一定义而引发的意外等待。
+    /// </summary>
+    private static readonly object Gate = new();
 
     private sealed record Record(string Server, string Username, string Password);
 
@@ -44,23 +55,31 @@ internal static class CredentialStore
         if (string.IsNullOrEmpty(server)) return "服务器地址为空，无法保存凭据。";
         try
         {
-            string path = FilePath;
-            string? directory = Path.GetDirectoryName(path);
-            if (directory is null) return "无法确定凭据目录。";
-            Directory.CreateDirectory(directory);
-
-            var records = LoadAll();
-            records.RemoveAll(r => string.Equals(r.Server, server, StringComparison.OrdinalIgnoreCase));
+            // Protect 会多花一次 DPAPI 往返，放在锁外：加解密不依赖文件内容，
+            // 提前做能缩短持有锁的时间。
+            string? encrypted = null;
             if (password.Length > 0)
             {
-                string? encrypted = Protect(password);
+                encrypted = Protect(password);
                 if (encrypted is null) return "加密密码失败；未保存。";
-                records.Add(new Record(server, username, encrypted));
             }
 
-            string json = JsonSerializer.Serialize(records,
-                new JsonSerializerOptions { WriteIndented = true });
-            WriteAtomic(path, json);
+            lock (Gate)
+            {
+                string path = FilePath;
+                string? directory = Path.GetDirectoryName(path);
+                if (directory is null) return "无法确定凭据目录。";
+                Directory.CreateDirectory(directory);
+
+                var records = LoadAll();
+                records.RemoveAll(r => string.Equals(r.Server, server, StringComparison.OrdinalIgnoreCase));
+                if (encrypted is not null)
+                    records.Add(new Record(server, username, encrypted));
+
+                string json = JsonSerializer.Serialize(records,
+                    new JsonSerializerOptions { WriteIndented = true });
+                WriteAtomic(path, json);
+            }
             return null;
         }
         catch (Exception ex)
@@ -75,12 +94,15 @@ internal static class CredentialStore
         if (string.IsNullOrEmpty(server)) return null;
         try
         {
-            foreach (var record in LoadAll())
+            lock (Gate)
             {
-                if (!string.Equals(record.Server, server, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                string? password = Unprotect(record.Password);
-                return password is null ? null : (record.Username, password);
+                foreach (var record in LoadAll())
+                {
+                    if (!string.Equals(record.Server, server, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    string? password = Unprotect(record.Password);
+                    return password is null ? null : (record.Username, password);
+                }
             }
         }
         catch (Exception ex)
@@ -97,12 +119,15 @@ internal static class CredentialStore
         if (string.IsNullOrEmpty(server)) return;
         try
         {
-            var records = LoadAll();
-            if (records.RemoveAll(r => string.Equals(r.Server, server, StringComparison.OrdinalIgnoreCase)) > 0)
+            lock (Gate)
             {
-                string json = JsonSerializer.Serialize(records,
-                    new JsonSerializerOptions { WriteIndented = true });
-                WriteAtomic(FilePath, json);
+                var records = LoadAll();
+                if (records.RemoveAll(r => string.Equals(r.Server, server, StringComparison.OrdinalIgnoreCase)) > 0)
+                {
+                    string json = JsonSerializer.Serialize(records,
+                        new JsonSerializerOptions { WriteIndented = true });
+                    WriteAtomic(FilePath, json);
+                }
             }
         }
         catch (Exception ex) { RunLog.Warn($"[credentials] {ex.GetType().Name}"); }
@@ -116,6 +141,12 @@ internal static class CredentialStore
     ///   为什么不用 File.Move(overwrite)：
     ///   Windows 上 Move 带覆盖不是原子操作（先删后建），
     ///   目标已存在时用 File.Replace 才是「要么全旧、要么全新」。
+    ///
+    /// 为什么必须重试：杀毒软件、Windows Search 索引器、OneDrive 同步
+    /// 都可能在这一瞬间持有目标文件句柄，File.Replace 会抛 IOException。
+    /// 之前这里失败被 finally 静默吞掉——Forget 看起来成功了，实际记录还在，
+    /// 表现为「删除后还能读到」的偶发失败（测试连跑十几次撞一次）。现在
+    /// 短暂退避重试几次，仍失败就把异常抛给调用方，绝不假装成功。
     /// </summary>
     private static void WriteAtomic(string path, string content)
     {
@@ -136,10 +167,27 @@ internal static class CredentialStore
                 stream.Flush(flushToDisk: true);
             }
 
-            if (File.Exists(path))
-                File.Replace(temp, path, null);
-            else
-                File.Move(temp, path);
+            const int maxAttempts = 5;
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(path))
+                        File.Replace(temp, path, null);
+                    else
+                        File.Move(temp, path);
+                    return;
+                }
+                catch (IOException) when (attempt < maxAttempts)
+                {
+                    // 100ms、200ms、400ms、800ms 退避，等占用文件的进程松手。
+                    Thread.Sleep(100 << (attempt - 1));
+                }
+                catch (UnauthorizedAccessException) when (attempt < maxAttempts)
+                {
+                    Thread.Sleep(100 << (attempt - 1));
+                }
+            }
         }
         finally
         {
@@ -153,6 +201,7 @@ internal static class CredentialStore
         string path = FilePath;
         if (!File.Exists(path)) return new List<Record>();
         string json = File.ReadAllText(path, Encoding.UTF8);
+        if (json.Length == 0) return new List<Record>();
         return JsonSerializer.Deserialize<List<Record>>(json) ?? new List<Record>();
     }
 

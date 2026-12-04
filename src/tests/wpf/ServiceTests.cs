@@ -815,7 +815,11 @@ internal static partial class Program
 
             // 探测本机：走当前用户，不需要凭据。这条能跑通就证明
             // WMI 查询链路（PowerShell 或 wmic）真的可用。
-            var local = RemoteDeployService.Probe("127.0.0.1", "", "");
+            // 超时给足 90 秒：冷启动 PowerShell + SMB 会话在 CI/低配机器上
+            // 首次查询经常要二三十秒，用产品默认的 20 秒会偶发超时，
+            // 把「环境慢」误报成「探测坏了」。
+            var local = RemoteDeployService.Probe("127.0.0.1", "", "",
+                                                   TimeSpan.FromSeconds(90));
             Expect("本机探测可达", local.Reachable, local.Error);
             if (local.Reachable)
             {
