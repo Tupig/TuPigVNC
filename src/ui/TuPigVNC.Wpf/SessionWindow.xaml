@@ -252,7 +252,7 @@
      IsHitTestVisible=False，避免点到文字时漏掉点击。
    -->
    <Border x:Name="StatsOverlay" HorizontalAlignment="Right" VerticalAlignment="Top"
-           Margin="0,12,12,0" Padding="10,7" CornerRadius="6" MinWidth="190"
+           Margin="0,12,12,0" Padding="10,7" CornerRadius="6"
            Background="#B31A1A1A" BorderBrush="#40FFFFFF" BorderThickness="1"
            Visibility="Visible" TextOptions.TextFormattingMode="Display"
            Cursor="Hand" MouseLeftButtonUp="StatsOverlay_Click"
@@ -263,7 +263,8 @@
     <StackPanel IsHitTestVisible="False">
      <!--
        收起态：一行，不换行——换行会让浮层缩成竖条。
-       横向右对齐，宽度由 MinWidth 兜底。
+       宽度完全由这行文字决定（Border 不再写 MinWidth），
+       展开后宽度也跟着最长那行指标走，不会横跨整屏。
      -->
      <TextBlock x:Name="StatsCollapsed" Text="—" FontSize="11" FontFamily="Consolas"
                 Foreground="#FFE8E8E8" TextWrapping="NoWrap"/>
@@ -274,7 +275,9 @@
        <Grid>
         <Grid.ColumnDefinitions>
          <ColumnDefinition Width="Auto" MinWidth="56"/>
-         <ColumnDefinition Width="*"/>
+         <!-- 值列用 Auto：宽度跟着最长的那行文字走，浮层收成一条窄竖栏，
+              不会因为星号列把整个 HUD 横向撑满挡住画面。 -->
+         <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
          <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
@@ -313,11 +316,14 @@
         <TextBlock x:Name="StatsTotal" Grid.Row="6" Grid.Column="1" Text="—" FontSize="11"
                    FontFamily="Consolas" Foreground="#FF8A96A0" Margin="0,2"/>
 
-        <!-- 带宽趋势波形：最近约 60 秒的 Mbps，横向铺满浮层。
+        <!-- 带宽趋势波形：最近约 60 秒的 Mbps。
+             值列是 Auto，所以这里给固定宽度——Stretch 在 Auto 列里会塌成 0，
+             波形就看不见了。宽度和上面几行数值的视觉宽度接近即可。
              用 Polyline 画折线，比每个点一个 Rectangle 省控件数。 -->
         <TextBlock Grid.Row="7" Text="带宽趋势" FontSize="11" Foreground="#FF9AA5AD"
                    Margin="0,6,8,2" VerticalAlignment="Top"/>
-        <Border Grid.Row="7" Grid.Column="1" Height="34" Margin="0,6,0,0"
+        <Border Grid.Row="7" Grid.Column="1" Height="34" Width="120" Margin="0,6,0,0"
+                HorizontalAlignment="Left"
                 Background="#40202020" CornerRadius="3" Padding="2,2,2,2">
          <Polyline x:Name="StatsWave" Stroke="#FF6FB3E0" StrokeThickness="1.2"
                    Points="" Stretch="Fill" HorizontalAlignment="Stretch"

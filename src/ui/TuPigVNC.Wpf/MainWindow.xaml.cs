@@ -283,7 +283,7 @@ public partial class MainWindow : Window
                     if (remote.TerminationError is { Length: > 0 } reason)
                     {
                         SetStatus("反向连接中断", "ErrBrush");
-                        ShowError("反向会话已中断：" + reason);
+                        ShowError("反向会话已中断：" + RfbErrorText.Localize(reason));
                         if (reconnectOnError) _ = ListenAsync(port);
                     }
                 }
@@ -537,12 +537,12 @@ public partial class MainWindow : Window
                         // 提示，让他们自己判断，而不是无限重连。
                         if (remote.TerminationRetryable)
                         {
-                            ShowError("远程会话已中断：" + reason);
+                            ShowError("远程会话已中断：" + RfbErrorText.Localize(reason));
                             if (reconnectOnError) _ = TryReconnectAsync(server);
                         }
                         else
                         {
-                            ShowError("无法建立远程会话：" + reason
+                            ShowError("无法建立远程会话：" + RfbErrorText.Localize(reason)
                                 + "\n服务器可能不支持当前协议版本或安全类型，请核对服务器配置。");
                             SetStatus("连接失败", "ErrBrush");
                         }
@@ -615,7 +615,11 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            string message = ex.Message;
+            // 服务器通过 RFB 协议返回的认证失败原因是英文原文（例如
+            // "Authentication or authorization failure"），直接甩给用户
+            // 既突兀又看不懂。先尝试翻译成中文；认不出来的原样保留，
+            // 不吞信息。
+            string message = RfbErrorText.Localize(ex.Message);
             if (message.Contains("cert", StringComparison.OrdinalIgnoreCase) ||
                 message.Contains("certificate", StringComparison.OrdinalIgnoreCase) ||
                 message.Contains("hostkey", StringComparison.OrdinalIgnoreCase) ||

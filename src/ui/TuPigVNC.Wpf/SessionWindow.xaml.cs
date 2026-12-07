@@ -603,14 +603,23 @@ public partial class SessionWindow : Window
         foreach (double v in _bandwidthHistory)
             if (v > peak) peak = v;
 
-        const double width = 100.0, height = 100.0;
+        // 少于 2 个点画不出趋势线，而且 Polyline 在 Points 不足时
+        // 配 Stretch="Fill" 会画出横跨整个渲染区域的对角线（WPF 已知行为）。
+        // 这时直接隐藏，等攒够点再显示。
         int count = _bandwidthHistory.Count;
+        if (count < 2)
+        {
+            StatsWave.Visibility = Visibility.Collapsed;
+            return;
+        }
+        StatsWave.Visibility = Visibility.Visible;
+
+        const double width = 100.0, height = 100.0;
         var points = new PointCollection(count);
         int i = 0;
         foreach (double v in _bandwidthHistory)
         {
-            // X 按顺序铺满；只有 1 个点时放最右，避免除零。
-            double x = count == 1 ? width : i * width / (count - 1);
+            double x = i * width / (count - 1);
             // Y 反转：0 Mbps 在底部，峰值在顶部。
             double y = height - Math.Clamp(v / peak, 0, 1) * height;
             points.Add(new Point(x, y));
