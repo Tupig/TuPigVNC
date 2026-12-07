@@ -45,6 +45,25 @@ internal static class RfbErrorText
         return message;
     }
 
+    /// <summary>
+    /// 这条错误是不是「服务器拒绝了凭据」。
+    ///
+    /// 为什么单独抽出来：调用方拿到认证失败后要做的**不只是**显示提示——
+    /// 还要清掉本机记住的旧密码、主动弹出重新输入框。判断规则必须和
+    /// <see cref="Localize"/> 里的一致，否则会出现「提示说密码错了，
+    /// 但没人弹框让用户改」的断点。
+    /// </summary>
+    public static bool IsAuthenticationFailure(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return false;
+
+        return Contains(message, "Authentication or authorization failure")
+            || Contains(message, "Authentication failed")
+            || Contains(message, "Too many security failures")
+            || Contains(message, "Too many unauthenticated connections")
+            || Contains(message, "Authentication timeout");
+    }
+
     private static bool Contains(string haystack, string needle) =>
         haystack.Contains(needle, StringComparison.OrdinalIgnoreCase);
 }

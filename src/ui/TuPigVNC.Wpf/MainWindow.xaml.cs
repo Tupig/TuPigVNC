@@ -41,6 +41,19 @@ public partial class MainWindow : Window
     /* 是否已经用过记住的凭据。首次认证失败后必须让用户手动输入，
        否则会拿同一份错密码反复重试。 */
     private bool _credentialRetried;
+    /* 本次连接是否真的自动用了「记住的密码」。
+       和 _credentialRetried 的区别：后者在用户手输后也会置位，
+       这里只表示「用户没输，是我们自己拿旧密码去试的」。
+       认证失败时要靠它判断该不该清掉旧密码并重新弹框——
+       用户手输错了就只报错，不该再弹一次框。 */
+    private bool _usedRememberedCredential;
+    /* 认证失败后要不要自动重连一次（重连时存储已空，会弹输入框）。
+       不能在 catch 里直接调 ConnectAsync：那时 _connecting 还是 true，
+       会被开头的守卫当成「用户点取消」处理。 */
+    private bool _repromptAuthAfterFailure;
+    /* 上一轮「记住的密码」被服务器拒绝了。只用于在认证面板上多写一句
+       原因，让用户知道为什么要重新输入——否则弹框出现得莫名其妙。 */
+    private bool _rememberedPasswordRejected;
     private bool _needsPassword;
     private SessionWindow? _sessionWindow;
     private string _connectedAddress = "";
@@ -407,6 +420,10 @@ public partial class MainWindow : Window
             && interval >= 0 ? interval : 17;
         ClearError();
         _credentialRetried = false;   // 每次新连接都允许先试一次记住的凭据。
+        _usedRememberedCredential = false;
+        _repromptAuthAfterFailure = false;
+        // 不清 _rememberedPasswordRejected：它正是给「下一轮重连」用的，
+        // 要留到认证面板弹出来时解释原因，面板显示后再清。
         // 认证回调在握手过程中触发，那时 _connectedAddress 还没赋值，
         // 所以这里先把用户输入的原始地址记到 _authAddress 上。
         _authAddress = server;
@@ -628,6 +645,21 @@ public partial class MainWindow : Window
             RunLog.Error($"连接失败: {server} -> {ex.GetType().Name}: {ex.Message}");
             ShowError(message);
             SetStatus("连接失败", "ErrBrush");
+
+            // 认证失败且刚才用的是「记住的密码」：那份密码已经是错的，
+            // 留着只会让下次连接继续用旧密码失败，用户还以为记录删不掉。
+            // 清掉它，并在 finally 之后自动重连一次——重连时存储已空，
+            // 认证回调会弹出输入框，用户直接就能改密码。
+            //
+            // 为什么不能在这里直接重连：_connecting 此刻仍是 true，
+            // ConnectAsync 开头的守卫会把它当成「用户点取消」。
+            if (RfbErrorText.IsAuthenticationFailure(ex.Message) && _usedRememberedCredential)
+            {
+                CredentialStore.Forget(server);
+                _usedRememberedCredential = false;
+                _repromptAuthAfterFailure = true;
+                _rememberedPasswordRejected = true;
+            }
         }
         finally
         {
@@ -651,6 +683,17 @@ public partial class MainWindow : Window
             _authAddress = "";
             if (_closeWhenIdle) Close();
         }
+
+        // 必须在 finally 之后：那时 _connecting 已经复位，守卫才放行。
+        //
+        // 重连前先记下要连的地址：用户可能在这个空档里关窗或改成
+        // 别的服务器，那样就不该再按旧地址自动重连。
+        // 不弹 ShowInfo——下一轮 ConnectAsync 开头的 ClearError 会立刻
+        // 把它清掉，用户只会看到闪一下；原因改由认证面板的说明文字讲。
+        bool reprompt = _repromptAuthAfterFailure && !_closeWhenIdle
+                        && string.Equals(ServerInput.Text.Trim(), server, StringComparison.Ordinal);
+        _repromptAuthAfterFailure = false;
+        if (reprompt) await ConnectAsync();
     }
 
     /// <summary>
@@ -674,6 +717,9 @@ public partial class MainWindow : Window
         if (CredentialStore.Load(address) is not { } saved) return null;
 
         _credentialRetried = true;
+        // 记一笔「这次是自动用的旧密码」：认证失败后才知道该清掉它并
+        // 重新弹框让用户改，而不是拿同一份错密码反复试。
+        _usedRememberedCredential = true;
         return saved;
     }
 
@@ -704,6 +750,14 @@ public partial class MainWindow : Window
             AuthPassword.Clear();
             AuthError.Text = "";
             AuthError.Visibility = Visibility.Collapsed;
+            // 上一轮「记住的密码」被拒才走到这里：说清原因，否则突然
+            // 弹出登录框，用户会以为是别的问题（比如网络）。
+            if (_rememberedPasswordRejected)
+            {
+                _rememberedPasswordRejected = false;
+                AuthCaption.Text = "之前记住的密码已被服务器拒绝，已清除。请重新输入正确的密码。\n"
+                                   + AuthCaption.Text;
+            }
             AuthPanel.Visibility = Visibility.Visible;
             // 认证面板在地址栏下面展开，会把主区挤小。撑高窗口，
             // 让「密码框 + 记住密码 + 按钮」完整可见，不用手动拉。
@@ -1918,12 +1972,20 @@ public partial class MainWindow : Window
         }
         _deleted = removed;
         _selected = null;
+        // 删除记录必须连带清掉「记住的密码」。
+        //
+        // 为什么：用户删记录的动机多半就是「这条连不上了，重来一次」。
+        // 只删历史的话，下次输入同一地址，认证阶段仍会自动拿旧密码去试，
+        // 又被服务器拒绝——表现成「删了还是连不上，而且没地方改密码」。
+        // 放在 SaveHistorySafe 之后：保存失败会走上面的回滚分支，
+        // 那时密码不该被动过。
+        CredentialStore.Forget(removed.Host);
         // 删除成功必须收起面板：此时 _selected 已被 RefreshHistory 改成
         // 下一条记录，而 DeletePanel 还开着——用户再点一次「删除」就会
         // 删掉下一条，且没有二次确认。这是数据丢失级风险。
         DeletePanel.Visibility = Visibility.Collapsed;
         RefreshHistory();
-        Notice("记录已删除，可以撤销这次删除。", true);
+        Notice("记录已删除（同时清除了这条记录记住的密码），可以撤销这次删除。", true);
     }
     private HistoryEntry RestoreEntry(HistoryEntry entry)
     {

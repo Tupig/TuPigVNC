@@ -30,10 +30,12 @@
 #define errorNumber errno
 #define closesocket close
 #include <sys/socket.h>
+#include <sys/select.h>
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
 #include <netdb.h>
 #include <errno.h>
+#include <fcntl.h>
 #endif
 
 #include <assert.h>
@@ -121,6 +123,117 @@ static bool isAllSpace(const char *string) {
     string++;
   }
   return true;
+}
+
+/* 把 socket 切到非阻塞 / 阻塞模式。非阻塞 connect 需要它。 */
+static bool setNonBlocking(int sock, bool nonBlocking)
+{
+#ifdef WIN32
+  u_long mode = nonBlocking ? 1 : 0;
+  return ioctlsocket(sock, FIONBIO, &mode) == 0;
+#else
+  int flags = fcntl(sock, F_GETFL, 0);
+  if (flags < 0)
+    return false;
+  if (nonBlocking)
+    flags |= O_NONBLOCK;
+  else
+    flags &= ~O_NONBLOCK;
+  return fcntl(sock, F_SETFL, flags) == 0;
+#endif
+}
+
+/* 可中断的 TCP 建连。
+   返回 0 成功；否则返回错误码（posix / win32 错误号）。
+
+   为什么不用阻塞 connect：SYN 重传期间（对端不可达、防火墙静默丢包）
+   阻塞 connect 会卡住十几到二十几秒，这期间调用方的「取消」按钮完全
+   没反应——sock_ 还没赋值，requestStop() 里的 shutdown 也拿不到 fd。
+   改成非阻塞 connect + 100ms 轮询，stopFlag 一置位就立刻放弃。 */
+static int connectInterruptible(int sock, const struct sockaddr *addr,
+                                socklen_t addrlen,
+                                const std::atomic<bool> *stopFlag)
+{
+  if (stopFlag == nullptr) {
+    /* 没有停止标志就保持原来的阻塞语义，避免给其他调用方引入行为变化。 */
+    if (::connect(sock, addr, addrlen) == 0)
+      return 0;
+    return errorNumber;
+  }
+
+  if (!setNonBlocking(sock, true))
+    return errorNumber;
+
+  int err = 0;
+  if (::connect(sock, addr, addrlen) != 0) {
+    err = errorNumber;
+#ifdef WIN32
+    const int inProgress = WSAEWOULDBLOCK;
+#else
+    const int inProgress = EINPROGRESS;
+#endif
+    if (err != inProgress) {
+      setNonBlocking(sock, false);
+      return err;
+    }
+
+    /* 连上了还是失败了？只看可写事件；失败原因从 SO_ERROR 取。 */
+    while (!stopFlag->load()) {
+      fd_set wfds;
+      FD_ZERO(&wfds);
+      FD_SET(static_cast<decltype(sock)>(sock), &wfds);
+
+      struct timeval tv;
+      tv.tv_sec = 0;
+      tv.tv_usec = 100000;   /* 100ms：取消的最长响应延迟 */
+
+      int n = select(sock + 1, nullptr, &wfds, nullptr, &tv);
+      if (n < 0) {
+        err = errorNumber;
+#ifdef WIN32
+        if (err == WSAEINTR)
+          continue;
+#else
+        if (err == EINTR)
+          continue;
+#endif
+        setNonBlocking(sock, false);
+        return err;
+      }
+      if (n == 0)
+        continue;   /* 超时：回到循环顶部检查停止标志 */
+
+      int soError = 0;
+      socklen_t len = sizeof(soError);
+      if (getsockopt(sock, SOL_SOCKET, SO_ERROR,
+                     reinterpret_cast<char *>(&soError), &len) != 0) {
+        err = errorNumber;
+        setNonBlocking(sock, false);
+        return err;
+      }
+      if (soError != 0) {
+        setNonBlocking(sock, false);
+        return soError;
+      }
+      break;   /* 连上了 */
+    }
+
+    /* 循环因停止标志退出：用一个明确的错误码报告「被取消」。
+       调用方（VncSession::connectTo）不需要区分，界面侧会在
+       Connect 返回后检查取消令牌。 */
+    if (stopFlag->load()) {
+      setNonBlocking(sock, false);
+#ifdef WIN32
+      return WSAEINTR;
+#else
+      return EINTR;
+#endif
+    }
+  }
+
+  /* 后续协议读写必须回到阻塞模式，否则 FdInStream 会读到 EAGAIN。 */
+  setNonBlocking(sock, false);
+  return 0;
 }
 
 void network::getHostAndPort(const char* hi, std::string* host,
@@ -222,7 +335,8 @@ TcpSocket::TcpSocket(int sock) : Socket(sock)
   enableNagles(false);
 }
 
-TcpSocket::TcpSocket(const char *host, int port)
+TcpSocket::TcpSocket(const char *host, int port,
+                     const std::atomic<bool> *stopFlag)
 {
   int sock, err, result;
   struct addrinfo *ai, *current, hints;
@@ -283,17 +397,17 @@ TcpSocket::TcpSocket(const char *host, int port)
     }
 
   /* Attempt to connect to the remote host */
-    while ((result = connect(sock, &sa.u.sa, salen)) == -1) {
-      err = errorNumber;
-#ifndef WIN32
-      if (err == EINTR)
-        continue;
-#endif
+    result = connectInterruptible(sock, &sa.u.sa, salen, stopFlag);
+    if (result != 0) {
+      err = result;
       vlog.debug("Failed to connect to address %s port %d: %d",
                  ntop, port, err);
       closesocket(sock);
       sock = -1;
-      break;
+      /* 停止标志已置位：后面的地址也不用再试了，直接收工，
+         否则多地址（IPv4+IPv6）时会一个个等下去。 */
+      if (stopFlag != nullptr && stopFlag->load())
+        break;
     }
 
     if (result == 0)

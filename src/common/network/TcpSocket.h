@@ -38,6 +38,7 @@
 #include <netinet/in.h> /* for struct sockaddr_in */
 #endif
 
+#include <atomic>
 #include <list>
 #include <string>
 
@@ -57,7 +58,14 @@ namespace network {
   class TcpSocket : public Socket {
   public:
     TcpSocket(int sock);
-    TcpSocket(const char *name, int port);
+    /* stopFlag 非空时，TCP 建连走非阻塞模式并每 100ms 检查一次，
+       置位后立刻放弃连接。默认 nullptr 保持原阻塞语义。
+
+       为什么需要：阻塞 connect() 卡在 SYN 重传时（对端不可达、防火墙
+       丢包）任何用户操作都打断不了，Windows 上要干等约 21 秒。
+       界面上的「取消」于是毫无反应。 */
+    TcpSocket(const char *name, int port,
+              const std::atomic<bool> *stopFlag = nullptr);
 
     const char* getPeerAddress() override;
     const char* getPeerEndpoint() override;

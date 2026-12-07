@@ -168,7 +168,12 @@ bool VncSession::connectTo(const char* host, int port, std::string* error)
       sock_ = nullptr;
     }
 
-    auto* tcp = new network::TcpSocket(host, port);
+    /* 传入停止标志：TCP 建连走非阻塞模式，取消按钮立刻生效。
+       不传的话对端不可达时这里会阻塞二十几秒，期间
+       vnc_request_stop 拿不到 socket（sock_ 还没赋值），界面卡死。
+       停止标志的清零仍由 startLoop() 负责（复用句柄重连时）：
+       这里不能清，否则「connect 前用户已取消」会被吞掉。 */
+    auto* tcp = new network::TcpSocket(host, port, &stop_);
     /* TCP 保活：检测半开连接（网络闪断、NAT 超时）。 */
     tcp->enableKeepAlive(true);
     sock_ = tcp;
