@@ -39,6 +39,15 @@ internal sealed class SessionPlayer : IDisposable
     /// <summary>播放到一块帧变化时触发。像素是 BGRX，w*h*4 字节。</summary>
     public event Action<int, int, int, int, byte[]>? OnFrame;
 
+    /// <summary>
+    /// 请求清空整帧缓冲（拖动进度条时用）。
+    ///
+    /// 为什么需要：录像只存脏矩形，跳到任意位置都必须先擦干净再重放，
+    /// 否则上一次的画面会残留在没被新脏区覆盖的地方。回放侧收到这个
+    /// 事件后把画布涂黑（或填成背景色）即可。
+    /// </summary>
+    public event Action? OnClear;
+
     /// <summary>播放到鼠标事件时触发。</summary>
     public event Action<int, int, int>? OnPointer;
 
@@ -63,6 +72,15 @@ internal sealed class SessionPlayer : IDisposable
     public int RecordCount => _records.Count;
 
     public bool IsPlaying => _playing;
+
+    /// <summary>
+    /// 录像是否因超过内存上限被截断（后半段没有画面）。
+    ///
+    /// 真实录像的帧数据超过 500MB 时，只能保留前面的帧、跳过后面的，
+    /// 否则整台机器内存被吃爆。跳过的部分回放出来是黑的，界面必须
+    /// 明确告诉用户「这是限额导致的，不是录像本身坏了」。
+    /// </summary>
+    public bool Truncated { get; private set; }
 
     /// <summary>从当前位置开始播放。重复调用无副作用。</summary>
     public void Play()
@@ -103,7 +121,13 @@ internal sealed class SessionPlayer : IDisposable
     }
 
     /// <summary>
-    /// 跳到指定位置（毫秒），不触发中间记录。
+    /// 跳到指定位置（毫秒）。
+    ///
+    /// **会重建画面**：录像只存脏矩形，不管往前拖还是往后拖，都不能
+    /// 只挪下标——那样画面还停在上一次的位置，时间轴却已经跑了，两边
+    /// 对不上。正确做法是：先通知调用方清空整帧缓冲（<see cref="OnClear"/>），
+    /// 再把 0 到目标时间之间的所有**帧记录**重放一遍。只重放帧，不重放
+    /// 鼠标/键盘——那些是转瞬即逝的事件，补发一遍没有意义。
     /// </summary>
     /// <param name="resumePlaying">
     /// 是否在跳转后进入播放态。默认 true（调用方主动 seek 通常是想继续播）；
@@ -115,16 +139,22 @@ internal sealed class SessionPlayer : IDisposable
     {
         if (_disposed) return;
         ulong target = (ulong)Math.Max(0, positionMs.TotalMilliseconds);
-        // 找到第一条时间戳 >= target 的记录，从那里继续。
-        // 用二分查找：拖动进度条是热路径，几万条记录时 FindIndex
-        // 每次 O(n) 扫描，拖动时会明显卡顿。
-        int lo = 0, hi = _records.Count;
-        while (lo < hi)
+
+        // 1) 清空整帧缓冲：回放侧把画布涂黑，避免旧内容残留。
+        OnClear?.Invoke();
+
+        // 2) 从头重放到目标时间，只补帧记录。
+        //    二分查找只用来定位下标，真正的画面重建必须从头走。
+        //    几万条记录 × 纯内存拷贝，拖动时也能接受；RecordFrame 本身
+        //    就是热路径，这里不做额外分配。
+        int lo = 0;
+        while (lo < _records.Count && _records[lo].TimestampMs <= target)
         {
-            int mid = lo + (hi - lo) / 2;
-            if (_records[mid].TimestampMs < target) lo = mid + 1;
-            else hi = mid;
+            if (_records[lo] is FrameRecord f)
+                OnFrame?.Invoke(f.X, f.Y, f.Width, f.Height, f.Pixels);
+            lo++;
         }
+
         _next = lo;
         _playing = resumePlaying;
     }
@@ -231,8 +261,13 @@ internal sealed class SessionPlayer : IDisposable
                     // 内存限额：全屏视频每帧十几 MB，几百帧就吃爆内存。
                     // 超限后只跳过后面的帧记录（时间轴/事件仍完整），
                     // 总比 OutOfMemory 把回放整个搞挂强。
+                    //
+                    // **必须留下痕迹**：静默跳过后时间轴还在走、画面却
+                    // 停住了，用户会以为录像本身就是这样，不会想到是内存
+                    // 限额。置位 <see cref="Truncated"/> 让界面能明确提示。
                     if (_frameBytes + pixelBytes > MaxFrameMemory)
                     {
+                        Truncated = true;
                         stream.Seek(pixelBytes, SeekOrigin.Current);
                         break;
                     }

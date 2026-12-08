@@ -62,14 +62,43 @@ internal readonly record struct EncodingSettings(
         return new EncodingSettings(preferred, compress, quality, allowJpeg, autoSelect, customCompression);
     }
 
-    /// <summary>只接受单个 0–9 字符；其他情况一律视为未设置。</summary>
+    /// <summary>
+    /// 解析 0–9 的等级；其他情况一律视为未设置。
+    ///
+    /// 必须和 <see cref="VncConfiguration"/> 的 ParseInteger 保持同一套语法：
+    /// 原生用 strtol(base 0)，所以 <c>0x5</c>、<c>05</c>、<c>+3</c> 都是合法写法。
+    /// 原来只认「单个十进制数字」，导入别人写 <c>CompressLevel=0x5</c> 的配置时
+    /// 校验通过、实际却当成未设置发给核心——用户指定的压缩等级静默失效。
+    /// </summary>
     private static int ClampLevel(string? value)
     {
         if (value is null) return Disabled;
         string trimmed = value.Trim();
-        return trimmed.Length == 1 && trimmed[0] is >= '0' and <= '9'
-            ? trimmed[0] - '0'
-            : Disabled;
+        if (trimmed.Length == 0) return Disabled;
+
+        int offset = trimmed[0] is '+' or '-' ? 1 : 0;
+        if (trimmed.Length <= offset) return Disabled;
+
+        int radix = 10;
+        if (trimmed.Length > offset + 1 && trimmed[offset] == '0')
+        {
+            char next = trimmed[offset + 1];
+            if (next is 'x' or 'X') { radix = 16; offset += 2; }
+            else { radix = 8; offset += 1; }
+        }
+        if (trimmed.Length <= offset) return Disabled;
+
+        string digits = trimmed[offset..];
+        int parsed;
+        try
+        {
+            parsed = Convert.ToInt32(digits, radix);
+        }
+        catch (FormatException) { return Disabled; }
+        catch (OverflowException) { return Disabled; }
+
+        if (trimmed[0] == '-') parsed = -parsed;
+        return parsed is >= 0 and <= 9 ? parsed : Disabled;
     }
 
     /// <summary>

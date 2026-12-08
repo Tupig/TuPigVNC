@@ -290,10 +290,17 @@ internal sealed class SharingService : IDisposable
     /// </summary>
     /// <param name="targetDir">导出目录，不存在会自动建。</param>
     /// <returns>null 成功，否则中文错误说明。</returns>
-    public static string? ExportPortable(string targetDir)
+    public static string? ExportPortable(string targetDir, int port = 5900,
+                                        string password = "")
     {
         if (string.IsNullOrWhiteSpace(targetDir))
             return "导出目录为空。";
+        if (port is < 1 or > 65535)
+            return "端口必须在 1–65535 之间。";
+        // VNC 传统认证只认 8 字节，超长要在导出前就拒绝，
+        // 否则脚本能生成、对方双击后才在认证阶段炸。
+        if (System.Text.Encoding.UTF8.GetByteCount(password) > 8)
+            return "VNC 访问密码最多 8 个字节（英文 8 位 / 中文 2-3 位）。";
 
         string source = Path.Combine(AppContext.BaseDirectory, ServerExecutable);
         if (!File.Exists(source))
@@ -313,8 +320,21 @@ internal sealed class SharingService : IDisposable
             // 中文的 UTF-8 字节被当 GBK 解码会错位，重的会让 cmd 卡死，
             // 轻的让 echo 全是乱码。要显示中文只能用 chcp 65001 + 纯
             // ASCII 之外的非常规手段，不值得——中文说明放单独的 .txt。
+            // 密码已经在导出时确定并混淆好，直接写进脚本。
+            //
+            // 为什么不能像原来那样写死 SecurityTypes=None：说明文件教用户
+            // 「给 PortNumber 后面加 Password=你的密码」，但 SecurityTypes=None
+            // 会让服务端用 SSecurityNone——processMsg 直接 return true，
+            // 密码参数**完全不被读取**。用户以为设了密码，实际整个局域网
+            // 都能连。这是会让人误判安全状态的问题，必须修。
+            //
+            // 服务端要的是 DES 混淆后的十六进制串（ObfuscatePassword），
+            // 普通用户算不出来，所以只能在导出时算好写进脚本。
+            string authArg = string.IsNullOrEmpty(password)
+                ? "SecurityTypes=None"
+                : $"Password={ObfuscatePassword(password)}";
             string startScript = Path.Combine(targetDir, "启动共享.bat");
-            File.WriteAllText(startScript, """
+            File.WriteAllText(startScript, $"""
                 @echo off
                 rem TuPigVNC portable server launcher.
                 rem Keep this file pure ASCII - see project rules.
@@ -323,12 +343,12 @@ internal sealed class SharingService : IDisposable
                 echo ========================================
                 echo.
                 echo Minimize this window. Do not close it.
-                echo Remote side connects to  YOUR-IP:5900
+                echo Remote side connects to  YOUR-IP:{port}
                 echo (find your IP on the Sharing page)
                 echo.
                 echo Closing this window stops sharing.
                 echo.
-                "%~dp0TuPigVNCServer.exe" -noconsole PortNumber=5900 SecurityTypes=None
+                "%~dp0TuPigVNCServer.exe" -noconsole PortNumber={port} {authArg}
                 """, new UTF8Encoding(false));
 
             // 说明文件：写清楚怎么用、有什么限制。
@@ -355,9 +375,12 @@ internal sealed class SharingService : IDisposable
 
                 安全
                 ----
-                默认不设密码，局域网内任何人都能连。
-                要设密码：在「启动共享.bat」里给 PortNumber 后面加
-                Password=你的密码（最多 8 个字节）。
+                导出时「本机共享」页上填了密码，脚本里就带了密码；
+                没填就是无密码开放，局域网内任何人都能连。
+                想改密码：在「本机共享」页填好新密码，重新导出一次。
+
+                注意：这个密码只是 VNC 认证口令，不加密传输内容。
+                需要真正安全请用 TuPigVNC 的 TLS/X.509 连接方式。
                 """, new UTF8Encoding(false));
 
             return null;

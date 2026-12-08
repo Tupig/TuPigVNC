@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 
 namespace TuPigVNC.Wpf.Services;
 
@@ -79,13 +80,13 @@ internal static class RemoteDeployService
         try
         {
             // 第 2 步：PowerShell 优先。
-            var info = ProbeViaPowerShell(host, limit);
+            var info = ProbeViaPowerShell(host, limit, username, password);
 
             // 第 3 步：PowerShell 是「工具不可用」时，回退 wmic。
             // 凭据错误这类业务失败换工具也没用，直接返回。
             if (!info.Reachable && IsToolingFailure(info.Error))
             {
-                var fallback = ProbeViaWmic(host, limit);
+                var fallback = ProbeViaWmic(host, limit, username, password);
                 if (fallback.Reachable) return fallback;
             }
 
@@ -211,10 +212,20 @@ internal static class RemoteDeployService
             // 安装目录只有管理员可写，从一开始就落那儿。
             string remoteInstall = @"C:\Program Files\TuPigVNC";
             string remoteInstallExe = Path.Combine(remoteInstall, "TuPigVNCServer.exe");
+            // 写文件必须走 UNC，读回来 / 交给远端 cmd 用要的是**远端**路径。
+            //
+            // 原来只有 copy 用了 UNC，脚本却写到本机的 C:\Program Files\TuPigVNC
+            // 再让远端 cmd /c 去执行——远端根本没有那个文件。表现是「复制被控端 ✓
+            // / 远程执行 ✗」，报错还是「系统找不到指定的路径」，完全指不到真正原因。
+            // 本机没有管理员权限时还会更早地在 Directory.CreateDirectory 上炸掉。
+            //
+            // 两个路径必须分开维护：uncDir 用于本机文件 API，
+            // remoteInstall 只作为字符串拼进远端的 binPath / 脚本路径。
+            string uncDir = $@"\\{host}\C$\Program Files\TuPigVNC";
             try
             {
-                Directory.CreateDirectory($@"\\{host}\C$\Program Files\TuPigVNC");
-                File.Copy(localExe, $@"\\{host}\C$\Program Files\TuPigVNC\TuPigVNCServer.exe",
+                Directory.CreateDirectory(uncDir);
+                File.Copy(localExe, Path.Combine(uncDir, "TuPigVNCServer.exe"),
                     overwrite: true);
                 Record("复制被控端", true, remoteInstallExe);
             }
@@ -258,6 +269,13 @@ internal static class RemoteDeployService
             // 原来那行 `Replace("\"", "\\\"")` 是错的假设（当前恰好
             // 不含引号才没炸），直接去掉。
             // exe 已经在第 1 步拷到安装目录，脚本里不再重复 copy。
+            //
+            // **结果必须落盘**：CIM 的 Win32_Process.Create 只回报「进程
+            // 起来了」，exit /b 2/3 这些脚本内部错误码它拿不到。不写结果
+            // 文件的话，sc create 失败也会显示「安装并启动服务 ✓」，
+            // 用户以为装好了、实际一条连接都连不上。脚本把退出码写到
+            // 同目录的 install.result，外层读回来判断。
+            string remoteResultFile = Path.Combine(remoteInstall, "install.result");
             string script = $"""
                 @echo off
                 setlocal
@@ -266,8 +284,21 @@ internal static class RemoteDeployService
                 rem "sc create" would then fail with 1072/1073 on redeploy.
                 sc stop "{SharingService.ServiceName}" >nul 2>&1
                 sc query "{SharingService.ServiceName}" >nul 2>&1 && sc delete "{SharingService.ServiceName}" >nul 2>&1
-                sc create "{SharingService.ServiceName}" DisplayName= "TuPigVNC Server" start= auto binPath= "{binPath}" >nul || exit /b 2
-                sc start "{SharingService.ServiceName}" >nul || exit /b 3
+                rem NOTE: "echo 2> file" is NOT what it looks like - cmd parses
+                rem "2>" as a stderr redirect, so the file ends up empty and the
+                rem outer reader sees "no result". Put the redirect BEFORE echo
+                rem so the digit is a word: "> file echo 2".
+                sc create "{SharingService.ServiceName}" DisplayName= "TuPigVNC Server" start= auto binPath= "{binPath}" >nul
+                if errorlevel 1 (
+                    > "{remoteResultFile}" echo 2
+                    exit /b 2
+                )
+                sc start "{SharingService.ServiceName}" >nul
+                if errorlevel 1 (
+                    > "{remoteResultFile}" echo 3
+                    exit /b 3
+                )
+                > "{remoteResultFile}" echo 0
                 exit /b 0
                 """;
 
@@ -282,9 +313,11 @@ internal static class RemoteDeployService
             string remoteScript = Path.Combine(remoteInstall, "install.bat");
             try
             {
-                // 先确保目录存在（copy 那步可能还没跑，虽然上面 mkdir 了）。
-                Directory.CreateDirectory(remoteInstall);
-                File.WriteAllText(remoteScript, script, new UTF8Encoding(false));
+                // 写盘走 UNC（本机文件 API 只认这个），目录上面已经建过，
+                // 这里再建一次是幂等的。
+                Directory.CreateDirectory(uncDir);
+                File.WriteAllText(Path.Combine(uncDir, "install.bat"), script,
+                    new UTF8Encoding(false));
                 // 批处理文件用 GBK 更保险（中文路径/显示名），
                 // 但脚本里没有中文内容时 UTF-8 无 BOM 也能跑。
             }
@@ -296,19 +329,49 @@ internal static class RemoteDeployService
             Record("写入安装脚本", true, "install.bat");
 
             // ---- 3. 远程执行脚本 ----
+            // CIM 只保证「进程创建成功」，脚本退出码拿不到。先去远端的结果
+            // 文件（清掉旧的），执行完再读回来——这样 sc create / sc start
+            // 失败才不会被报成成功。
+            try { File.Delete(Path.Combine(uncDir, "install.result")); }
+            catch { /* 不存在是正常情况 */ }
+
             var exec = RunRemote(host, "cmd.exe", new[] { "/c", remoteScript },
                                  TimeSpan.FromMinutes(2), username, password);
-            string stepName = exec.ExitCode switch
+            if (exec.ExitCode != 0)
+            {
+                Record("远程执行", false, exec.Detail);
+                return steps;
+            }
+
+            // 等到结果文件出现（远端进程是异步起的，可能还没写完）。
+            int scriptCode = -1;
+            for (int i = 0; i < 60; i++)
+            {
+                try
+                {
+                    if (File.Exists(Path.Combine(uncDir, "install.result")))
+                    {
+                        string text = File.ReadAllText(Path.Combine(uncDir, "install.result")).Trim();
+                        if (int.TryParse(text, out int parsed)) { scriptCode = parsed; break; }
+                    }
+                }
+                catch { /* 文件正被写，下一轮再读 */ }
+                Thread.Sleep(500);
+            }
+
+            string stepName = scriptCode switch
             {
                 0 => "安装并启动服务",
-                1 => "安装并启动服务",
                 2 => "注册服务",
                 3 => "启动服务",
                 _ => "远程执行",
             };
-            if (exec.ExitCode != 0)
+            if (scriptCode != 0)
             {
-                Record(stepName, false, exec.Detail);
+                Record(stepName, false, scriptCode < 0
+                    ? "远端脚本没有写出执行结果（可能被杀毒软件拦截，或进程没跑起来）。"
+                    : $"远端脚本返回错误码 {scriptCode}。请确认账号有管理员权限，"
+                      + "且对方的「Server」服务没有被组策略禁用。");
                 return steps;
             }
             Record("安装并启动服务", true, $"监听端口 {port}");
@@ -320,7 +383,9 @@ internal static class RemoteDeployService
             // （原来 Record(..., true, ...) 把失败也写成成功，用户看不到）。
             try
             {
-                File.Delete(remoteScript);
+                // 同 write：本机 File API 必须用 UNC，remoteScript 是远端路径。
+                File.Delete(Path.Combine(uncDir, "install.bat"));
+                File.Delete(Path.Combine(uncDir, "install.result"));
                 Record("清理安装脚本", true, "已删除");
             }
             catch (Exception ex)
@@ -511,20 +576,38 @@ internal static class RemoteDeployService
     // ============================================================
 
     /// <summary>PowerShell + CIM 探测（首选）。</summary>
-    private static RemoteSystemInfo ProbeViaPowerShell(string host, TimeSpan limit)
+    private static RemoteSystemInfo ProbeViaPowerShell(string host, TimeSpan limit,
+                                                      string username, string password)
     {
+        // 凭据必须走 PSCredential：SMB 会话只对文件共享生效，
+        // CIM 走 DCOM/RPC，用的是**进程令牌**，不会继承 SMB 凭据。
+        // 不传的话，本机登录账号不是对方管理员时探测必然 Access denied——
+        // 而拷文件那步（走 SMB）却成功，用户看到「复制 ✓ / 探测 ✗」的
+        // 割裂现象，还以为填的账号密码不对。
         const string script = """
             $ErrorActionPreference = 'Stop'
             try {
-                $os = Get-CimInstance -ComputerName $env:TUPIGVNC_HOST -ClassName Win32_OperatingSystem -ErrorAction Stop |
-                      Select-Object -First 1
-                [ordered]@{
-                    ok          = $true
-                    Caption     = [string]$os.Caption
-                    Version     = [string]$os.Version
-                    Arch        = [string]$os.OSArchitecture
-                    ProductType = [int]$os.ProductType
-                } | ConvertTo-Json -Compress
+                $opt = New-CimSessionOption -Protocol Dcom
+                if ($env:TUPIGVNC_USER) {
+                    $sec = ConvertTo-SecureString $env:TUPIGVNC_PASS -AsPlainText -Force
+                    $cred = New-Object System.Management.Automation.PSCredential($env:TUPIGVNC_USER, $sec)
+                    $sess = New-CimSession -ComputerName $env:TUPIGVNC_HOST -Credential $cred `
+                        -SessionOption $opt -ErrorAction Stop
+                } else {
+                    $sess = New-CimSession -ComputerName $env:TUPIGVNC_HOST `
+                        -SessionOption $opt -ErrorAction Stop
+                }
+                try {
+                    $os = Get-CimInstance -CimSession $sess -ClassName Win32_OperatingSystem `
+                        -ErrorAction Stop | Select-Object -First 1
+                    [ordered]@{
+                        ok          = $true
+                        Caption     = [string]$os.Caption
+                        Version     = [string]$os.Version
+                        Arch        = [string]$os.OSArchitecture
+                        ProductType = [int]$os.ProductType
+                    } | ConvertTo-Json -Compress
+                } finally { Remove-CimSession $sess -ErrorAction SilentlyContinue }
             } catch {
                 [ordered]@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress
             }
@@ -533,7 +616,12 @@ internal static class RemoteDeployService
         var result = RunTool(ResolveTool("powershell.exe"),
             new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                     "-Command", script },
-            new Dictionary<string, string> { ["TUPIGVNC_HOST"] = host },
+            new Dictionary<string, string>
+            {
+                ["TUPIGVNC_HOST"] = host,
+                ["TUPIGVNC_USER"] = username,
+                ["TUPIGVNC_PASS"] = password,
+            },
             limit);
 
         if (result.Timeout)
@@ -551,11 +639,17 @@ internal static class RemoteDeployService
     }
 
     /// <summary>wmic 兜底探测（PowerShell 不可用时）。</summary>
-    private static RemoteSystemInfo ProbeViaWmic(string host, TimeSpan limit)
+    private static RemoteSystemInfo ProbeViaWmic(string host, TimeSpan limit,
+                                                string username, string password)
     {
-        var result = RunTool(ResolveTool("wmic.exe"),
-            new[] { $"/node:\"{host}\"", "os", "get",
-                    "Caption,Version,OSArchitecture,ProductType", "/format:list" },
+        var args = new List<string> { $"/node:\"{host}\"" };
+        // 同 CIM：wmic 的凭据只能走命令行参数，SMB 会话不通用。
+        if (!string.IsNullOrEmpty(username)) args.Add($"/user:\"{username}\"");
+        if (!string.IsNullOrEmpty(password)) args.Add($"/password:\"{password}\"");
+        args.AddRange(new[] { "os", "get",
+                              "Caption,Version,OSArchitecture,ProductType", "/format:list" });
+
+        var result = RunTool(ResolveTool("wmic.exe"), args.ToArray(),
             new Dictionary<string, string>(),
             limit);
 

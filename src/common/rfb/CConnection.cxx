@@ -160,6 +160,43 @@ void CConnection::setFramebuffer(ModifiablePixelBuffer* fb)
 void CConnection::initialiseProtocol()
 {
   state_ = RFBSTATE_PROTOCOL_VERSION;
+
+  /* 重连时必须把「上一轮协商出来的能力」全部清掉。
+     只改 state_ 不够：同一个 CConnection 对象在 vnc_stop 之后可以
+     再次 connectTo，而 continuousUpdates / firstUpdate 这些是**服务器
+     能力**，属于旧连接。带着它们去连新服务器，会出现：
+       · 旧服务器开了连续更新 → continuousUpdates=true，
+         新服务器还没协商、也没收到 EnableContinuousUpdates 请求，
+         而 requestNewUpdate() 里 `forceNonincremental || !continuousUpdates`
+         判断为假 → **一个 FramebufferUpdateRequest 都不发**，
+         双方互相等，画面永远不来。
+       · firstUpdate=false 会让第一次 framebufferUpdateEnd 跳过
+         「启用连续更新」的握手，行为和新连接不一致。
+     这些都是「连上了但没画面」的经典死法，排查时完全看不出原因。 */
+  firstUpdate = true;
+  pendingUpdate = false;
+  continuousUpdates = false;
+  forceNonincremental = true;
+  pendingPFChange = false;
+  formatChange = false;
+  encodingChange = false;
+  audioRequested = false;
+
+  /* 服务器声明的能力也必须重置：新服务器不一定支持光标、桌面尺寸、
+     音频、连续更新，沿用旧值会让客户端发出对方不认的消息。 */
+  supportsLocalCursor = false;
+  supportsCursorPosition = false;
+  supportsDesktopResize = false;
+  supportsLEDState = false;
+  supportsAudio = false;
+  server.supportsQEMUAudio = false;
+  server.supportsContinuousUpdates = false;
+
+  /* 剪贴板状态同理：旧会话的内容不能带到新会话。 */
+  hasRemoteClipboard = false;
+  hasLocalClipboard = false;
+  unsolicitedClipboardAttempt = false;
+  serverClipboard.clear();
 }
 
 bool CConnection::processMsg()

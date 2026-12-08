@@ -34,6 +34,57 @@ internal static class CredentialStore
     /// </summary>
     private static readonly object Gate = new();
 
+    /// <summary>
+    /// 跨**进程**互斥量。
+    ///
+    /// <see cref="Gate"/> 只在单个进程内有效。两个 TuPigVNC 实例同时
+    /// 给不同服务器记住密码时，可能都从相同旧文件读入、各自原子替换
+    /// 整个文件，后提交的一方把另一方的新凭据覆盖掉。原子替换只保证
+    /// 「不会写出半个文件」，拦不住「整份覆盖丢更新」。
+    ///
+    /// 名字用 Local\ 前缀（只在当前登录会话内可见）——凭据是每用户的，
+    /// 跨会话共享既没必要也扩大攻击面。
+    /// </summary>
+    private const string MutexName = @"Local\TuPigVNC-credentials";
+
+    /// <summary>拿到跨进程锁；失败（超时/异常）时返回 null，调用方退回进程内锁。</summary>
+    private static IDisposable? EnterCrossProcessLock()
+    {
+        Mutex? mutex = null;
+        try
+        {
+            mutex = new Mutex(false, MutexName);
+            if (mutex.WaitOne(TimeSpan.FromSeconds(10)))
+                return new MutexReleaser(mutex);
+            RunLog.Warn("[credentials] 等待跨进程互斥量超时，退回进程内锁");
+        }
+        catch (AbandonedMutexException)
+        {
+            // 上个持有者崩溃，系统把所有权交给本次调用——我们**已经**拿到了。
+            RunLog.Warn("[credentials] 接手上个实例遗留的互斥量");
+            return new MutexReleaser(mutex!);
+        }
+        catch (Exception ex)
+        {
+            RunLog.Warn($"[credentials] 获取跨进程互斥量失败：{ex.GetType().Name}");
+        }
+        mutex?.Dispose();
+        return null;
+    }
+
+    private sealed class MutexReleaser : IDisposable
+    {
+        private Mutex? _mutex;
+        public MutexReleaser(Mutex mutex) => _mutex = mutex;
+        public void Dispose()
+        {
+            if (_mutex is null) return;
+            try { _mutex.ReleaseMutex(); } catch { }
+            _mutex.Dispose();
+            _mutex = null;
+        }
+    }
+
     private sealed record Record(string Server, string Username, string Password);
 
     /// <summary>凭据文件路径。始终在用户本地应用数据目录下。</summary>
@@ -64,6 +115,9 @@ internal static class CredentialStore
                 if (encrypted is null) return "加密密码失败；未保存。";
             }
 
+            // 先拿跨进程锁，再拿进程内锁：两个实例才不会被对方的
+            // 「读旧文件 → 改 → 整份写回」覆盖掉。
+            using var crossProcess = EnterCrossProcessLock();
             lock (Gate)
             {
                 string path = FilePath;
@@ -119,6 +173,7 @@ internal static class CredentialStore
         if (string.IsNullOrEmpty(server)) return;
         try
         {
+            using var crossProcess = EnterCrossProcessLock();
             lock (Gate)
             {
                 var records = LoadAll();

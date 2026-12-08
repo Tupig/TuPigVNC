@@ -16,9 +16,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstring>
 #include <list>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -503,6 +505,22 @@ void VncSession::runLoop()
 
     /* 3) 等待网络可读（带超时，兼作停止轮询）。 */
     int fd = sock_->getFd();
+
+    /* POSIX 的 fd_set 是按描述符编号索引的定长位图，fd >= FD_SETSIZE
+       时 FD_SET 会写到栈上数组之外。进程打开的文件较多（大量会话、
+       日志、管道）时就可能踩到。Windows 的 fd_set 是 socket 数组，
+       没有这个问题，所以只在 POSIX 侧退化成「不等待、直接轮询」——
+       反正下面 processNetwork() 本来就会自己判断有没有数据。 */
+#ifndef _WIN32
+    if (fd < 0 || fd >= FD_SETSIZE) {
+      std::this_thread::sleep_for(std::chrono::microseconds(pollTimeoutUsec));
+      if (stop_.load())
+        break;
+      if (!processNetwork())
+        break;
+      continue;
+    }
+#endif
 
     fd_set rfds;
     FD_ZERO(&rfds);

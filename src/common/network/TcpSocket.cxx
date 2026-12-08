@@ -177,17 +177,47 @@ static int connectInterruptible(int sock, const struct sockaddr *addr,
       return err;
     }
 
-    /* 连上了还是失败了？只看可写事件；失败原因从 SO_ERROR 取。 */
+    /* 连上了还是失败了？成功看可写，失败看异常。
+       *****
+       Windows 的非阻塞 connect 成功通过 writefds 通知、**失败通过
+       exceptfds 通知**。只传 wfds 的话，连接被拒（RST）时 select
+       不会返回，会一直超时循环——对端明明立刻拒绝了，我们却要等
+       用户取消或者超时。Windows 的 fd_set 是 socket 数组，同一个
+       句柄可以同时放进两个集合，没有 POSIX 那种编号限制。
+       *****
+       POSIX 侧反过来只认 wfds（可写即可，失败时也是可写），但
+       必须挡住 fd >= FD_SETSIZE 的情况：fd_set 是按描述符编号索引
+       的定长位图，FD_SET 会写到栈上数组之外——进程打开文件较多时
+       直接踩坏栈。超限时退回阻塞 connect（少见，但比崩强）。
+       ***** */
+#ifndef WIN32
+    if (sock >= FD_SETSIZE) {
+      setNonBlocking(sock, false);
+      if (::connect(sock, addr, addrlen) == 0)
+        return 0;
+      return errorNumber;
+    }
+#endif
+
     while (!stopFlag->load()) {
       fd_set wfds;
       FD_ZERO(&wfds);
       FD_SET(static_cast<decltype(sock)>(sock), &wfds);
+#ifdef WIN32
+      fd_set efds;
+      FD_ZERO(&efds);
+      FD_SET(static_cast<decltype(sock)>(sock), &efds);
+#endif
 
       struct timeval tv;
       tv.tv_sec = 0;
       tv.tv_usec = 100000;   /* 100ms：取消的最长响应延迟 */
 
+#ifdef WIN32
+      int n = select(0, nullptr, &wfds, &efds, &tv);
+#else
       int n = select(sock + 1, nullptr, &wfds, nullptr, &tv);
+#endif
       if (n < 0) {
         err = errorNumber;
 #ifdef WIN32

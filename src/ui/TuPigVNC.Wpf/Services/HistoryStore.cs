@@ -178,15 +178,23 @@ internal sealed class HistoryStore
         }
         catch (Exception ex)
         {
-            // 磁盘文件损坏：按原样覆盖写回去（至少能恢复一份可用的），
-            // 但不能因为读失败就整个放弃保存。
-            RunLog.Warn($"[history] 合并时读取磁盘失败，将直接覆盖：{ex.Message}");
-            return;
+            // 读盘失败**必须放弃这次保存**。
+            //
+            // 原来这里 return 之后调用方照常 SaveLocked()，等于拿内存
+            // 里那份旧快照整份覆盖磁盘。共享冲突、磁盘满这类临时错误
+            // 一过，别的实例新增的记录就被永久抹掉，而且 Save 还返回成功。
+            // 宁可这次保存失败（界面如实提示），也不能冒丢数据的风险。
+            RunLog.Warn($"[history] 合并时读取磁盘失败，放弃本次保存：{ex.Message}");
+            throw new IOException($"读取历史文件失败，未保存以免覆盖：{ex.Message}", ex);
         }
         if (disk is null) return;
 
         foreach (var d in disk)
         {
+            // null 元素必须跳过：手工编辑或旧版本可能往数组里写出 null，
+            // Load 那边已经防了，这里不防的话每次保存都抛 NullReference，
+            // 主窗口显示「保存失败」，该文件存在期间历史修改永远落不了盘。
+            if (d is null) continue;
             if (string.IsNullOrEmpty(d.Host)) continue;
 
             // 用户本轮删掉的记录：**不能**从磁盘加回来。

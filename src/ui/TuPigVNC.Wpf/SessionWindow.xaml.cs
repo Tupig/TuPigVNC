@@ -664,6 +664,15 @@ public partial class SessionWindow : Window
             {
                 Path = dialog.FileName,
             };
+            // 先录一张**当前整屏**做底图。
+            //
+            // 录像只存脏矩形（整帧 1080p 一分钟好几个 G）。开始时如果
+            // 只录后续变化，那些从头到尾没动过的区域（壁纸、任务栏、
+            // 静止的窗口）在文件里从来没被写过，回放时是黑的——用户
+            // 中途点录制，回放出来半个屏幕发黑，像是录坏了。
+            // 底图让「第一次出现」的每个像素都有值，之后脏矩形再叠加。
+            if (_frameBuffer is not null)
+                RecordRegion(0, 0, _frameWidth, _frameHeight);
             SetRecordingVisual(true);
             StatusText.Text = "正在录制…再点一次「停止录制」保存。";
         }

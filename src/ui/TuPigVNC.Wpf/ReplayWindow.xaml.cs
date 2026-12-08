@@ -64,8 +64,17 @@ public partial class ReplayWindow : Window
         DurationText.Text = Format(_player.Duration);
         PositionSlider.Maximum = Math.Max(1, _player.Duration.TotalMilliseconds);
 
+        // 超内存限额被截断时必须说出来。否则时间轴照常走、后半段画面
+        // 是黑的，用户会以为录像本身坏了，反复重录同一个文件。
+        if (_player.Truncated)
+        {
+            StatusText.Text = "注意：录像超过 500 MB，只加载了前半段画面，"
+                            + "后面的部分无法回放（时间轴仍完整）。";
+        }
+
         _player.OnFrame += OnFrame;
         _player.OnFinished += OnFinished;
+        _player.OnClear += OnClear;
 
         // 只挂定时器、不自动播放：打开录像应该停在第一帧等用户点播放。
         // OnTick 在 _player 未播放时直接返回，空转无副作用。
@@ -102,6 +111,22 @@ public partial class ReplayWindow : Window
         _bitmap.WritePixels(new Int32Rect(x, y, w, h), _frameBuffer, _stride,
             y * _stride + x * 4);
         EmptyPanel.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// 拖动进度条时清空画布。
+    ///
+    /// 录像只存脏矩形，跳到任意位置前必须把整帧缓冲和位图都擦掉，
+    /// 否则上一次停留的画面会残留在新脏区没盖到的地方——时间轴已经
+    /// 跳过去了，画面却还混着旧内容，看起来像录像坏了。
+    /// </summary>
+    private void OnClear()
+    {
+        if (_closing) return;
+        Array.Clear(_frameBuffer);
+        _bitmap.WritePixels(new Int32Rect(0, 0, _player.Width, _player.Height),
+            _frameBuffer, _stride, 0);
+        EmptyPanel.Visibility = Visibility.Visible;
     }
 
     private void OnFinished()
@@ -240,6 +265,7 @@ public partial class ReplayWindow : Window
         _ticker.Stop();
         _player.OnFrame -= OnFrame;
         _player.OnFinished -= OnFinished;
+        _player.OnClear -= OnClear;
         _player.Dispose();
         base.OnClosed(e);
     }

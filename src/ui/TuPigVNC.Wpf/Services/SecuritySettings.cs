@@ -52,10 +52,20 @@ internal static class SecuritySettings
         // 因为 ne 版本不套 TLS 层。这里按 RSA-AES 统一控制——用户勾了
         // 「RSA-AES」就是要用这套认证，加密与否由 RA2/RA2ne 区分。
         // DH / MSLogonII 只在「无加密 + 用户名密码」时才有意义（原版语义）。
+        //
+        // **RA2 / RA2_256 也必须要求至少选一种认证方式。**
+        // 原来它们无条件 Add，导致「只勾 RSA-AES、所有认证都不勾」也能
+        // 得到非空列表，主窗口那句「至少选择一种认证方式」的校验形同
+        // 虚设——界面显示一个认证都没选，实际却能协商 RA2。
+        // RSA-AES 家族本身就是 VncAuth / Plain 两种认证的加密包装，
+        // 没有认证方式就没有可用的子类型。
         if (encRsa)
         {
-            Add("RA2");
-            Add("RA2_256");
+            if (authVnc || authPlain)
+            {
+                Add("RA2");
+                Add("RA2_256");
+            }
             if (encNone && (authVnc || authPlain)) Add("RA2ne");
             if (encNone && (authVnc || authPlain)) Add("RA2ne_256");
             if (encNone && authPlain)

@@ -1255,7 +1255,13 @@ public partial class MainWindow : Window
         };
         if (dialog.ShowDialog(this) != true) return;
 
-        string? error = SharingService.ExportPortable(dialog.FolderName);
+        // 把共享页上填的密码一起带过去。不传的话导出的是「无密码开放」，
+        // 而用户在界面上明明设了密码——两者不一致会让人误判安全状态。
+        // 端口也用当前填的值，不要写死 5900。
+        int exportPort = int.TryParse(SharePort.Text, out int ep) && ep is > 0 and <= 65535
+            ? ep : 5900;
+        string? error = SharingService.ExportPortable(
+            dialog.FolderName, exportPort, SharePassword.Password);
         if (error is not null)
         {
             ShareNotice.Text = error;
@@ -2919,6 +2925,25 @@ public partial class MainWindow : Window
         }
         if (_draft.DisplayMode == "选定显示器全屏" && _draft.SelectedMonitors.Count == 0)
         { SelectSettingsCategory("显示"); SettingsNotice.Text = "草稿未确认：请至少选择一台显示器。"; return; }
+
+        // 安全类型：加密 × 认证的笛卡尔积。空串代表一个组合都没选，
+        // 这时必须拒绝保存，否则连接阶段会因为「没有任何可用安全类型」失败。
+        //
+        // **必须在任何 Set 之前算好并校验**：原来这段在 try 块中间，
+        // 用户同时改了「仅查看」「编码」等字段再取消所有安全类型时，
+        // 前面那些字段已经写进 _configuration 了，提示却说「草稿未确认」。
+        // 用户以为什么都没保存，实际下次连接用的是半套配置——排查时
+        // 完全对不上。先校验、后写盘，失败就是零改动。
+        string security = SecuritySettings.Build(
+            _draft.EncNone, _draft.EncTls, _draft.EncX509, _draft.EncRsa,
+            _draft.AuthNone, _draft.AuthVnc, _draft.AuthPlain);
+        if (security.Length == 0)
+        {
+            SelectSettingsCategory("安全");
+            SettingsNotice.Text = "草稿未确认：至少选择一种加密方式和一种认证方式，或使用「无加密 + 无认证」。";
+            return;
+        }
+
         // 已接通的字段：仅查看、编码、压缩、JPEG 质量。其余仍在草稿阶段，
         // 提示里必须分开说，不能让用户以为全都生效了。
         var applied = new List<string>();
@@ -2951,17 +2976,7 @@ public partial class MainWindow : Window
             ApplyBool("RemoteResize", _draft.RemoteResize, applied, "同步远程分辨率");
             ApplyBool("Audio", _draft.Audio, applied, "播放服务器音频");
 
-            // 安全类型：加密 × 认证的笛卡尔积。空串代表一个组合都没选，
-            // 这时必须拒绝保存，否则连接阶段会因为「没有任何可用安全类型」失败。
-            string security = SecuritySettings.Build(
-                _draft.EncNone, _draft.EncTls, _draft.EncX509, _draft.EncRsa,
-                _draft.AuthNone, _draft.AuthVnc, _draft.AuthPlain);
-            if (security.Length == 0)
-            {
-                SelectSettingsCategory("安全");
-                SettingsNotice.Text = "草稿未确认：至少选择一种加密方式和一种认证方式，或使用「无加密 + 无认证」。";
-                return;
-            }
+            // security 已在上面校验通过（空串早就 return 了）。
             ApplyString("SecurityTypes", security, applied, "安全类型");
             ApplyString("X509CA", _draft.Ca, applied, "CA 证书");
             ApplyString("X509CRL", _draft.Crl, applied, "证书吊销列表");
@@ -2997,7 +3012,19 @@ public partial class MainWindow : Window
 
         void ApplyBool(string key, bool value, List<string> changed, string label)
         {
-            if ((_configuration.GetBoolean(key) ?? false) == value) return;
+            // 默认值必须和连接时读取的方向**完全一致**，否则「首次关闭」
+            // 这类操作会被当成「没变化」直接丢掉。
+            //
+            // 具体场景：配置里没有 AcceptClipboard 这个键时，
+            //   连接时读的是  GetBoolean("AcceptClipboard") ?? true  → 开
+            //   这里原来读的是 GetBoolean(key) ?? false               → 关
+            // 用户在设置页取消勾选（期望关），ApplyBool 判断「当前 false
+            // 已经是关，不用写」，于是**根本没落盘**；下次连接又按 ?? true
+            // 打开了。用户点了几次都关不掉，只能手工改配置文件。
+            // AutoSelect / AlwaysCursor / Audio / ReconnectOnError /
+            // RemoteResize / SendClipboard 全是同一个坑。
+            bool current = _configuration.GetBoolean(key) ?? DefaultBool(key);
+            if (current == value) return;
             _configuration.Set(key, value ? "1" : "0");
             changed.Add(label);
         }
@@ -3009,6 +3036,22 @@ public partial class MainWindow : Window
         }
     }
     private static bool IsLevel(string value) => value.Length == 1 && value[0] is >= '0' and <= '9';
+
+    /// <summary>
+    /// 布尔设置的「未配置」默认值。
+    ///
+    /// 唯一来源必须和连接时的读取保持一致（见 <see cref="ConnectAsync"/>
+    /// 里的 <c>GetBoolean(...) ?? true</c>）。两处不一致就会出现
+    /// 「设置页关不掉」——ApplyBool 以为没变化、不写盘，连接时又按
+    /// true 打开。新增布尔键时必须同步加到这里。
+    /// </summary>
+    private static bool DefaultBool(string key) => key switch
+    {
+        "AcceptClipboard" or "SendClipboard" or "AlwaysCursor"
+            or "ReconnectOnError" or "RemoteResize" or "Audio"
+            or "AutoSelect" => true,
+        _ => false,
+    };
 
     /// <summary>
     /// 解析配置里的 <c>FullScreenSelectedMonitors</c>（逗号分隔的显示器编号，1 起）。
