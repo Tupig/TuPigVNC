@@ -1,0 +1,9 @@
+#!/bin/sh
+# 检出后把点开头的文件/目录设成 Windows 隐藏属性。
+# 任何失败都必须吞掉——钩子报错会挡住 Git 操作，违反「不得影响提交推送」。
+if command -v pwsh >/dev/null 2>&1; then
+    pwsh -NoProfile -ExecutionPolicy Bypass -File "$(dirname "$0")/hide-dotfiles.ps1" >/dev/null 2>&1 || true
+elif command -v powershell >/dev/null 2>&1; then
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$(dirname "$0")/hide-dotfiles.ps1" >/dev/null 2>&1 || true
+fi
+exit 0

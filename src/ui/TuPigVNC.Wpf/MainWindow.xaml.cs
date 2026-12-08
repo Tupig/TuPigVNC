@@ -1809,14 +1809,24 @@ public partial class MainWindow : Window
        每页条数只在窗口尺寸变化时重算，翻页用缓存——避免渲染状态影响分页。 */
     private const double DefaultRecordItemHeight = 56;
     private const int MinHistoryPageSize = 3;
+
+    /* 中间栏一屏最多摆 4 条，其余靠分页器收纳。
+       为什么不干脆去掉高度计算：窗口被拉矮时 4 条会撑出可视区，
+       列表底边裁切、最后一条点不到。所以取「按高度算出来的值」和 4
+       的较小者——高窗口封顶 4 条，矮窗口自动减到放得下为止。 */
+    private const int MaxHistoryPageSize = 4;
+
+    /* 「最近连接」页最多显示 10 条。 */
+    private const int MaxRecentEntries = 10;
+
     private int _historyPage;
-    private int _historyPageSize = 8;
+    private int _historyPageSize = MaxHistoryPageSize;
 
     private void RefreshHistory()
     {
         string query = SearchInput.Text.Trim();
         IEnumerable<HistoryEntry> entries = _history.Entries.OrderByDescending(entry => entry.LastUsed);
-        if (_page == "recent") entries = entries.Take(12);
+        if (_page == "recent") entries = entries.Take(MaxRecentEntries);
         var matched = entries.Where(entry => entry.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || entry.Host.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
 
         // 按可用高度算每页几条：条目全部要能完整显示，不靠滚动条。
@@ -1846,9 +1856,23 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 按当前窗口高度重算每页条数。只在列表尺寸真正变化时调用，
-    /// 翻页不调用——否则列表渲染状态变化会让同一份数据跳条。
+    /// 按列表可用高度算每页摆几条。
+    ///
+    /// 抽成纯函数是为了能直接测边界——真实窗口受「自适应高度」影响，
+    /// 测试里窗口设多大都会被 QueueWindowFit 压回来，测不到上限那一段。
+    ///
+    /// 规则：能摆几条摆几条，但不超过 <see cref="MaxHistoryPageSize"/>
+    /// （老板要的「最多四个，其余收纳」），也不少于
+    /// <see cref="MinHistoryPageSize"/>（再矮也得让用户翻得了页）。
     /// </summary>
+    internal static int ComputeHistoryPageSize(double listHeight, double itemHeight)
+    {
+        if (listHeight <= 0 || itemHeight <= 0) return MinHistoryPageSize;
+
+        int fit = (int)Math.Floor(listHeight / itemHeight);
+        return Math.Min(MaxHistoryPageSize, Math.Max(MinHistoryPageSize, fit));
+    }
+
     private void UpdateHistoryPageSize()
     {
         if (HistoryList is null) return;
@@ -1865,7 +1889,7 @@ public partial class MainWindow : Window
                 break;
             }
         }
-        _historyPageSize = Math.Max(MinHistoryPageSize, (int)Math.Floor(listHeight / itemHeight));
+        _historyPageSize = ComputeHistoryPageSize(listHeight, itemHeight);
     }
 
     private void HistoryPrev_Click(object sender, RoutedEventArgs e)
@@ -1880,7 +1904,7 @@ public partial class MainWindow : Window
     {
         string query = SearchInput.Text.Trim();
         IEnumerable<HistoryEntry> entries = _history.Entries;
-        if (_page == "recent") entries = entries.Take(12);
+        if (_page == "recent") entries = entries.Take(MaxRecentEntries);
         return entries.Count(entry =>
             entry.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             entry.Host.Contains(query, StringComparison.OrdinalIgnoreCase));

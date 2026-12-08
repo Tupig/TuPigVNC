@@ -1,0 +1,9 @@
+#!/bin/sh
+# 合并后把新进来的点开头文件/目录设成 Windows 隐藏属性。
+# 同 post-checkout：失败一律吞掉，绝不影响 Git。
+if command -v pwsh >/dev/null 2>&1; then
+    pwsh -NoProfile -ExecutionPolicy Bypass -File "$(dirname "$0")/hide-dotfiles.ps1" >/dev/null 2>&1 || true
+elif command -v powershell >/dev/null 2>&1; then
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$(dirname "$0")/hide-dotfiles.ps1" >/dev/null 2>&1 || true
+fi
+exit 0
