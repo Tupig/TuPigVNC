@@ -170,13 +170,23 @@ bool VncSession::connectTo(const char* host, int port, std::string* error)
     return false;
   }
 
-  try {
-    /* 整个建连过程（含 &stop_ 的生命周期）都在 connectMutex_ 下：
-       另一个线程 vnc_destroy 时，析构函数会先抢这把锁，等这里退出去
-       再释放内存。不持锁的话 sock_ 是「先 delete 后 new」，中间窗口
-       里析构看到的就是一个半死的对象。 */
-    std::lock_guard<std::mutex> connectLock(connectMutex_);
+  /* 整个建连过程（含 &stop_ 的生命周期）都在 connectMutex_ 下：
+     另一个线程 vnc_destroy 时，析构函数会先抢这把锁，等这里退出去
+     再释放内存。不持锁的话 sock_ 是「先 delete 后 new」，中间窗口
+     里析构看到的就是一个半死的对象。
 
+     ⚠ 锁必须在 try **之外**：异常路径的 catch 里还要 delete sock_、
+     写 error、打日志，全是 this 的成员。锁若声明在 try 块内部，
+     抛出时先析构解锁、再进 catch，析构线程正好卡在这个缝里把对象
+     整个释放掉，catch 随后就是在释放后的内存上干活（UAF）。
+
+     「函数入口 → 拿到锁」这一段本身没有保护（裸指针 C ABI 的老问题），
+     由上层 VncInterop 的 Pin/Unpin 引用计数兜住：调用方进原生前必须
+     Pin，Dispose 会等在途计数归零。纯 C 调用方需要自己保证这个
+     生命周期，不能并发 destroy 同一个句柄。 */
+  std::lock_guard<std::mutex> connectLock(connectMutex_);
+
+  try {
     network::initSockets();
 
     /* 重复 connect（重连逻辑写岔、先 connect 再 listen）时，
@@ -259,11 +269,12 @@ bool VncSession::listenAndAccept(int port, int acceptTimeoutMs, std::string* err
     listeners.clear();
   };
 
-  try {
-    /* 同 connectTo：整个等待/接受过程都在 connectMutex_ 下，
-       析构会等这里退出去再释放内存。 */
-    std::lock_guard<std::mutex> connectLock(connectMutex_);
+  /* 同 connectTo：整个等待/接受过程都在 connectMutex_ 下，
+     析构会等这里退出去再释放内存。锁同样必须在 try 之外——
+     catch 里的清理全是对 this 成员的访问。 */
+  std::lock_guard<std::mutex> connectLock(connectMutex_);
 
+  try {
     network::initSockets();
 
     /* 只监听回环：反向连接通常来自本机隧道或可信网络，
@@ -491,16 +502,32 @@ void VncSession::requestStop()
   /* 光靠 stop_ 标志停不下来：事件循环可能正阻塞在 recv()/send() 里，
      那两处看不见停止标志，只能等 TCP keepalive 超时（几十秒）。
      先把 socket 读写都断掉，让阻塞的调用立刻以错误返回。
-     两个方向分别关：只关一个，另一个方向的阻塞调用照样卡住。 */
-  if (sock_ != nullptr) {
-    try {
-      sock_->shutdownRead();
-    } catch (...) {
-    }
-    try {
-      sock_->shutdownWrite();
-    } catch (...) {
-      /* 连接已经断了；继续 join 即可。 */
+     两个方向分别关：只关一个，另一个方向的阻塞调用照样卡住。
+
+     ⚠ 访问 sock_ 必须持 connectMutex_：connectTo / listenAndAccept 在
+     那把锁下 delete 并替换它，不持锁就是数据竞争（甚至 shutdown 一个
+     正在被 delete 的对象）。锁序固定 loopMutex_ → connectMutex_，
+     反方向（析构里 requestStop 先返回、再抢 connectMutex_）是顺序的，
+     不成环。
+
+     用 try_lock 而不是 lock：建连线程可能正阻塞在 initialiseProtocol()
+     的握手 recv 上，而那段代码不受 stop_ 控制。死等它会把「取消连接」
+     变成「卡死 UI」。抢不到说明建连正在进行，它自己会检查 stop_
+     退出并清理 sock_，这里跳过即可。 */
+  {
+    std::unique_lock<std::mutex> connectLock(connectMutex_, std::try_to_lock);
+    if (connectLock.owns_lock()) {
+      if (sock_ != nullptr) {
+        try {
+          sock_->shutdownRead();
+        } catch (...) {
+        }
+        try {
+          sock_->shutdownWrite();
+        } catch (...) {
+          /* 连接已经断了；继续 join 即可。 */
+        }
+      }
     }
   }
 

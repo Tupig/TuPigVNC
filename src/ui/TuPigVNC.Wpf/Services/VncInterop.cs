@@ -433,6 +433,18 @@ internal sealed class VncSession : IDisposable
     private int _inflight;
 
     /// <summary>
+    /// Dispose 等超时后要释放的句柄。谁把它取走（Exchange 成
+    /// <see cref="IntPtr.Zero"/>）谁负责调 vnc_destroy。
+    ///
+    /// 为什么需要它：Dispose 等待超时说明**还有线程拿着句柄在原生调用里**，
+    /// 此刻 vnc_destroy 就是 UAF——对方恢复后继续解引用已释放的内存。
+    /// 正确做法是把释放权交给最后一个 Unpin：它归零时对象已经没人用了。
+    /// 事件循环线程上销毁的情形也靠这条兜住（那里 vnc_destroy 只做延迟
+    /// 删除，不释放内存，同样安全）。
+    /// </summary>
+    private IntPtr _pendingDestroy;
+
+    /// <summary>
     /// 在原生调用期间「钉住」句柄：句柄有效就加一，返回它；
     /// 已释放则返回 <see cref="IntPtr.Zero"/>，调用方直接返回。
     /// 必须与 <see cref="Unpin"/> 成对使用（try/finally）。
@@ -449,10 +461,27 @@ internal sealed class VncSession : IDisposable
 
     private void Unpin()
     {
+        IntPtr pending;
         lock (_handleLock)
         {
-            if (--_inflight == 0)
-                Monitor.PulseAll(_handleLock);
+            if (--_inflight > 0)
+                return;
+            Monitor.PulseAll(_handleLock);
+            // Dispose 等超时后把释放权托付给了最后一个 Unpin。取走它，
+            // 但不在这儿调 vnc_destroy——那会 join 事件循环线程，而当前
+            // 线程可能正持着别的锁，容易和调用方形成锁环。放到锁外做。
+            pending = Interlocked.Exchange(ref _pendingDestroy, IntPtr.Zero);
+        }
+
+        if (pending != IntPtr.Zero)
+        {
+            try
+            {
+                VncInterop.vnc_destroy(pending);
+            }
+            catch
+            {
+            }
         }
     }
 
@@ -1360,6 +1389,11 @@ internal sealed class VncSession : IDisposable
     /// </summary>
     ~VncSession()
     {
+        // 若 Dispose 超时把释放权寄存给了最后一个 Unpin，且本对象已经
+        // 被 GC 回收，说明那些在途调用永远不会再回来了——这里兜底释放，
+        // 否则原生会话永久泄漏。
+        Interlocked.Exchange(ref _pendingDestroy, IntPtr.Zero);
+
         IntPtr handle = Interlocked.Exchange(ref _handle, IntPtr.Zero);
         if (handle == IntPtr.Zero)
             return;
@@ -1403,7 +1437,12 @@ internal sealed class VncSession : IDisposable
                 if (remaining <= 0)
                 {
                     RunLog.Warn($"[interop] Dispose 等待在途调用超时（{_inflight} 个未返回），"
-                        + "疑似从事件循环线程销毁，改为延迟释放");
+                        + "改为交给最后一个 Unpin 释放");
+                    // 关键：超时**不能**直接 vnc_destroy。在途调用恢复后
+                    // 还会用这个句柄，先释放就是 UAF。把释放权寄存给
+                    // 最后一个 Unpin——它归零时对象才真没人用了。
+                    _pendingDestroy = handle;
+                    handle = IntPtr.Zero;
                     break;
                 }
                 Monitor.Wait(_handleLock, (int)Math.Min(remaining, 1000));

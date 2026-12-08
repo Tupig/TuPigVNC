@@ -209,11 +209,13 @@ VNC_API void vnc_destroy(VncSession* s)
       return;
     }
 
-    /* 非循环线程直接 delete。它内部会走 requestStop() → join 事件循环
-       线程；若此刻循环线程刚走完 deferredDelete 分支、reaper 已经
-       claimDestroy() 拿到所有权，reaper 会先抢到 loopMutex_ 做 join，
-       本线程在 join 里等它让出——两边串行，不会双重释放。
-       （reaper 的 join 拿到的是已退出的线程，立即返回。） */
+    /* 非循环线程：先仲裁所有权，赢了才 delete。
+       「循环线程已 claim」和「reaper 已经起来」之间没有窗口——
+       claimDestroy() 与起 reaper 在同一个 if 表达式里同步完成，
+       所以抢输时一定有人负责释放，不会泄漏。
+       反过来若不仲裁，双方各 delete 一次就是双重释放。 */
+    if (!s->claimDestroy())
+      return;
     delete s;
   } catch (...) {
     /* 销毁失败也绝不能把异常放出去 */
