@@ -334,6 +334,20 @@ public partial class SessionWindow : Window
                 _dirtyRects.Clear();
             }
 
+            /* 分辨率**缩小**必须单独判一次。
+               下面「矩形越界 → 整帧重建」只能抓到放大的情况：1920×1080
+               缩到 1280×720 时，新帧的脏矩形整个落在旧位图内部，一条都
+               不越界，位图就不会重建——右侧和底部会一直残留上一次的画面。
+               直接问核心当前尺寸，和位图比对，不一致就重建。 */
+            if (_session.TryGetFrameSize(out int curW, out int curH) &&
+                (curW != _bitmap.PixelWidth || curH != _bitmap.PixelHeight))
+            {
+                var resized = _session.CopyFrame(out int rw, out int rh);
+                if (resized is null) return;
+                InitializeBitmap(resized, rw, rh);
+                return;
+            }
+
             // 有矩形越界 = 远程分辨率变了，整帧重建。
             //
             // 关键：这里必须用 _bitmap 的真实尺寸校验，不能只看
@@ -1169,6 +1183,11 @@ public partial class SessionWindow : Window
     {
         foreach (int pressed in _keys) _session.SendKeyRelease(pressed);
         _keys.Clear();
+        // 限速器里可能还压着一条「按下」状态的待发事件。下面那条松开是
+        // 绕过它直发的，若不作废旧状态，定时器到点会把按住补发回去，
+        // 而松开事件已经发过了——远端那个键就永久卡住。
+        // 必须调 CancelPending 而不是 Flush：Flush 发的正是要作废的那条。
+        _pointer.CancelPending();
         // 中键模拟可能还攥着延迟中的按键，一起清掉。
         if (_buttons != 0 || _middle is { EmulatedMask: not 0 })
             _session.SendPointer(_lastPoint.X, _lastPoint.Y, 0);
@@ -1195,21 +1214,63 @@ public partial class SessionWindow : Window
     private void ForwardGrabbedKey(Key key, bool down)
     {
         if (_closing || _viewOnly) return;
+
+        /* 必须先过快捷键状态机，不能直接转发。
+
+           为什么：钩子在 KeyboardGrabber 里装好之后，命中时直接 return 1
+           把按键**从系统消息队列里吞掉**——Window_KeyDown / KeyUp 根本
+           收不到。若这里直接发给远端，全屏状态下本地快捷键就全部失效了：
+           用户按 Ctrl+Alt+Enter 想退出全屏，结果远端收到这组键，本机反而
+           出不去（唯一能退出全屏的方式是点按钮）。
+           两条路径的优先级必须完全一致，否则窗口模式和全屏模式行为不同。 */
+        uint sym = RemoteKeyMapper.SpecialKey(key);
+        if (sym == 0) sym = RemoteKeyMapper.CharacterKey(key);
+        // 映射不出 keysym（输入法组合键等）：什么都不做。
+        // 和 Window_KeyDown 的处理顺序一致——不能拿 sym=0 去喂状态机，
+        // 那会被当成「不相关的键」把当前组合直接判死（Wedged）。
+        if (sym == 0) return;
+
+        if (_shortcut is not null)
+        {
+            int physical = RemoteKeyMapper.ScanCode(key) switch {
+                var code when code != 0 => (int)code,
+                _ => (int)key,
+            };
+            if (down)
+            {
+                switch (_shortcut.HandleKeyPress(physical, sym))
+                {
+                    // 已吃掉：既不发给远端，也不做本地动作。
+                    case ShortcutHandler.KeyAction.Ignore:
+                        return;
+                    case ShortcutHandler.KeyAction.Shortcut:
+                        FireShortcut(key);
+                        return;
+                }
+            }
+            else
+            {
+                switch (_shortcut.HandleKeyRelease(physical))
+                {
+                    case ShortcutHandler.KeyAction.Ignore:
+                    case ShortcutHandler.KeyAction.Shortcut:
+                        _keys.Remove((int)key);
+                        return;
+                    case ShortcutHandler.KeyAction.Unarm:
+                        // 修饰键全松开：解除键盘抓取（退出全屏）。
+                        // 和 Window_KeyUp 里的处理保持一致。
+                        if (_fullscreen) Fullscreen_Click(this, new RoutedEventArgs());
+                        break;
+                }
+            }
+        }
+
         if (!down)
         {
             if (_keys.Remove((int)key)) _session.SendKeyRelease((int)key);
             return;
         }
         if (!_keys.Add((int)key)) return;    // 系统会重复投递自动重复按键，只发第一次。
-        uint sym = RemoteKeyMapper.SpecialKey(key);
-        if (sym == 0) sym = RemoteKeyMapper.CharacterKey(key);
-        if (sym == 0)
-        {
-            // 映射不出 keysym（输入法组合键等）：撤销记账。
-            // 否则松开时会对着一个从没按过的键发 KeyUp，记账失衡。
-            _keys.Remove((int)key);
-            return;
-        }
         _session.SendKey((int)key, RemoteKeyMapper.ScanCode(key), sym);
     }
     private void Scale_Click(object sender, RoutedEventArgs e)

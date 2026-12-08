@@ -16,6 +16,29 @@ internal enum VncConnectResult
     InternalError = -5,
 }
 
+internal static class VncConnectResultText
+{
+    /// <summary>
+    /// 把连接结果枚举翻成中文。
+    ///
+    /// 为什么要这一层：连接失败时界面上原来显示的是
+    /// <c>连接失败（NetworkError）：...</c>——枚举名直接拼进中文句子，
+    /// 普通用户看不懂 NetworkError / HandshakeFailed。错误详情（服务器
+    /// 原文）仍由 <see cref="RfbErrorText.Localize"/> 负责，这里只翻译
+    /// 分类名。
+    /// </summary>
+    public static string Describe(this VncConnectResult result) => result switch
+    {
+        VncConnectResult.Ok => "成功",
+        VncConnectResult.InvalidArgument => "地址或端口无效",
+        VncConnectResult.NetworkError => "网络连接失败",
+        VncConnectResult.HandshakeFailed => "协议握手失败",
+        VncConnectResult.AuthenticationFailed => "认证失败",
+        VncConnectResult.InternalError => "程序内部错误",
+        _ => $"未知错误（{result}）",
+    };
+}
+
 // ---- 回调签名（全部 Cdecl；字符串统一 UTF-8）----
 // 所有回调都在核心 DLL 的内部网络线程上触发，前端必须自行切回 UI 线程。
 
@@ -653,6 +676,30 @@ internal sealed class VncSession : IDisposable
         IntPtr handle = Pin();
         if (handle == IntPtr.Zero) return;
         try { VncInterop.vnc_request_stop(handle); }
+        finally { Unpin(); }
+    }
+
+    /// <summary>
+    /// 只问核心「当前帧多大」，不拷贝像素。
+    ///
+    /// 为什么需要：分辨率**缩小**时（1920×1080 → 1280×720），新帧的脏矩形
+    /// 完全落在旧位图范围内，靠「矩形越界」判断不出来。位图不重建的话，
+    /// 右侧和底部会一直残留上一次的画面。
+    ///
+    /// 走的是 <c>vnc_copy_frame</c> 传 data=null 的路径：原生侧只写两个
+    /// int 就返回，没有像素拷贝，每帧调一次的开销可以忽略。
+    /// </summary>
+    public bool TryGetFrameSize(out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return false;
+        try
+        {
+            VncInterop.vnc_copy_frame(handle, null, UIntPtr.Zero, 0, out width, out height);
+            return width > 0 && height > 0;
+        }
         finally { Unpin(); }
     }
 

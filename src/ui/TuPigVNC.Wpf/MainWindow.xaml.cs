@@ -247,7 +247,8 @@ public partial class MainWindow : Window
                         var result = session.Listen(port, 0, out string error);
                         cancellation.Token.ThrowIfCancellationRequested();
                         if (result != VncConnectResult.Ok)
-                            throw new IOException($"监听失败（{result}）：{error}");
+                            throw new IOException(
+                                $"监听失败（{result.Describe()}）：{RfbErrorText.Localize(error)}");
                         quality.ApplyTo(session);
                         if (_configuration.GetBoolean("Audio") ?? true) session.SetAudioEnabled(true);
                         if (quality.AutoSelect) session.SetAutoSelectQuality(true);
@@ -483,7 +484,8 @@ public partial class MainWindow : Window
                         var result = session.Connect(host, port, out string error);
                         cancellation.Token.ThrowIfCancellationRequested();
                         if (result != VncConnectResult.Ok)
-                            throw new IOException($"连接失败（{result}）：{error}");
+                            throw new IOException(
+                                $"连接失败（{result.Describe()}）：{RfbErrorText.Localize(error)}");
                         // 这三个 setter 同步写成员（只置 encodingChange 标志），
                         // 真正的 SetEncodings 在事件循环第一次 updateEncodings()
                         // 时发出。必须在 Connect 之后、StartLoop 之前设——之后再设

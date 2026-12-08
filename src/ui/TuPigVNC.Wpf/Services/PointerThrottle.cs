@@ -73,6 +73,24 @@ internal sealed class PointerThrottle : IDisposable
         _send(_pending.X, _pending.Y, _pending.Mask);
     }
 
+    /// <summary>
+    /// 丢弃还没发出去的位置，并且不发送。
+    ///
+    /// 为什么需要：失焦 / 关窗时会「直接发一条按钮掩码 0」把远端按住的键
+    /// 松开，那条是绕过本限速器发的（见 SessionWindow.ReleaseAllKeys）。
+    /// 但限速器里可能还压着一条旧的待发事件——它的掩码是**按下**状态。
+    /// 定时器到点会把它补发出去，远端刚被松开又变回按住，而且这次再也
+    /// 没有对应的松开事件了：表现为「远端某个键卡住不动」。
+    ///
+    /// 必须调这个而不是 <see cref="Flush"/>：Flush 发的正是那条要作废的
+    /// 旧状态，越 Flush 越错。
+    /// </summary>
+    public void CancelPending()
+    {
+        _hasPending = false;
+        _timer.Stop();
+    }
+
     public void Dispose()
     {
         if (_disposed) return;

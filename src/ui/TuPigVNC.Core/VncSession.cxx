@@ -595,6 +595,10 @@ void VncSession::runLoop()
       if (errno == EINTR)
         continue;
 #endif
+      /* ⚠ 这里必须保持英文。这条消息不只用来显示——托管侧
+         ReconnectPolicy.IsRetryable 靠关键词（timeout / end of stream 等）
+         判断「该不该自动重连」。翻成中文会让它匹配不到，退化成兜底逻辑。
+         用户看到的中文由展示层 RfbErrorText.Localize 统一负责。 */
       reportError("select() failed", 1);
       break;
     }

@@ -7,10 +7,12 @@
 
 #include "VncAbi.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <exception>
 #include <string>
+#include <string_view>
 
 /* 版本号由 CMake 注入；单独编译本文件时给个兜底，避免宏未定义 */
 #ifndef TUPIGVNC_VERSION_STRING
@@ -25,9 +27,16 @@
 
 namespace {
 
-/* 把 std::string 写进 C 风格缓冲（保证 '\0' 结尾，超长截断）。
-   错误缓冲和结构体里的定长字符串共用这一份实现。 */
-void copyError(char* dest, size_t capacity, const std::string& message)
+/* 把字符串写进 C 风格缓冲（保证 '\0' 结尾，超长截断）。
+   错误缓冲和结构体里的定长字符串共用这一份实现。
+
+   ⚠ 参数必须是 std::string_view，不能是 const std::string&。
+   本函数的调用点几乎全在 catch 块里，传进去的是 e.what()（const char*）
+   和字面量——若形参是 const std::string&，编译器会在这时**构造临时
+   std::string**，那是会分配内存、会抛 bad_alloc 的操作。异常处理器
+   本身再抛异常，异常就直接冲出 C ABI 边界（MSVC 上是 std::terminate）。
+   string_view 的构造是 noexcept 的，从根上堵死这条路径。 */
+void copyError(char* dest, size_t capacity, std::string_view message)
 {
   if (dest == nullptr || capacity == 0)
     return;
@@ -44,8 +53,18 @@ void copyError(char* dest, size_t capacity, const std::string& message)
 
    为什么用全局单例而不是塞进 VncCallbacks：vlog 是进程级静态对象，
    不属于某个会话；而且日志需要在 vnc_create 之前就能工作。 */
-VncLogFn g_logCb = nullptr;
-void* g_logUd = nullptr;
+/* 为什么是 atomic 而不是普通全局变量：
+   vnc_set_log_callback 在 UI 线程写，而 write() 在**任意**内部线程
+   （网络线程、事件循环线程）读，两者并发就是 C++ 意义上的 data race，
+   标准规定是未定义行为——编译器完全可以把读提升/重排，或者把
+   「先读 cb 再读 ud」优化成读到不一致的一对。实际崩溃形态是拿着
+   新 cb 配旧 ud（或反过来），回调进一个已经失效的上下文。
+
+   ⚠ 写入顺序必须是「先 ud 后 cb」，读取顺序「先 cb 后 ud」：
+   release/acquire 配对保证读到非空 cb 时，本次设置的 ud 一定可见。
+   反过来先写 cb 的话，另一个线程可能看到新 cb 配旧 ud（nullptr）。 */
+std::atomic<VncLogFn> g_logCb{nullptr};
+std::atomic<void*> g_logUd{nullptr};
 
 class ForwardingLogger : public core::Logger {
 public:
@@ -53,11 +72,12 @@ public:
 
   void write(int level, const char* logname, const char* message) override
   {
-    /* 拷一份回调到局部：托管侧可能在回调里改全局（注销），
-       避免读到半更新状态。 */
-    VncLogFn cb = g_logCb;
+    /* acquire 读：保证下面的 g_logUd 读到的不是「cb 已更新、ud 还没写」
+       的中间状态。 */
+    VncLogFn cb = g_logCb.load(std::memory_order_acquire);
     if (cb == nullptr)
       return;
+    void* ud = g_logUd.load(std::memory_order_relaxed);
 
     /* 必须兜住所有异常。
        这是个 C++ 虚函数，但回调进的是托管代码——托管侧一旦抛
@@ -68,7 +88,7 @@ public:
        但那是**隐式契约**——RunLog 哪天改了一个 catch 就变成崩溃。
        日志写不进去绝不能让整个程序挂掉。 */
     try {
-      cb(g_logUd, level, logname, message);
+      cb(ud, level, logname, message);
     } catch (...) {
       // 日志回调失败静默忽略，不影响主流程。
     }
@@ -663,7 +683,12 @@ VNC_API int vnc_check_update(VncReleaseInfo* info, char* err, size_t errLen)
     core::ReleaseInfo release;
     std::string error;
     if (!core::UpdateChecker::fetchLatestRelease(&release, &error)) {
-      copyError(err, errLen, error.empty() ? "failed to check for updates" : error);
+      /* 三目运算符里一边是 const char*、一边是 std::string，整个表达式
+         会推导成 std::string——照样构造临时、照样可能抛 bad_alloc。
+         必须显式转成 string_view，让它全程不分配。 */
+      copyError(err, errLen, error.empty()
+          ? std::string_view("failed to check for updates")
+          : std::string_view(error));
       return -2;
     }
 
@@ -719,7 +744,9 @@ VNC_API int vnc_download_and_install(const char* url, const char* checksumUrl,
     if (!core::UpdateChecker::downloadAndInstall(
             url, checksumUrl != nullptr ? checksumUrl : "",
             version != nullptr ? version : "", &error)) {
-      copyError(err, errLen, error.empty() ? "update failed" : error);
+      copyError(err, errLen, error.empty()
+          ? std::string_view("update failed")
+          : std::string_view(error));
       return -2;
     }
     return 0;
@@ -762,7 +789,9 @@ VNC_API int vnc_download_and_install_ex(const char* url,
             url, checksumUrl != nullptr ? checksumUrl : "",
             version != nullptr ? version : "",
             mirrorPrefix != nullptr ? mirrorPrefix : "", cb, &error)) {
-      copyError(err, errLen, error.empty() ? "update failed" : error);
+      copyError(err, errLen, error.empty()
+          ? std::string_view("update failed")
+          : std::string_view(error));
       return -2;
     }
     return 0;
@@ -798,8 +827,12 @@ VNC_API void vnc_reset_update_cancel()
 VNC_API void vnc_set_log_callback(VncLogFn cb, void* ud)
 {
   try {
-    g_logCb = cb;
-    g_logUd = ud;
+    /* 顺序不能反：先写 ud，再用 release 写 cb。
+       读取侧先 acquire 读 cb、非空才读 ud，这样「看到新 cb」必然
+       「看到配套的 ud」。反过来写的话，正在写日志的线程可能拿到
+       新 cb 配旧 ud——回调进一个已经失效的上下文。 */
+    g_logUd.store(ud, std::memory_order_relaxed);
+    g_logCb.store(cb, std::memory_order_release);
 
     if (cb == nullptr)
       return;

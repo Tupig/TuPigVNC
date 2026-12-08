@@ -384,6 +384,35 @@ internal sealed class ClipboardBridge : IDisposable
         });
     }
 
+    /// <summary>
+    /// 当前系统剪贴板是否仍是「本会话从远端写进来的那份内容」。
+    ///
+    /// 用于断开连接时决定要不要清空剪贴板：只有确实是远端内容才清，
+    /// 用户后来自己复制的东西必须原样保留。
+    ///
+    /// 读不到内容时返回 false（不清）——这是保守方向：多留一份远端文本
+    /// 只在断开后让用户多粘一次旧内容，而误清用户的剪贴板是实打实的数据丢失。
+    /// </summary>
+    private bool StillHoldsRemoteText()
+    {
+        if (_lastRemoteHash is not { } remoteHash) return false;
+
+        string? current;
+        try { current = _getText(); }
+        catch (Exception)
+        {
+            // 剪贴板被别的程序独占、或内容不是文本：无法确认，按「不是」处理。
+            return false;
+        }
+        if (current is null || current.Length == 0) return false;
+
+        /* 归一化之后才能比：ApplyRemoteText 写进剪贴板的是 LF 版
+           （发送侧 NormalizeLineEndings 的结果），但 Windows 剪贴板
+           （CF_UNICODETEXT）取回来时会变成 CRLF。不归一会让多行文本
+           永远比不相等，等于这层判断对多行内容完全失效。 */
+        return HashEquals(remoteHash, NormalizeLineEndings(current));
+    }
+
     /// <summary>比较当前文本的 SHA-256 与记录的远端哈希是否一致。</summary>
     private static bool HashEquals(byte[] hash, string text)
     {
@@ -398,6 +427,17 @@ internal sealed class ClipboardBridge : IDisposable
     public void ClearOnDisconnect()
     {
         if (_disposed || _viewOnly || !_receivedRemote) return;
+
+        /* 光判 _receivedRemote 不够：那只说明「本次会话某时刻收到过远端
+           内容」。如果之后用户自己复制了别的东西（或者别的程序写了剪贴板），
+           当前剪贴板早就不是远端那份了——这时候清空，等于把用户刚复制的
+           内容凭空删掉，而且跟本会话毫无关系。
+
+           比对内容哈希才准：只有当前内容**仍是我们写进去的那份**才清。
+           读不到（剪贴板被独占、非文本）时保守地不清——宁可留一份旧内容，
+           也不能误删用户的数据。 */
+        if (!StillHoldsRemoteText()) return;
+
         _remoteWrite = true;
         try { _setText(""); }
         catch (Exception) { /* 别的程序占着剪贴板时放弃清空，但会话结束不受影响。 */ }
