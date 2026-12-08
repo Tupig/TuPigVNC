@@ -1019,9 +1019,20 @@ internal static class Program
             overlay.RaiseEvent(rightDown);
             Pump();
 
-            var evt = server.WaitForEvent("POINTER", 5_000);
+            // 前缀必须精确到 "buttons=4"，不能只写 "POINTER"。
+            // 窗口 Show 之后，如果真实鼠标恰好停在窗口范围内，Windows
+            // 会补发一条 MouseMove，服务端先记下 buttons=0 x=.. y=.. ——
+            // 宽泛前缀会抢到这第一条，CI 上偶发误判「右键没转发」。
+            // 本地鼠标在窗口外时不会出现，所以这个问题只在 CI 上冒头。
+            // 超时时 evt 保持空串——绝不能拿 ex.Message 当 evt，异常消息
+            // 里本身就写着「POINTER buttons=4」，Contains 判定会变成永远为真，
+            // 接线断了也照样通过（变异验证时踩过这个坑）。
+            string evt = string.Empty;
+            string detail = string.Empty;
+            try { evt = server.WaitForEvent("POINTER buttons=4", 5_000); }
+            catch (TimeoutException ex) { detail = ex.Message; }
             Check("浮层上右键经真实路由到达服务端（XAML 接线生效）",
-                evt.Contains("buttons=4"), evt);
+                evt.Contains("buttons=4"), evt.Length > 0 ? evt : detail);
         }
         finally
         {
