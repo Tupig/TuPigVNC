@@ -112,6 +112,15 @@ VncSession::~VncSession()
   } catch (...) {
   }
 
+  /* 建连线程（connectTo / listenAndAccept）全程持有 connectMutex_。
+     requestStop() 已经把 stop_ 置位——非阻塞 connect 每 100ms 检查一次，
+     accept 的 select 也是带超时轮询，两边都会尽快以错误返回并清掉
+     sock_。这里抢到锁就说明它已经退出了，之后才敢动 sock_ / 内存。
+     不抢的话，delete s 之后建连线程还在读 s->sock_、&s->stop_。 */
+  {
+    std::lock_guard<std::mutex> connectLock(connectMutex_);
+  }
+
   /* 在流仍然有效时释放协议对象（reader/writer/framebuffer）。 */
   try {
     rfb::CConnection::close();
@@ -156,6 +165,12 @@ bool VncSession::connectTo(const char* host, int port, std::string* error)
   }
 
   try {
+    /* 整个建连过程（含 &stop_ 的生命周期）都在 connectMutex_ 下：
+       另一个线程 vnc_destroy 时，析构函数会先抢这把锁，等这里退出去
+       再释放内存。不持锁的话 sock_ 是「先 delete 后 new」，中间窗口
+       里析构看到的就是一个半死的对象。 */
+    std::lock_guard<std::mutex> connectLock(connectMutex_);
+
     network::initSockets();
 
     /* 重复 connect（重连逻辑写岔、先 connect 再 listen）时，
@@ -239,6 +254,10 @@ bool VncSession::listenAndAccept(int port, int acceptTimeoutMs, std::string* err
   };
 
   try {
+    /* 同 connectTo：整个等待/接受过程都在 connectMutex_ 下，
+       析构会等这里退出去再释放内存。 */
+    std::lock_guard<std::mutex> connectLock(connectMutex_);
+
     network::initSockets();
 
     /* 只监听回环：反向连接通常来自本机隧道或可信网络，
@@ -565,13 +584,41 @@ void VncSession::runLoop()
      必须在可能 delete this 之前做。 */
   loopThreadId_.store(std::thread::id{}, std::memory_order_relaxed);
 
-  /* 有人在回调里销毁了会话：现在循环已经退出，由本线程负责释放。
-     detach 再 delete —— joinable 的 thread 直接析构会 terminate，
-     而这里删的是 this，成员 loopThread_ 也跟着析构，所以必须先 detach。 */
-  if (deferredDelete_.load()) {
-    loopThread_.detach();
-    delete this;
+  /* 有人在回调里销毁了会话（deferredDelete_）。循环已经退出，
+     但**本线程不能自己收尾**：
+       - join 自己会直接抛 resource_deadlock_would_occur；
+       - detach 同一个 std::thread 对象的同时，别的线程可能正持
+         loopMutex_ 在 join() 它——那是标准未定义行为（也是这里原来
+         的真实竞争）。
+     所以起一个一次性 reaper 线程，由它抢 loopMutex_ 做 join、
+     再负责最终的 delete。
+
+     claim 必须在本线程**同步**做，不能留给 reaper：若另一个线程也在
+     vnc_destroy，它可能在 reaper 起来之前就把 this 释放掉，reaper
+     再去读 destroyClaimed_ 就是 UAF。这里先裁决，赢家才起 reaper。 */
+  if (deferredDelete_.load() && claimDestroy()) {
+    try {
+      std::thread([this]() { this->finishDeferredDelete(); }).detach();
+    } catch (...) {
+      vlog.error("Failed to spawn reaper thread; session will be leaked");
+    }
   }
+}
+
+void VncSession::finishDeferredDelete()
+{
+  /* 走到这里的线程已经通过 claimDestroy() 拿到所有权，直接收尾。
+     join 必须在 loopMutex_ 下做：requestStop() 也持同一把锁 join，
+     两者不能并发操作 loopThread_ 对象。此刻事件循环线程已经返回，
+     join 会立即完成。 */
+  {
+    std::lock_guard<std::mutex> lock(loopMutex_);
+    if (loopThread_.joinable())
+      loopThread_.join();
+  }
+
+  /* delete 必须在锁外：loopMutex_ 是 this 的成员，持锁析构它就是 UB。 */
+  delete this;
 }
 
 bool VncSession::drainInput()

@@ -208,6 +208,12 @@ VNC_API void vnc_destroy(VncSession* s)
       s->markForDeferredDelete();
       return;
     }
+
+    /* 非循环线程直接 delete。它内部会走 requestStop() → join 事件循环
+       线程；若此刻循环线程刚走完 deferredDelete 分支、reaper 已经
+       claimDestroy() 拿到所有权，reaper 会先抢到 loopMutex_ 做 join，
+       本线程在 join 里等它让出——两边串行，不会双重释放。
+       （reaper 的 join 拿到的是已退出的线程，立即返回。） */
     delete s;
   } catch (...) {
     /* 销毁失败也绝不能把异常放出去 */

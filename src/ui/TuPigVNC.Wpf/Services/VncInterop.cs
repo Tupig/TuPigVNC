@@ -421,6 +421,41 @@ internal sealed class VncSession : IDisposable
     /// </summary>
     private readonly object _handleLock = new();
 
+    /// <summary>
+    /// 正在原生调用里、尚未返回的线程数。
+    ///
+    /// 光靠 <c>lock</c> 不够：Dispose 把 _handle 置零之后，别的线程可能
+    /// 已经拿着句柄进了原生调用（比如 SendKey 正在写网络），这时立刻
+    /// vnc_destroy 就是 UAF。Dispose 必须等这些调用全部返回。
+    ///
+    /// 读写都在 _handleLock 内，用 Monitor.Wait/Pulse 等待归零。
+    /// </summary>
+    private int _inflight;
+
+    /// <summary>
+    /// 在原生调用期间「钉住」句柄：句柄有效就加一，返回它；
+    /// 已释放则返回 <see cref="IntPtr.Zero"/>，调用方直接返回。
+    /// 必须与 <see cref="Unpin"/> 成对使用（try/finally）。
+    /// </summary>
+    private IntPtr Pin()
+    {
+        lock (_handleLock)
+        {
+            if (_handle == IntPtr.Zero) return IntPtr.Zero;
+            _inflight++;
+            return _handle;
+        }
+    }
+
+    private void Unpin()
+    {
+        lock (_handleLock)
+        {
+            if (--_inflight == 0)
+                Monitor.PulseAll(_handleLock);
+        }
+    }
+
     // 必须用字段钉住这些委托：原生侧只存函数指针，托管对象一旦被 GC
     // 回收就会变成野指针。
     private readonly ServerInitCallback _onServerInit;
@@ -555,10 +590,16 @@ internal sealed class VncSession : IDisposable
     /// <summary>同步连接（会阻塞，调用方负责放到后台线程）。</summary>
     public VncConnectResult Connect(string host, int port, out string error)
     {
-        var buffer = new byte[1024];
-        int rc = VncInterop.vnc_connect(_handle, host, port, buffer, (UIntPtr)buffer.Length);
-        error = rc == 0 ? "" : DecodeUtf8CString(buffer);
-        return (VncConnectResult)rc;
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) { error = "会话已释放"; return VncConnectResult.InvalidArgument; }
+        try
+        {
+            var buffer = new byte[1024];
+            int rc = VncInterop.vnc_connect(handle, host, port, buffer, (UIntPtr)buffer.Length);
+            error = rc == 0 ? "" : DecodeUtf8CString(buffer);
+            return (VncConnectResult)rc;
+        }
+        finally { Unpin(); }
     }
 
     /// <summary>
@@ -566,27 +607,44 @@ internal sealed class VncSession : IDisposable
     /// </summary>
     public VncConnectResult Listen(int port, int acceptTimeoutMs, out string error)
     {
-        var buffer = new byte[1024];
-        int rc = VncInterop.vnc_listen(_handle, port, acceptTimeoutMs, buffer, (UIntPtr)buffer.Length);
-        error = rc == 0 ? "" : DecodeUtf8CString(buffer);
-        return (VncConnectResult)rc;
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) { error = "会话已释放"; return VncConnectResult.InvalidArgument; }
+        try
+        {
+            var buffer = new byte[1024];
+            int rc = VncInterop.vnc_listen(handle, port, acceptTimeoutMs, buffer, (UIntPtr)buffer.Length);
+            error = rc == 0 ? "" : DecodeUtf8CString(buffer);
+            return (VncConnectResult)rc;
+        }
+        finally { Unpin(); }
     }
 
     public void RequestStop()
     {
-        if (_handle != IntPtr.Zero) VncInterop.vnc_request_stop(_handle);
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_request_stop(handle); }
+        finally { Unpin(); }
     }
 
     public byte[]? CopyFrame(out int width, out int height)
     {
-        VncInterop.vnc_copy_frame(_handle, null, UIntPtr.Zero, 0, out width, out height);
-        if (width <= 0 || height <= 0) return null;
-        int stride = checked(width * 4);
-        var pixels = new byte[checked(stride * height)];
-        int rc = VncInterop.vnc_copy_frame(_handle, pixels, (UIntPtr)pixels.Length,
-            stride, out int actualWidth, out int actualHeight);
-        if (rc != 0 || actualWidth != width || actualHeight != height) return null;
-        return pixels;
+        width = 0;
+        height = 0;
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return null;
+        try
+        {
+            VncInterop.vnc_copy_frame(handle, null, UIntPtr.Zero, 0, out width, out height);
+            if (width <= 0 || height <= 0) return null;
+            int stride = checked(width * 4);
+            var pixels = new byte[checked(stride * height)];
+            int rc = VncInterop.vnc_copy_frame(handle, pixels, (UIntPtr)pixels.Length,
+                stride, out int actualWidth, out int actualHeight);
+            if (rc != 0 || actualWidth != width || actualHeight != height) return null;
+            return pixels;
+        }
+        finally { Unpin(); }
     }
 
     /// <summary>
@@ -600,73 +658,80 @@ internal sealed class VncSession : IDisposable
         int rectX, int rectY, int rectW, int rectH)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (_handle == IntPtr.Zero) return false;
-        if (targetWidth <= 0 || targetHeight <= 0) return false;
-        int stride = checked(targetWidth * 4);
-        if (target.Length < checked((long)stride * targetHeight)) return false;
-        /* destX/destY 传 (rectX, rectY)：矩形写回整帧缓冲的「原位」。
-           调用方随后用 offset = rectY*stride + rectX*4 调 WritePixels，
-           两边必须对「矩形在哪」有同一个假设。
-           之前传 (0,0) 把矩形写到缓冲左上角，而 WritePixels 从
-           (rectX,rectY) 读——只因核心当前 framebufferUpdateEnd 永远
-           发整帧 (0,0,w,h)（rectX/rectY 恒为 0）才碰巧正确。一旦
-           启用了真正的脏矩形（X/Y≠0），画面就会错位。 */
-        return VncInterop.vnc_copy_frame_rect(_handle, target, (UIntPtr)target.Length,
-            stride, rectX, rectY, rectX, rectY, rectW, rectH) == 0;
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return false;
+        try
+        {
+            if (targetWidth <= 0 || targetHeight <= 0) return false;
+            int stride = checked(targetWidth * 4);
+            if (target.Length < checked((long)stride * targetHeight)) return false;
+            /* destX/destY 传 (rectX, rectY)：矩形写回整帧缓冲的「原位」。
+               调用方随后用 offset = rectY*stride + rectX*4 调 WritePixels，
+               两边必须对「矩形在哪」有同一个假设。
+               之前传 (0,0) 把矩形写到缓冲左上角，而 WritePixels 从
+               (rectX,rectY) 读——只因核心当前 framebufferUpdateEnd 永远
+               发整帧 (0,0,w,h)（rectX/rectY 恒为 0）才碰巧正确。一旦
+               启用了真正的脏矩形（X/Y≠0），画面就会错位。 */
+            return VncInterop.vnc_copy_frame_rect(handle, target, (UIntPtr)target.Length,
+                stride, rectX, rectY, rectX, rectY, rectW, rectH) == 0;
+        }
+        finally { Unpin(); }
     }
 
     public void StartLoop()
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_start_loop(_handle);
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_start_loop(handle); }
+        finally { Unpin(); }
     }
 
     public void Stop()
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_stop(_handle);
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_stop(handle); }
+        finally { Unpin(); }
     }
 
     public void SetFramebuffer(IntPtr data, int width, int height, int stride)
     {
-        if (_handle != IntPtr.Zero)
-            VncInterop.vnc_set_framebuffer(_handle, data, width, height, stride);
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_set_framebuffer(handle, data, width, height, stride); }
+        finally { Unpin(); }
     }
 
     public void SendKey(int systemKeyCode, uint keyCode, uint keySym)
     {
-        lock (_handleLock)
-        {
-            if (_handle != IntPtr.Zero)
-                VncInterop.vnc_send_key(_handle, systemKeyCode, keyCode, keySym);
-        }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_send_key(handle, systemKeyCode, keyCode, keySym); }
+        finally { Unpin(); }
     }
 
     public void SendKeyRelease(int systemKeyCode)
     {
-        lock (_handleLock)
-        {
-            if (_handle != IntPtr.Zero)
-                VncInterop.vnc_send_key_release(_handle, systemKeyCode);
-        }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_send_key_release(handle, systemKeyCode); }
+        finally { Unpin(); }
     }
 
     public void SendPointer(int x, int y, ushort buttonmask)
     {
-        lock (_handleLock)
-        {
-            if (_handle != IntPtr.Zero)
-                VncInterop.vnc_send_pointer(_handle, x, y, buttonmask);
-        }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_send_pointer(handle, x, y, buttonmask); }
+        finally { Unpin(); }
     }
 
     public void Refresh()
     {
-        lock (_handleLock)
-        {
-            if (_handle != IntPtr.Zero)
-                VncInterop.vnc_refresh(_handle);
-        }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_refresh(handle); }
+        finally { Unpin(); }
     }
 
     /// <summary>
@@ -676,10 +741,15 @@ internal sealed class VncSession : IDisposable
     /// </summary>
     public void SetShared(bool shared)
     {
-        if (_handle == IntPtr.Zero) return;
-        try { VncInterop.vnc_set_shared(_handle, shared ? 1 : 0); }
-        catch (EntryPointNotFoundException) { /* 旧核心：保持默认（不共享）。 */ }
-        catch (DllNotFoundException) { /* 交给 Connect 报错，不在这里重复。 */ }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try
+        {
+            try { VncInterop.vnc_set_shared(handle, shared ? 1 : 0); }
+            catch (EntryPointNotFoundException) { /* 旧核心：保持默认（不共享）。 */ }
+            catch (DllNotFoundException) { /* 交给 Connect 报错，不在这里重复。 */ }
+        }
+        finally { Unpin(); }
     }
 
     /// <summary>
@@ -689,10 +759,15 @@ internal sealed class VncSession : IDisposable
     /// </summary>
     public bool SetSecurityTypes(string types)
     {
-        if (_handle == IntPtr.Zero) return false;
-        try { return VncInterop.vnc_set_security_types(_handle, types) == 0; }
-        catch (EntryPointNotFoundException) { return false; }
-        catch (DllNotFoundException) { return false; }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return false;
+        try
+        {
+            try { return VncInterop.vnc_set_security_types(handle, types) == 0; }
+            catch (EntryPointNotFoundException) { return false; }
+            catch (DllNotFoundException) { return false; }
+        }
+        finally { Unpin(); }
     }
 
     /// <summary>本核心实际编译进去的安全类型（逗号分隔），供界面把不支持的项置灰。</summary>
@@ -717,10 +792,15 @@ internal sealed class VncSession : IDisposable
     /// </summary>
     public void SetAudioEnabled(bool enabled)
     {
-        if (_handle == IntPtr.Zero) return;
-        try { VncInterop.vnc_set_audio_enabled(_handle, enabled ? 1 : 0); }
-        catch (EntryPointNotFoundException) { /* 旧核心没有音频，忽略。 */ }
-        catch (DllNotFoundException) { /* 交给 Connect 报错。 */ }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try
+        {
+            try { VncInterop.vnc_set_audio_enabled(handle, enabled ? 1 : 0); }
+            catch (EntryPointNotFoundException) { /* 旧核心没有音频，忽略。 */ }
+            catch (DllNotFoundException) { /* 交给 Connect 报错。 */ }
+        }
+        finally { Unpin(); }
     }
 
     /// <summary>音频后端是否可用（没有播放设备时为 false）。</summary>
@@ -728,25 +808,35 @@ internal sealed class VncSession : IDisposable
     {
         get
         {
-            if (_handle == IntPtr.Zero) return false;
-            try { return VncInterop.vnc_audio_available(_handle) != 0; }
-            catch (EntryPointNotFoundException) { return false; }
-            catch (DllNotFoundException) { return false; }
+            IntPtr handle = Pin();
+            if (handle == IntPtr.Zero) return false;
+            try
+            {
+                try { return VncInterop.vnc_audio_available(handle) != 0; }
+                catch (EntryPointNotFoundException) { return false; }
+                catch (DllNotFoundException) { return false; }
+            }
+            finally { Unpin(); }
         }
     }
 
     /// <summary>网络统计快照：累计帧更新数、解码像素数、收到字节数、带宽估算。</summary>
     public (uint Updates, uint Pixels, uint Bytes, ulong BitsPerSecond) GetStats()
     {
-        if (_handle == IntPtr.Zero) return (0, 0, 0, 0);
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return (0, 0, 0, 0);
         try
         {
-            VncInterop.vnc_get_stats(_handle, out uint updates, out uint pixels,
-                out uint bytes, out ulong bitsPerSecond);
-            return (updates, pixels, bytes, bitsPerSecond);
+            try
+            {
+                VncInterop.vnc_get_stats(handle, out uint updates, out uint pixels,
+                    out uint bytes, out ulong bitsPerSecond);
+                return (updates, pixels, bytes, bitsPerSecond);
+            }
+            catch (EntryPointNotFoundException) { return (0, 0, 0, 0); }
+            catch (DllNotFoundException) { return (0, 0, 0, 0); }
         }
-        catch (EntryPointNotFoundException) { return (0, 0, 0, 0); }
-        catch (DllNotFoundException) { return (0, 0, 0, 0); }
+        finally { Unpin(); }
     }
 
     /// <summary>
@@ -756,15 +846,20 @@ internal sealed class VncSession : IDisposable
     /// </summary>
     public (uint RttMs, uint FrameGapMs, uint DroppedFrames, bool RttUnsupported) GetExtendedStats()
     {
-        if (_handle == IntPtr.Zero) return (0, 0, 0, false);
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return (0, 0, 0, false);
         try
         {
-            VncInterop.vnc_get_extended_stats(_handle, out uint rttMs,
-                out uint frameGapMs, out uint droppedFrames, out uint rttUnsupported);
-            return (rttMs, frameGapMs, droppedFrames, rttUnsupported != 0);
+            try
+            {
+                VncInterop.vnc_get_extended_stats(handle, out uint rttMs,
+                    out uint frameGapMs, out uint droppedFrames, out uint rttUnsupported);
+                return (rttMs, frameGapMs, droppedFrames, rttUnsupported != 0);
+            }
+            catch (EntryPointNotFoundException) { return (0, 0, 0, false); }
+            catch (DllNotFoundException) { return (0, 0, 0, false); }
         }
-        catch (EntryPointNotFoundException) { return (0, 0, 0, false); }
-        catch (DllNotFoundException) { return (0, 0, 0, false); }
+        finally { Unpin(); }
     }
 
     /// <summary>
@@ -774,19 +869,29 @@ internal sealed class VncSession : IDisposable
     /// </summary>
     public bool IsRttMeasured()
     {
-        if (_handle == IntPtr.Zero) return false;
-        try { return VncInterop.vnc_rtt_measured(_handle) != 0; }
-        catch (EntryPointNotFoundException) { return GetExtendedStats().RttMs > 0; }
-        catch (DllNotFoundException) { return false; }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return false;
+        try
+        {
+            try { return VncInterop.vnc_rtt_measured(handle) != 0; }
+            catch (EntryPointNotFoundException) { return GetExtendedStats().RttMs > 0; }
+            catch (DllNotFoundException) { return false; }
+        }
+        finally { Unpin(); }
     }
 
     /// <summary>发一个 fence 测往返延迟。异步，结果下次 <see cref="GetExtendedStats"/> 可见。</summary>
     public void MeasureRtt()
     {
-        if (_handle == IntPtr.Zero) return;
-        try { VncInterop.vnc_measure_rtt(_handle); }
-        catch (EntryPointNotFoundException) { /* 旧核心：忽略。 */ }
-        catch (DllNotFoundException) { }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try
+        {
+            try { VncInterop.vnc_measure_rtt(handle); }
+            catch (EntryPointNotFoundException) { /* 旧核心：忽略。 */ }
+            catch (DllNotFoundException) { }
+        }
+        finally { Unpin(); }
     }
 
     /// <summary>
@@ -795,10 +900,15 @@ internal sealed class VncSession : IDisposable
     /// </summary>
     public void SetAutoSelectQuality(bool enabled)
     {
-        if (_handle == IntPtr.Zero) return;
-        try { VncInterop.vnc_set_auto_select_quality(_handle, enabled ? 1 : 0); }
-        catch (EntryPointNotFoundException) { /* 旧核心：保持固定质量。 */ }
-        catch (DllNotFoundException) { }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try
+        {
+            try { VncInterop.vnc_set_auto_select_quality(handle, enabled ? 1 : 0); }
+            catch (EntryPointNotFoundException) { /* 旧核心：保持固定质量。 */ }
+            catch (DllNotFoundException) { }
+        }
+        finally { Unpin(); }
     }
 
     /// <summary>
@@ -807,10 +917,15 @@ internal sealed class VncSession : IDisposable
     /// </summary>
     public void RequestRemoteSize(int width, int height)
     {
-        if (_handle == IntPtr.Zero) return;
-        try { VncInterop.vnc_request_remote_size(_handle, width, height); }
-        catch (EntryPointNotFoundException) { /* 旧核心：忽略。 */ }
-        catch (DllNotFoundException) { }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try
+        {
+            try { VncInterop.vnc_request_remote_size(handle, width, height); }
+            catch (EntryPointNotFoundException) { /* 旧核心：忽略。 */ }
+            catch (DllNotFoundException) { }
+        }
+        finally { Unpin(); }
     }
 
     /* ---- 测试钩子 ---- */
@@ -821,61 +936,71 @@ internal sealed class VncSession : IDisposable
     /// </summary>
     internal void TestSetSupportsDesktopSize(bool supported)
     {
-        if (_handle == IntPtr.Zero) return;
-        VncInterop.vnc_test_set_supports_desktop_size(_handle, supported ? 1 : 0);
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_test_set_supports_desktop_size(handle, supported ? 1 : 0); }
+        finally { Unpin(); }
     }
 
     /// <summary>输入队列里排着多少待处理操作（-1 表示句柄无效）。</summary>
     internal int TestQueuedEventCount()
     {
-        return _handle == IntPtr.Zero ? -1 : VncInterop.vnc_test_queued_event_count(_handle);
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return -1;
+        try { return VncInterop.vnc_test_queued_event_count(handle); }
+        finally { Unpin(); }
     }
 
     /// <summary>清空输入队列（丢弃，不执行）。</summary>
     internal void TestClearQueue()
     {
-        if (_handle != IntPtr.Zero) VncInterop.vnc_test_clear_queue(_handle);
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_test_clear_queue(handle); }
+        finally { Unpin(); }
     }
 
     private void TrySetX509(string path, bool isCrl)
     {
-        if (_handle == IntPtr.Zero) return;
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
         try
         {
-            if (isCrl) VncInterop.vnc_set_x509_crl(_handle, path);
-            else VncInterop.vnc_set_x509_ca(_handle, path);
+            try
+            {
+                if (isCrl) VncInterop.vnc_set_x509_crl(handle, path);
+                else VncInterop.vnc_set_x509_ca(handle, path);
+            }
+            catch (EntryPointNotFoundException) { /* 旧核心或未编译 GnuTLS：忽略。 */ }
+            catch (DllNotFoundException) { /* 交给 Connect 报错。 */ }
         }
-        catch (EntryPointNotFoundException) { /* 旧核心或未编译 GnuTLS：忽略。 */ }
-        catch (DllNotFoundException) { /* 交给 Connect 报错。 */ }
+        finally { Unpin(); }
     }
 
     public void SendClipboard(string text)
     {
-        lock (_handleLock)
-        {
-            if (_handle != IntPtr.Zero)
-                VncInterop.vnc_send_clipboard(_handle, text);
-        }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_send_clipboard(handle, text); }
+        finally { Unpin(); }
     }
 
     /// <summary>向服务器请求当前剪贴板内容（收到远端 announce 后调用）。</summary>
     public void RequestClipboard()
     {
-        lock (_handleLock)
-        {
-            if (_handle != IntPtr.Zero)
-                VncInterop.vnc_request_clipboard(_handle);
-        }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_request_clipboard(handle); }
+        finally { Unpin(); }
     }
 
     /// <summary>告诉服务器本机剪贴板是否有内容；false 表示请服务器推送当前内容。</summary>
     public void AnnounceClipboard(bool available)
     {
-        lock (_handleLock)
-        {
-            if (_handle != IntPtr.Zero)
-                VncInterop.vnc_announce_clipboard(_handle, available ? 1 : 0);
-        }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_announce_clipboard(handle, available ? 1 : 0); }
+        finally { Unpin(); }
     }
 
     // ---- 富格式剪贴板 ----
@@ -890,10 +1015,15 @@ internal sealed class VncSession : IDisposable
     /// <summary>远端剪贴板支持的格式位掩码。0 表示只有纯文本（旧协议）。</summary>
     public uint GetClipboardFormats()
     {
-        if (_handle == IntPtr.Zero) return 0;
-        try { return VncInterop.vnc_get_clipboard_formats(_handle); }
-        catch (EntryPointNotFoundException) { return 0; }
-        catch (DllNotFoundException) { return 0; }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return 0;
+        try
+        {
+            try { return VncInterop.vnc_get_clipboard_formats(handle); }
+            catch (EntryPointNotFoundException) { return 0; }
+            catch (DllNotFoundException) { return 0; }
+        }
+        finally { Unpin(); }
     }
 
     /// <summary>
@@ -902,24 +1032,29 @@ internal sealed class VncSession : IDisposable
     /// </summary>
     public byte[]? GetClipboardData(int format)
     {
-        if (_handle == IntPtr.Zero) return null;
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return null;
         try
         {
-            // 先问长度，再分配——避免大剪贴板（图片动辄几 MB）反复试错。
-            UIntPtr size = VncInterop.vnc_get_clipboard_data(_handle, format, null, UIntPtr.Zero);
-            long length = (long)size;
-            if (length <= 0 || length > 64 * 1024 * 1024) return null;   // 64MB 上限
+            try
+            {
+                // 先问长度，再分配——避免大剪贴板（图片动辄几 MB）反复试错。
+                UIntPtr size = VncInterop.vnc_get_clipboard_data(handle, format, null, UIntPtr.Zero);
+                long length = (long)size;
+                if (length <= 0 || length > 64 * 1024 * 1024) return null;   // 64MB 上限
 
-            var buffer = new byte[length];
-            UIntPtr copied = VncInterop.vnc_get_clipboard_data(_handle, format, buffer,
-                (UIntPtr)buffer.Length);
-            long actual = (long)copied;
-            if (actual <= 0) return null;
-            if (actual < length) Array.Resize(ref buffer, (int)actual);
-            return buffer;
+                var buffer = new byte[length];
+                UIntPtr copied = VncInterop.vnc_get_clipboard_data(handle, format, buffer,
+                    (UIntPtr)buffer.Length);
+                long actual = (long)copied;
+                if (actual <= 0) return null;
+                if (actual < length) Array.Resize(ref buffer, (int)actual);
+                return buffer;
+            }
+            catch (EntryPointNotFoundException) { return null; }
+            catch (DllNotFoundException) { return null; }
         }
-        catch (EntryPointNotFoundException) { return null; }
-        catch (DllNotFoundException) { return null; }
+        finally { Unpin(); }
     }
 
     /// <summary>
@@ -930,50 +1065,55 @@ internal sealed class VncSession : IDisposable
     public bool SendClipboardData(int format, byte[] data)
     {
         ArgumentNullException.ThrowIfNull(data);
-        if (_handle == IntPtr.Zero || data.Length == 0) return false;
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero || data.Length == 0)
+        {
+            if (handle != IntPtr.Zero) Unpin();
+            return false;
+        }
         try
         {
-            return VncInterop.vnc_send_clipboard_data(_handle, format, data,
-                (UIntPtr)data.Length) != 0;
+            try
+            {
+                return VncInterop.vnc_send_clipboard_data(handle, format, data,
+                    (UIntPtr)data.Length) != 0;
+            }
+            catch (EntryPointNotFoundException) { return false; }
+            catch (DllNotFoundException) { return false; }
         }
-        catch (EntryPointNotFoundException) { return false; }
-        catch (DllNotFoundException) { return false; }
+        finally { Unpin(); }
     }
 
     public void SetEncoding(int encoding)
     {
-        lock (_handleLock)
-        {
-            if (_handle != IntPtr.Zero)
-                VncInterop.vnc_set_encoding(_handle, encoding);
-        }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_set_encoding(handle, encoding); }
+        finally { Unpin(); }
     }
 
     public void SetCompressLevel(int level)
     {
-        lock (_handleLock)
-        {
-            if (_handle != IntPtr.Zero)
-                VncInterop.vnc_set_compress_level(_handle, level);
-        }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_set_compress_level(handle, level); }
+        finally { Unpin(); }
     }
 
     public void SetQualityLevel(int level)
     {
-        lock (_handleLock)
-        {
-            if (_handle != IntPtr.Zero)
-                VncInterop.vnc_set_quality_level(_handle, level);
-        }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_set_quality_level(handle, level); }
+        finally { Unpin(); }
     }
 
     public void RequestScreenLayout(int width, int height, int[] screens, int count)
     {
-        lock (_handleLock)
-        {
-            if (_handle != IntPtr.Zero)
-                VncInterop.vnc_request_screen_layout(_handle, width, height, screens, count);
-        }
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try { VncInterop.vnc_request_screen_layout(handle, width, height, screens, count); }
+        finally { Unpin(); }
     }
 
     private void OnServerInit(IntPtr ud, int w, int h, string? name,
@@ -1239,12 +1379,36 @@ internal sealed class VncSession : IDisposable
         // 为什么不整个放锁内：vnc_destroy 会 requestStop + join 事件循环
         // 线程，而事件循环线程上的回调（Error/Cursor 等）可能反过来
         // 调托管代码甚至 SendPointer——持锁 join 就是死锁。
-        //
-        // 只把「置零」放锁内已经足够：输入方法的判空和调用都在同一把
-        // 锁里，两者不可能交错。取走之后 _handle 已是 Zero，任何后来
-        // 的输入方法都会直接返回，不会碰到正在销毁的对象。
         IntPtr handle;
-        lock (_handleLock) { handle = Interlocked.Exchange(ref _handle, IntPtr.Zero); }
+        lock (_handleLock)
+        {
+            handle = _handle;
+            _handle = IntPtr.Zero;
+
+            // 置零之后还要等在途的原生调用返回，否则它们手里的句柄
+            // 会在 vnc_destroy 之后继续被解引用（UAF）。
+            //
+            // Monitor.Wait 会释放 _handleLock，所以 Pin/Unpin 不会被卡住。
+            // 输入类调用都是毫秒级，正常等一下就过去了。
+            //
+            // 必须带超时：若 Dispose 是从**事件循环线程**上被调用的
+            // （Error 回调里同步销毁），而另一个线程正持 Pin 在 vnc_stop
+            // 里 join 事件循环线程——两边就会互锁。那种场景下这个 Pin
+            // 永远不会归零，超时后放弃等待直接往下走：vnc_destroy 在
+            // 事件循环线程上只走「延迟删除」，不会释放内存，所以仍然安全。
+            var deadline = Environment.TickCount64 + 5000;
+            while (_inflight > 0)
+            {
+                long remaining = deadline - Environment.TickCount64;
+                if (remaining <= 0)
+                {
+                    RunLog.Warn($"[interop] Dispose 等待在途调用超时（{_inflight} 个未返回），"
+                        + "疑似从事件循环线程销毁，改为延迟释放");
+                    break;
+                }
+                Monitor.Wait(_handleLock, (int)Math.Min(remaining, 1000));
+            }
+        }
         if (handle == IntPtr.Zero)
             return;
 

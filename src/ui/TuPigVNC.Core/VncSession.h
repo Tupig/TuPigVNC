@@ -76,6 +76,17 @@ public:
      只能在事件循环线程上调用。 */
   void markForDeferredDelete();
 
+  /* 谁先把 destroyClaimed_ 翻成 true，谁负责最终 delete。
+     返回 true 表示本线程拿到了所有权。 */
+  bool claimDestroy()
+  {
+    return !destroyClaimed_.exchange(true, std::memory_order_acq_rel);
+  }
+
+  /* 延迟销毁的执行体：由一次性 reaper 线程运行——先 join 事件循环
+     线程，再 delete this。绝不能在事件循环线程自己身上跑（会 join 自己）。 */
+  void finishDeferredDelete();
+
   /* 请求停止事件循环并等待线程退出。 */
   void requestStop();
   void signalStop() { stop_.store(true); }
@@ -395,6 +406,17 @@ private:
   std::thread loopThread_;
   std::atomic<bool> stop_{false};
   std::atomic<bool> loopStarted_{false};
+
+  /* 销毁仲裁：deferredDelete 路径会起一个 reaper 线程 join 本线程后
+     delete；此时若另一个线程也在 vnc_destroy，两边都 delete 就是双重
+     释放。谁先把 destroyClaimed_ 从 false 翻成 true，谁负责 delete。 */
+  std::atomic<bool> destroyClaimed_{false};
+
+  /* 建连期间（connectTo / listenAndAccept）全程持有。
+     没有这把锁时，另一个线程的 vnc_destroy 会直接 delete 掉建连线程
+     正在用的 sock_ 和 &stop_（UAF）。析构函数在 requestStop() 置位
+     stop_ 之后抢这把锁，等建连线程以错误返回、清理完 sock_ 再往下走。 */
+  std::mutex connectMutex_;
   /* 事件循环线程自己的 id。isOnEventLoopThread() 从别的线程调用，
      不能直接读 loopThread_（std::thread 对象非线程安全，且 runLoop
      退出时会对它 detach()，并发读是 UB）。runLoop 进入时写入、退出时
