@@ -118,7 +118,13 @@ VncSession::~VncSession()
      sock_。这里抢到锁就说明它已经退出了，之后才敢动 sock_ / 内存。
      不抢的话，delete s 之后建连线程还在读 s->sock_、&s->stop_。 */
   {
-    std::lock_guard<std::mutex> connectLock(connectMutex_);
+    std::unique_lock<std::mutex> connectLock(connectMutex_, std::defer_lock);
+    if (!connectLock.try_lock()) {
+      /* 建连还没退（getaddrinfo 卡 DNS、或对端地址列表很长）。
+         只能等——但至少留个日志，别让「关窗口后卡住」无从排查。 */
+      vlog.info("Waiting for in-flight connect to abort before destroying session");
+      connectLock.lock();
+    }
   }
 
   /* 在流仍然有效时释放协议对象（reader/writer/framebuffer）。 */
