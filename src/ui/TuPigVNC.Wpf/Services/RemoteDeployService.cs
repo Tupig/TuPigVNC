@@ -193,6 +193,17 @@ internal static class RemoteDeployService
             return steps;
         }
 
+        // 和 Probe 走同一套主机名校验。少了这一步，host 里带反斜杠
+        // （server\share\nested）就能把下面的 UNC 路径改写成
+        // \\server\share\nested\C$\Program Files\TuPigVNC，配合
+        // overwrite: true 会覆盖那个位置的同名文件。
+        // 注意：这是本方法自己的边界缺陷，不能依赖调用方先调过 Probe。
+        if (ValidateHost(host) is { } hostError)
+        {
+            Record("检查输入", false, hostError);
+            return steps;
+        }
+
         // 前置检查：本地得有被控端文件。
         string localExe = Path.Combine(AppContext.BaseDirectory, "TuPigVNCServer.exe");
         if (!File.Exists(localExe))

@@ -112,10 +112,16 @@ internal sealed class KeyboardGrabber : IDisposable
     private IntPtr Hook(int code, IntPtr wParam, IntPtr lParam)
     {
         // code < 0 表示必须原样放行，任何情况下都不能吞掉。
-        if (code >= 0 && !_disposed && _shouldGrab())
+        if (code >= 0 && !_disposed)
         {
             try
             {
+                // _shouldGrab 必须放进 try：它是调用方传进来的回调（读窗口
+                // 焦点状态），关窗过程中可能抛。异常一旦穿出低级键盘钩子，
+                // 系统会直接终止进程——不是「这次按键失效」，是整个程序没了。
+                if (!_shouldGrab())
+                    return CallNextHookEx(_hook, code, wParam, lParam);
+
                 int message = (int)wParam;
                 bool down = message is WM_KEYDOWN or WM_SYSKEYDOWN;
                 bool up = message is WM_KEYUP or WM_SYSKEYUP;

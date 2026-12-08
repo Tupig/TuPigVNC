@@ -52,7 +52,11 @@ internal sealed class SshTunnel : IDisposable
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardError = true,
-            RedirectStandardOutput = true,
+            // 不重定向 stdout：从没有人读它。重定向了却不开读取线程，
+            // ssh（或它配置里的 ProxyCommand）写满 4KB 管道缓冲区就会
+            // 阻塞在 write 上，隧道表现成「建起来了但一直不通」。
+            // 需要的是 stderr 里的诊断信息，stdout 让子进程照常继承。
+            RedirectStandardOutput = false,
         };
         // ArgumentList 逐个传参，不拼命令行字符串——避免注入。
         info.ArgumentList.Add("-N");
@@ -111,13 +115,19 @@ internal sealed class SshTunnel : IDisposable
         exited = false;
         while (deadline.Elapsed < timeout)
         {
-            if (IsLocalPortOpen(port))
-                return true;
+            // 先看 ssh 是否已经退出：端口能被连上不代表是**我们这条**隧道。
+            // FindFreeTcpPort 分配完就关了监听器，这个端口在 ssh 绑定前
+            // 是敞开的——本机别的进程可以抢先占住它。那种情况下
+            // IsLocalPortOpen 一样返回 true，我们会把攻击者的监听当成
+            // 隧道，把 VNC 流量（含认证）发给它。ssh 正常工作时不会退出，
+            // 所以「先查存活」不会误伤正常路径。
             if (process.HasExited)
             {
                 exited = true;
                 return false;
             }
+            if (IsLocalPortOpen(port))
+                return true;
             Thread.Sleep(100);
         }
         return false;

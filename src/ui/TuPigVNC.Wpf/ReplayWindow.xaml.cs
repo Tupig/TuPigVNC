@@ -70,6 +70,10 @@ public partial class ReplayWindow : Window
         {
             StatusText.Text = "注意：录像超过 500 MB，只加载了前半段画面，"
                             + "后面的部分无法回放（时间轴仍完整）。";
+            // 同时留一份常驻的：StatusText 会被播放/暂停状态覆盖，
+            // 用户一按播放就再也看不到「后半段没加载」这个真实原因。
+            TruncatedText.Text = "⚠ 录像超过 500 MB，后半段画面未加载（时间轴仍完整）。";
+            TruncatedText.Visibility = Visibility.Visible;
         }
 
         _player.OnFrame += OnFrame;
@@ -97,10 +101,14 @@ public partial class ReplayWindow : Window
         if (_closing) return;
 
         // 边界保护：损坏文件可能给出越界的矩形，直接丢弃。
+        // 必须用 long 算右下角：x=w=int.MaxValue 时 int 加法会溢出成负数，
+        // 越界检查被绕过，后面的 BlockCopy 偏移同样溢出成负数抛异常。
+        // 而 SeekTo 是直接调这个回调的（不走 Dispatch 的 try/catch），
+        // 异常从滑块事件里穿出去就是未处理崩溃。
         if (x < 0 || y < 0 || w <= 0 || h <= 0 ||
-            x + w > _player.Width || y + h > _player.Height)
+            (long)x + w > _player.Width || (long)y + h > _player.Height)
             return;
-        if (pixels.Length < w * h * 4) return;
+        if ((long)pixels.Length < (long)w * h * 4) return;
 
         // 拷进整帧缓冲，再整块刷到位图上。
         for (int row = 0; row < h; row++)
@@ -154,13 +162,25 @@ public partial class ReplayWindow : Window
             // AdvanceTo 到达末尾时自己会调 OnFinished（SessionPlayer.cs 里），
             // 这里不能再调一次，否则结束逻辑执行两遍。
             _player.AdvanceTo(_position);
+            // 结束这一帧也要把滑块和文字同步到末尾。提前 return 的话，
+            // 界面停在最后一次刷新处——短于一个定时周期的录像会永远
+            // 显示 00:00 / 起点，和实际已经播完的状态对不上。
+            SyncPositionUi();
             return;
         }
 
         _player.AdvanceTo(_position);
+        SyncPositionUi();
+    }
+
+    /// <summary>
+    /// 把 <see cref="_position"/> 同步到位置文字和滑块。
+    /// 程序更新滑块必须置门，否则 ValueChanged 会把 _dragging 打开、
+    /// 再反向 SeekTo 一次（见 Position_Changed）。
+    /// </summary>
+    private void SyncPositionUi()
+    {
         PositionText.Text = Format(_position);
-        // 程序更新滑块要置门，否则 ValueChanged 会把 _dragging 打开、
-        // 再反向 SeekTo 一次（见 Position_Changed）。
         _updatingSlider = true;
         try { PositionSlider.Value = _position.TotalMilliseconds; }
         finally { _updatingSlider = false; }
@@ -247,6 +267,16 @@ public partial class ReplayWindow : Window
             // 才真正开始播。resumePlaying 传 _player.IsPlaying 而不是
             // 无条件 true，否则暂停态拖进度条会把 _playing 偷偷改回 true。
             _player.SeekTo(_position, _player.IsPlaying);
+            // SeekTo 是同步的：它要把目标之前的帧全部重放一遍，长录像
+            // 可能卡住几百毫秒。播放中拖动时 _tickClock 一直在跑，
+            // 不重置的话下次 OnTick 会把这段重建耗时当成「已经过去了
+            // 这么久」，位置直接跳过用户选定的点，重建够慢时甚至跳到结尾。
+            // 重置时钟等于告诉播放器：这一帧从**现在**开始算。
+            if (_player.IsPlaying)
+            {
+                _tickClock.Restart();
+                _lastTick = TimeSpan.Zero;
+            }
             PositionText.Text = Format(_position);
         }
         finally { _dragging = false; }

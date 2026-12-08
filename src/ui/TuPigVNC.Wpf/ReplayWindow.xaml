@@ -84,6 +84,11 @@
 
                 <TextBlock x:Name="StatusText" Margin="0,8,0,0" FontSize="12"
                            Foreground="{StaticResource Text2Brush}" TextWrapping="Wrap"/>
+                <!-- 截断警告常驻：不能复用 StatusText，那个被播放/暂停
+                     状态反复覆盖，用户一按播放就看不到真实原因。 -->
+                <TextBlock x:Name="TruncatedText" Margin="0,4,0,0" FontSize="12"
+                           Foreground="{StaticResource WarnBrush}" TextWrapping="Wrap"
+                           Visibility="Collapsed"/>
             </StackPanel>
         </Border>
 

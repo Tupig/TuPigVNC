@@ -49,9 +49,21 @@ internal static class RemoteKeyMapper
         uint virtualKey = (uint)KeyInterop.VirtualKeyFromKey(key);
         var state = new byte[256];
         if (!GetKeyboardState(state)) return 0;
-        // Ctrl/Alt 不应把字符转换成控制字符；远端会收到独立修饰键事件。
-        state[0x11] = state[0xa2] = state[0xa3] = 0;
-        state[0x12] = state[0xa4] = state[0xa5] = 0;
+
+        // AltGr 在 Windows 上是「左 Ctrl + 右 Alt」的组合（德语、波兰语等
+        // 布局靠它打出 @ € 等第三层字符）。清 Ctrl/Alt 之前必须先认出
+        // 这种组合并整体保留——把它们全清了，ToUnicodeEx 拿到的是没有
+        // AltGr 的状态，打 @ 会退化成字母 Q。
+        bool altGr = (state[0x11] & 0x80) != 0      // 左 Ctrl
+                  && (state[0x12] & 0x80) != 0      // 右 Alt（VK_MENU 的扩展段）
+                  && (state[0xA5] & 0x80) != 0;     // VK_RMENU
+        if (!altGr)
+        {
+            // Ctrl/Alt 不应把字符转换成控制字符；远端会收到独立修饰键事件。
+            state[0x11] = state[0xa2] = state[0xa3] = 0;
+            state[0x12] = state[0xa4] = state[0xa5] = 0;
+        }
+
         var text = new char[8];
         // 不改变系统死键状态，避免翻译器吞掉后续输入。
         int count = ToUnicodeEx(virtualKey, MapVirtualKey(virtualKey, 0), state,

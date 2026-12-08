@@ -58,6 +58,11 @@ public sealed record CommandLineOptions
                 case "-via" or "--via":
                     if (i + 1 >= args.Count)
                         return new CommandLineOptions { Error = "-via 后面需要网关主机名。" };
+                    // 下一个参数是选项的话说明网关根本没给（-via -listen）。
+                    // 无条件吞掉会把 -listen/-h 当成主机名，既没提示缺参数，
+                    // 又静默丢掉了用户真正想要的操作。
+                    if (args[i + 1].StartsWith('-') && args[i + 1].Length > 1)
+                        return new CommandLineOptions { Error = "-via 后面需要网关主机名。" };
                     via = args[++i];
                     continue;
                 case "-listen" or "--listen":
@@ -76,7 +81,11 @@ public sealed record CommandLineOptions
                 };
 
             // 含路径分隔符的参数当作配置文件（原版 potentiallyLoadConfigurationFile）。
-            if (arg.Contains('/') || arg.Contains('\\') || arg.Contains('='))
+            // 带 .tigervnc 扩展名的也算：在配置文件所在目录下直接跑
+            // `TuPigVNC.exe my.tigervnc` 是最自然的用法，只认分隔符的话
+            // 会被当成服务器地址，然后报一个完全无关的 DNS 错误。
+            if (arg.Contains('/') || arg.Contains('\\') || arg.Contains('=')
+                || arg.EndsWith(".tigervnc", StringComparison.OrdinalIgnoreCase))
             {
                 if (configFile is not null)
                     return new CommandLineOptions { Error = "只能指定一个配置文件。" };
@@ -90,12 +99,23 @@ public sealed record CommandLineOptions
             // 地址里显式写了端口就必须是合法端口：host::port 或 host:display。
             // 不校验的话，host:99999 会一路走到 TCP 连接，最后报一个
             // 跟参数完全无关的网络错误，用户根本不知道是地址写错了。
-            if (TrySplitExplicitPort(arg, out string hostPart, out string portText))
+            //
+            // 两种写法的合法范围不同，必须分开判：
+            //   host::port    —— 直接端口，1..65535
+            //   host:display  —— 显示号，0..59535（0 是合法显示号，
+            //                    换算成 5900 端口；老写法 host:0 很常见）
+            if (TrySplitExplicitPort(arg, out string hostPart, out string portText,
+                                     out bool isDirectPort))
             {
-                if (!IsPort(portText))
+                bool ok = isDirectPort
+                    ? IsPort(portText)
+                    : IsDisplay(portText);
+                if (!ok)
                     return new CommandLineOptions
                     {
-                        Error = $"端口「{portText}」超出 1-65535 范围（地址：{arg}）。",
+                        Error = isDirectPort
+                            ? $"端口「{portText}」超出 1-65535 范围（地址：{arg}）。"
+                            : $"显示号「{portText}」超出 0-59635 范围（地址：{arg}）。",
                     };
                 if (hostPart.Length == 0)
                     return new CommandLineOptions { Error = $"地址「{arg}」缺少主机名。" };
@@ -110,19 +130,39 @@ public sealed record CommandLineOptions
 
         if (listen)
         {
+            // 监听模式下位置参数只能是端口。但配置文件（含路径分隔符
+            // 或 = 的）不算——它已经在上面进了 configFile 分支。
             if (server is not null && !IsPort(server))
                 return new CommandLineOptions { Error = $"-listen 只接受端口号，收到「{server}」。" };
             if (server is not null && IsPort(server))
                 listenPort = int.Parse(server);
-            return new CommandLineOptions { Listen = true, ListenPort = listenPort };
+            // 带上配置文件：-listen 之前可能已经解析过 *.tigervnc，
+            // 只返回 Listen/ListenPort 的话调用方拿不到它，用户指定的
+            // 配置会被静默丢弃（不会报错，只是不生效——最难排查那种）。
+            return new CommandLineOptions
+            {
+                Listen = true,
+                ListenPort = listenPort,
+                ConfigFile = configFile,
+            };
         }
 
         return new CommandLineOptions { Server = server, ConfigFile = configFile, Via = via };
     }
 
+    /// <summary>直接端口的合法范围：1-65535。</summary>
     private static bool IsPort(string value) =>
         value.Length is > 0 and <= 5 && value.All(char.IsAsciiDigit) && int.TryParse(value, out int port)
         && port is > 0 and <= 65535;
+
+    /// <summary>
+    /// 显示号的合法范围：0-59635（端口 = 5900 + 显示号，不能超过 65535）。
+    /// 显示号 0 是合法的（就是默认端口 5900），不能和直接端口共用
+    /// <see cref="IsPort"/>——那样 host:0 会被当成非法地址拒绝。
+    /// </summary>
+    private static bool IsDisplay(string value) =>
+        value.Length is > 0 and <= 5 && value.All(char.IsAsciiDigit) && int.TryParse(value, out int display)
+        && display is >= 0 and <= 65535 - 5900;
 
     /// <summary>
     /// 拆出地址里「显式指定的端口」。
@@ -130,10 +170,16 @@ public sealed record CommandLineOptions
     /// 没有冒号、或末尾不是纯数字时返回 false（交给后续解析）。
     /// IPv6 字面量（含多个冒号）不在此处理，视为无需校验。
     /// </summary>
-    private static bool TrySplitExplicitPort(string address, out string host, out string portText)
+    /// <param name="isDirectPort">
+    /// true 表示 <paramref name="portText"/> 是直接端口（<c>::</c> 写法），
+    /// false 表示是显示号（单冒号写法）。两者合法范围不同，调用方必须分开校验。
+    /// </param>
+    private static bool TrySplitExplicitPort(string address, out string host,
+                                             out string portText, out bool isDirectPort)
     {
         host = address;
         portText = "";
+        isDirectPort = false;
 
         if (string.IsNullOrEmpty(address)) return false;
 
@@ -150,7 +196,16 @@ public sealed record CommandLineOptions
             if (close + 1 >= address.Length) return false;
             // `]` 后必须是 `:port`，否则不是合法端口写法。
             if (address[close + 1] != ':') return false;
-            portText = address[(close + 2)..];
+            int numStart = close + 2;
+            // `]::port` 是显式端口；`]:display` 是显示号。跳过的是
+            // **第一个**冒号，第二个才是「这是端口」的标志。
+            // 原实现只跳一个冒号，[::1]::5900 会得到 ":5900" 被拒。
+            if (numStart < address.Length && address[numStart] == ':')
+            {
+                isDirectPort = true;
+                numStart++;
+            }
+            portText = address[numStart..];
             return portText.Length > 0;
         }
 
@@ -162,6 +217,7 @@ public sealed record CommandLineOptions
             if (address.IndexOf("::", StringComparison.Ordinal) != doubleColon) return false;
             host = address[..doubleColon];
             portText = address[(doubleColon + 2)..];
+            isDirectPort = true;
             return portText.Length > 0;
         }
 
@@ -172,6 +228,7 @@ public sealed record CommandLineOptions
 
         host = address[..colon];
         portText = address[(colon + 1)..];
+        isDirectPort = false;
         return portText.Length > 0;
     }
 

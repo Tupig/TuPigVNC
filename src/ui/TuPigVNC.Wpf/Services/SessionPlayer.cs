@@ -292,7 +292,17 @@ internal sealed class SessionPlayer : IDisposable
                     break;
 
                 case SessionRecorder.RecordType.Bookmark:
+                    // 书签也要计入内存限额：只限帧的话，一个几百 MB 的
+                    // 畸形书签记录会先分配字节数组再解码成字符串，两条
+                    // 都常驻 _records，直接 OutOfMemory。
+                    if (_frameBytes + (long)length > MaxFrameMemory)
+                    {
+                        Truncated = true;
+                        stream.Seek(length, SeekOrigin.Current);
+                        break;
+                    }
                     var textBytes = reader.ReadBytes((int)length);
+                    _frameBytes += length;
                     _records.Add(new BookmarkRecord(timestamp, Encoding.UTF8.GetString(textBytes)));
                     break;
 
