@@ -360,13 +360,18 @@ function Restructure-PublishLayout {
             if (-not $entries) { continue }
             $newEntries = [ordered]@{}
             foreach ($prop in $entries.PSObject.Properties) {
-                # DirectWriteForwarder 留在 bin 且保持扁平路径：WPF 的
-                # 原生加载器按「exe 同目录」找它，不认 ../lib/ 相对路径。
-                # 改成 ../lib/ 就是「安装完一启动就崩」，而构建脚本还报成功。
-                if ($prop.Name -eq 'DirectWriteForwarder.dll') {
+                # 只要这个 DLL 留在 bin\（keepInBin），deps 就必须写扁平名。
+                # 写成 ../lib/xxx.dll 的话：文件在 bin\，deps 却指向 lib\，
+                # 除了少数 host 有回退能蒙混过关，WPF 原生加载器（如
+                # DirectWriteForwarder）会直接 FileNotFoundException——
+                # 安装完一启动就崩，而构建脚本还报成功。
+                $flatName = [System.IO.Path]::GetFileName($prop.Name)
+                if ($prop.Name.StartsWith('../lib/')) {
                     $newEntries[$prop.Name] = $prop.Value
                 }
-                elseif ($prop.Name.StartsWith('../lib/')) { $newEntries[$prop.Name] = $prop.Value }
+                elseif ($keepInBin.Contains($flatName) -or $flatName -match '^mscordaccore_amd64_amd64_.*\.dll$') {
+                    $newEntries[$flatName] = $prop.Value
+                }
                 else { $newEntries["../lib/$($prop.Name)"] = $prop.Value; $rewritten++ }
             }
             $pkg.Value.PSObject.Properties[$section].Value = [pscustomobject]$newEntries
@@ -424,6 +429,43 @@ function Test-PublishOutput {
         throw 'deps.json 没有 ../lib/ 路径，重排未生效'
     }
     Write-Host '  [OK] lib\ 运行时程序集齐全，deps.json 路径已重写' -ForegroundColor Green
+
+    # 关键自检：bin\ 里的每个 DLL，deps.json 都不能把它指向 ../lib/。
+    #
+    # 为什么：WPF 的原生加载器（DirectWriteForwarder、wpfgfx 等）只按
+    # 「exe 同目录」找文件，不走 deps.json 的相对路径。如果重排时把它
+    # 留在 bin\ 却仍写成 ../lib/xxx.dll，构建会「成功」，但用户装完
+    # 一启动就 FileNotFoundException——这正是 0bbdfc720 起一直存在的
+    # 发布阻断缺陷，而单元测试/E2E 都直接引用 publish\bin 下的 DLL，
+    # 绕过了真实布局，永远抓不到。
+    $binDlls = @(Get-ChildItem -LiteralPath $binDir -File -Filter '*.dll' | ForEach-Object { $_.Name })
+    $depsJson = Get-Content -LiteralPath $depsPath -Raw | ConvertFrom-Json
+    $mismatched = @()
+    foreach ($target in $depsJson.targets.PSObject.Properties) {
+        foreach ($pkg in $target.Value.PSObject.Properties) {
+            foreach ($section in @('runtime', 'resources')) {
+                if (-not $pkg.Value.PSObject.Properties[$section]) { continue }
+                $entries = $pkg.Value.PSObject.Properties[$section].Value
+                if (-not $entries) { continue }
+                foreach ($prop in $entries.PSObject.Properties) {
+                    $flatName = [System.IO.Path]::GetFileName($prop.Name)
+                    if ($prop.Name -eq $flatName -and $binDlls -contains $flatName) {
+                        # 扁平名 + 文件确实在 bin\ → 一致
+                        continue
+                    }
+                    if ($prop.Name -like '../lib/*' -and $binDlls -contains $flatName) {
+                        # 文件在 bin\ 却被写成 ../lib/ → 自相矛盾，必崩
+                        $mismatched += $flatName
+                    }
+                }
+            }
+        }
+    }
+    if ($mismatched) {
+        throw ("bin\ 里的 DLL 被 deps.json 指向 ../lib/（安装后启动必崩）：" +
+               (($mismatched | Sort-Object -Unique) -join ', '))
+    }
+    Write-Host '  [OK] bin\ 与 deps.json 路径一致（没有自相矛盾的条目）' -ForegroundColor Green
 
     # 版本号必须等于 CMakeLists 的 VERSION。构建期就拦住版本漂移——
     # 否则 exe 带着旧版本号出包，「检查更新」会拿错误版本比对。

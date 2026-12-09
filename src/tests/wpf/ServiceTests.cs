@@ -658,6 +658,20 @@ internal static partial class Program
 
         public static void TestCredentialStore()
         {
+            // 回归：凭据必须和历史记录放在同一个 User\ 目录。
+            //
+            // 以前 CredentialStore 硬编码 %LOCALAPPDATA%，而 HistoryStore 用
+            // AppPaths.UserDir。安装目录整体搬走（绿色版、换盘）时，连接历史
+            // 跟着走、记住的密码却留在原处——用户换个位置就得重输所有密码。
+            //
+            // 变异验证：把 FilePath 改回 %LOCALAPPDATA%，
+            // 「凭据和历史记录同目录」这条必须失败。
+            Expect("凭据与连接历史同目录",
+                   string.Equals(Path.GetDirectoryName(CredentialStore.FilePath),
+                       Path.GetDirectoryName(HistoryStore.HistoryFilePath),
+                       StringComparison.OrdinalIgnoreCase),
+                   $"凭据 {CredentialStore.FilePath} / 历史 {HistoryStore.HistoryFilePath}");
+
             // 用本机唯一服务器名，避免污染真实凭据
             string server = "test-" + Guid.NewGuid().ToString("N") + ":5900";
 

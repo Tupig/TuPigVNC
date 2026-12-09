@@ -14,7 +14,9 @@ namespace TuPigVNC.Wpf.Services;
 ///
 /// 设计约束：
 /// <list type="bullet">
-/// <item>文件权限：只写当前用户目录，不写安装目录（安装目录可能全局可读）。</item>
+/// <item>文件位置：安装目录的 <c>User\</c>（和历史记录同目录；安装目录
+///       不可写时回退 %LOCALAPPDATA%）。密码是 DPAPI 密文，安装目录
+///       即使全局可读也看不到明文，换用户也解不开。</item>
 /// <item>原子替换：先写临时文件再改名，中途失败不会破坏已有凭据。</item>
 /// <item>解密失败返回 null 而不是抛异常：凭据文件损坏或换了用户时，
 ///       应该退回「重新输入密码」，不能让程序起不来。</item>
@@ -87,14 +89,53 @@ internal static class CredentialStore
 
     private sealed record Record(string Server, string Username, string Password);
 
-    /// <summary>凭据文件路径。始终在用户本地应用数据目录下。</summary>
-    public static string FilePath
+    /// <summary>
+    /// 凭据文件路径：和 <c>history.json</c> 一样放在安装目录的
+    /// <c>User\</c> 下（安装目录不可写时才回退到 %LOCALAPPDATA%）。
+    ///
+    /// 为什么必须和历史记录放一起：以前这里硬编码 <c>%LOCALAPPDATA%</c>，
+    /// 而 <see cref="HistoryStore"/> 用的是 <see cref="AppPaths.UserDir"/>。
+    /// 后果是安装目录整个搬走（绿色版、换盘）时，连接历史跟着走、记住的
+    /// 密码却不跟——用户换个位置就得重输所有密码，卸载时也要记着清两处。
+    /// 目录归属应该只有 <see cref="AppPaths"/> 一处事实来源。
+    ///
+    /// 安全性：<c>User\</c> 里的密码仍然是 DPAPI 密文（当前用户才能解），
+    /// 所以「安装目录可能全局可读」不构成泄露——看不到明文，换用户也解不开。
+    /// </summary>
+    public static string FilePath => Path.Combine(AppPaths.UserDir, FileName);
+
+    /// <summary>
+    /// 旧版本把凭据写在 <c>%LOCALAPPDATA%\TuPigVNC\credentials.json</c>。
+    /// 升级后要并回 <c>{app}\User\</c>，否则用户的「记住密码」凭空消失。
+    ///
+    /// 冲突策略：新位置已存在就**不覆盖**（新位置是程序当前在用的，
+    /// 说明已经是迁移后或全新安装）；只有旧文件、新文件都不存在时才什么都不做。
+    /// 迁移失败静默——锦上添花，不能挡住程序启动。
+    /// </summary>
+    private static void MigrateLegacyLocalAppData()
     {
-        get
+        try
         {
-            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            return Path.Combine(local, "TuPigVNC", FileName);
+            string target = FilePath;
+            if (File.Exists(target)) return;
+
+            string legacy = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "TuPigVNC", FileName);
+            if (!File.Exists(legacy)) return;
+
+            // 同一路径（安装目录不可写、回退到 LocalAppData 时）不用搬。
+            if (string.Equals(Path.GetFullPath(legacy), Path.GetFullPath(target),
+                    StringComparison.OrdinalIgnoreCase))
+                return;
+
+            string? directory = Path.GetDirectoryName(target);
+            if (directory is null) return;
+            Directory.CreateDirectory(directory);
+            File.Move(legacy, target);
+            RunLog.Warn($"[credentials] 已把旧位置凭据迁移到 {target}");
         }
+        catch (Exception ex) { RunLog.Warn($"[credentials] 迁移旧凭据失败：{ex.GetType().Name}"); }
     }
 
     /// <summary>
@@ -253,6 +294,9 @@ internal static class CredentialStore
 
     private static List<Record> LoadAll()
     {
+        // 只在读入口做一次迁移：所有读写都经过 LoadAll，放这里保证
+        // 「升级后第一次用到凭据」就把旧位置的数据接过来。
+        MigrateLegacyLocalAppData();
         string path = FilePath;
         if (!File.Exists(path)) return new List<Record>();
         string json = File.ReadAllText(path, Encoding.UTF8);
