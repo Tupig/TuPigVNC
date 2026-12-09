@@ -30,11 +30,21 @@ internal sealed class SshTunnel : IDisposable
     /// <summary>
     /// 隧道就绪后应该连接的本机地址。
     ///
-    /// 注意是单冒号。原版 vncviewer 的 <c>-via</c> 语义就是「本地端口」，
-    /// 调用方拿到后填进 VNC 地址的端口位。写成 <c>localhost::port</c>
-    /// （双冒号）是 IPv6 字面量语法，会被当成主机名解析失败。
+    /// **必须是双冒号**（<c>host::port</c>，直接端口语义）。
+    ///
+    /// 单冒号的 <c>host:display</c> 是「显示号」语义，合法范围只有
+    /// 0–59635（端口 = 5900 + 显示号 ≤ 65535）。而隧道端口来自
+    /// <see cref="FindFreeTcpPort"/>，是 1–65535 的随机端口——一旦
+    /// 落到 59636 以上，地址栏里那个 <c>localhost:65295</c> 就会
+    /// 被 <see cref="CommandLineOptions"/> 判成「显示号超出范围」拒掉，
+    /// 用户看到的是一条跟隧道毫无关系的地址错误，根本查不出来。
+    ///
+    /// 之前注释写反了：说双冒号是 IPv6 字面量会解析失败。实际
+    /// <c>CommandLineOptions.TrySplitExplicitPort</c> 明确把
+    /// <c>host::port</c> 当直接端口处理，IPv6 字面量必须带方括号
+    /// （<c>[::1]:5900</c>）才走另一条分支。
     /// </summary>
-    public string LocalAddress => $"localhost:{_localPort}";
+    public string LocalAddress => $"localhost::{_localPort}";
 
     /// <summary>
     /// 建立隧道。成功返回 null；失败返回中文错误说明。

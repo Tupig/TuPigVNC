@@ -126,14 +126,23 @@ internal static partial class Program
         {
             using var tunnel = new SshTunnel();
 
-            // 未启动时端口是 0，本地地址应为 localhost:0。
-            // 必须是**单**冒号：这个值直接填进 VNC 地址输入框，
-            // "localhost::0" 是 IPv6 字面量语法，会被当主机名解析失败。
-            Expect("未启动时本地地址", tunnel.LocalAddress == "localhost:0",
+            // 未启动时端口是 0，本地地址应为 localhost::0。
+            //
+            // 必须是**双**冒号：这个值直接填进 VNC 地址输入框，
+            // 而 `host::port` 是「直接端口」语义（1–65535 全合法）；
+            // 单冒号 `host:display` 是「显示号」语义，合法范围只有
+            // 0–59635。隧道端口来自 FindFreeTcpPort，是 1–65535 的
+            // 随机端口——用单冒号时一旦落到 59636 以上，地址栏就会
+            // 报「显示号超出范围」，用户看到的错误跟隧道毫无关系。
+            //
+            // 原注释把这条写反了（说双冒号是 IPv6 字面量），
+            // 正是它把 bug 固化成了「预期行为」。
+            Expect("未启动时本地地址", tunnel.LocalAddress == "localhost::0",
                    tunnel.LocalAddress);
-            // 显式断言不含双冒号——这条才是真正的回归护栏。
-            // 变异验证：把 LocalAddress 改回 $"localhost::{_localPort}"，必须失败。
-            Expect("本地地址不含双冒号", !tunnel.LocalAddress.Contains("::"),
+            // 回归护栏：必须含双冒号。
+            // 变异验证：把 LocalAddress 改回 $"localhost:{_localPort}" 必须失败。
+            Expect("本地地址必须是双冒号直接端口写法",
+                   tunnel.LocalAddress.StartsWith("localhost::", StringComparison.Ordinal),
                    tunnel.LocalAddress);
 
             // FindFreeTcpPort 应返回一个可绑定的端口。
