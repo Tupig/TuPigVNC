@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 # 参数从环境变量读取（由 build.cmd 设置）
 $Installer = ($env:BUILD_INSTALLER -eq '1')
 $Clean     = ($env:BUILD_CLEAN -eq '1')
@@ -317,7 +317,7 @@ function Restructure-PublishLayout {
         'Microsoft.DiaSymReader.Native.amd64.dll','mscordaccore.dll',
         'mscordbi.dll','createdump.exe',
         'D3DCompiler_47_cor3.dll','PenImc_cor3.dll','PresentationNative_cor3.dll',
-        'vcruntime140_cor3.dll','wpfgfx_cor3.dll','ijwhost.dll',
+        'vcruntime140_cor3.dll','wpfgfx_cor3.dll','ijwhost.dll','DirectWriteForwarder.dll',
         'TuPigVNC.exe','TuPigVNC.dll','TuPigVNC.Core.dll',
         'TuPigVNC.deps.json','TuPigVNC.runtimeconfig.json','TuPigVNC.pdb'
     ))
@@ -360,7 +360,13 @@ function Restructure-PublishLayout {
             if (-not $entries) { continue }
             $newEntries = [ordered]@{}
             foreach ($prop in $entries.PSObject.Properties) {
-                if ($prop.Name.StartsWith('../lib/')) { $newEntries[$prop.Name] = $prop.Value }
+                # DirectWriteForwarder 留在 bin 且保持扁平路径：WPF 的
+                # 原生加载器按「exe 同目录」找它，不认 ../lib/ 相对路径。
+                # 改成 ../lib/ 就是「安装完一启动就崩」，而构建脚本还报成功。
+                if ($prop.Name -eq 'DirectWriteForwarder.dll') {
+                    $newEntries[$prop.Name] = $prop.Value
+                }
+                elseif ($prop.Name.StartsWith('../lib/')) { $newEntries[$prop.Name] = $prop.Value }
                 else { $newEntries["../lib/$($prop.Name)"] = $prop.Value; $rewritten++ }
             }
             $pkg.Value.PSObject.Properties[$section].Value = [pscustomobject]$newEntries

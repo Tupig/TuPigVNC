@@ -203,6 +203,25 @@ jobs:
             throw "版本号不一致：构建 $version，CMakeLists $expected"
           }
 
+          # 启动冒烟：安装包「装完一点就崩」是发布级阻断，而单元测试
+          # 和 E2E 都是直接引用 publish/bin 下的 DLL，绕过了 bin\\+lib\\
+          # 的真实布局，抓不到这类问题（DirectWriteForwarder 被挪进 lib\\
+          # 就是这么漏的）。
+          #
+          # 这里只验「进程能活着启动」：GUI 没有控制台时会弹 MessageBox
+          # 等人点，所以用 Start-Process + 限时存活判断，不依赖退出码。
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'tmp/build/ci-native/publish/bin/TuPigVNC.exe'
+          if (-not (Test-Path $exe)) { throw "启动冒烟：找不到 $exe" }
+          # 崩溃会立刻退出；存活 8 秒即视为启动成功。
+          $proc = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 8
+          $alive = -not $proc.HasExited
+          if ($alive) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+          if (-not $alive) {
+            throw "启动冒烟失败：TuPigVNC.exe 启动后立即退出（退出码 $($proc.ExitCode)）。多半是 bin\\+lib\\ 布局漏了 WPF 原生程序集。"
+          }
+          Write-Host "启动冒烟通过：进程存活 8 秒"
+
       - name: Upload WPF verification build
         uses: actions/upload-artifact@v7
         with:
