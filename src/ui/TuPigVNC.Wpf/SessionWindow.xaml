@@ -170,6 +170,8 @@
        <TextBlock x:Name="RecordButtonText" Text="录制" VerticalAlignment="Center"/>
       </StackPanel>
      </Button>
+     <Button x:Name="FileTransferButton" Click="FileTransfer_Click" Style="{StaticResource SessionToolButton}"
+      Content="传文件" ToolTip="通过 SSH 上传或下载单个文件" AutomationProperties.Name="SSH 文件传输"/>
      <Button Click="Disconnect_Click" Style="{StaticResource SessionToolButton}" Foreground="{StaticResource ErrBrush}"
       Margin="0" ToolTip="关闭当前会话并返回连接窗口" AutomationProperties.Name="断开当前远程连接">
       <StackPanel Orientation="Horizontal">

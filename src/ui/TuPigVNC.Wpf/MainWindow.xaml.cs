@@ -194,6 +194,7 @@ public partial class MainWindow : Window
         bool sendClipboard = _configuration.GetBoolean("SendClipboard") ?? true;
         bool emulateMiddle = _configuration.GetBoolean("EmulateMiddleButton") ?? false;
         bool grabSystemKeys = _configuration.GetBoolean("FullscreenSystemKeys") ?? false;
+        bool foregroundRawInput = _configuration.GetBoolean("ForegroundRawInput") ?? false;
         bool alwaysCursor = _configuration.GetBoolean("AlwaysCursor") ?? true;
         bool reconnectOnError = _configuration.GetBoolean("ReconnectOnError") ?? true;
         string displayMode = _configuration.Get("FullScreenMode") ?? "窗口";
@@ -280,7 +281,7 @@ public partial class MainWindow : Window
                 remote = new SessionWindow(connected.Session, connected.Name, viewOnly,
                     acceptClipboard, sendClipboard, emulateMiddle, grabSystemKeys, alwaysCursor,
                     displayMode, shortcutModifiers, selectedMonitorIndices, remoteResize,
-                    pointerEventInterval);
+                    pointerEventInterval, foregroundRawInput);
             }
             catch { connected.Session.RequestStop(); await Task.Run(connected.Session.Dispose); throw; }
 
@@ -399,6 +400,7 @@ public partial class MainWindow : Window
         bool sendClipboard = _configuration.GetBoolean("SendClipboard") ?? true;
         bool emulateMiddle = _configuration.GetBoolean("EmulateMiddleButton") ?? false;
         bool grabSystemKeys = _configuration.GetBoolean("FullscreenSystemKeys") ?? false;
+        bool foregroundRawInput = _configuration.GetBoolean("ForegroundRawInput") ?? false;
         bool sharedSession = _configuration.GetBoolean("Shared") ?? false;
         bool alwaysCursor = _configuration.GetBoolean("AlwaysCursor") ?? true;
         bool reconnectOnError = _configuration.GetBoolean("ReconnectOnError") ?? true;
@@ -534,7 +536,7 @@ public partial class MainWindow : Window
                 remote = new SessionWindow(connected.Session, connected.Name, viewOnly,
                     acceptClipboard, sendClipboard, emulateMiddle, grabSystemKeys, alwaysCursor,
                     displayMode, shortcutModifiers, selectedMonitorIndices, remoteResize,
-                    pointerEventInterval);
+                    pointerEventInterval, foregroundRawInput);
             }
             catch { connected.Session.RequestStop(); await Task.Run(connected.Session.Dispose); throw; }
             _sessionWindow = remote;
@@ -2113,6 +2115,7 @@ public partial class MainWindow : Window
         _draft.SendClipboard = _configuration.GetBoolean("SendClipboard") ?? true;
         _draft.EmulateMiddle = _configuration.GetBoolean("EmulateMiddleButton") ?? false;
         _draft.SystemKeys = _configuration.GetBoolean("FullscreenSystemKeys") ?? false;
+        _draft.ForegroundRawInput = _configuration.GetBoolean("ForegroundRawInput") ?? false;
         _draft.AlwaysCursor = _configuration.GetBoolean("AlwaysCursor") ?? true;
         _draft.Cursor = _configuration.Get("CursorType") ?? _draft.Cursor;
         _draft.Shared = _configuration.GetBoolean("Shared") ?? false;
@@ -2664,6 +2667,7 @@ public partial class MainWindow : Window
         public bool AlwaysCursor { get; set; }
         public string Cursor { get; set; } = "圆点";
         public bool SystemKeys { get; set; } = true;
+        public bool ForegroundRawInput { get; set; }
         public bool AcceptClipboard { get; set; } = true;
         public bool SendClipboard { get; set; } = true;
         public bool Ctrl { get; set; } = true;
@@ -2833,6 +2837,8 @@ public partial class MainWindow : Window
                 Check("服务器未提供光标时显示本地光标", nameof(UiSettings.AlwaysCursor), span: false);
                 Field("本地光标类型", nameof(UiSettings.Cursor), new[] { "圆点", "系统" });
                 Heading("键盘"); Check("全屏时发送系统组合键", nameof(UiSettings.SystemKeys));
+                Check("全屏时使用原始键盘输入（试验）", nameof(UiSettings.ForegroundRawInput));
+                Note("仅在全屏会话画面获得焦点时生效，目前只支持美式布局。开启后，本机仍处理 Alt+Tab、Win 等系统组合键。");
                 Heading("剪贴板");
                 Check("接受服务器剪贴板", nameof(UiSettings.AcceptClipboard), span: false);
                 Check("向服务器发送剪贴板", nameof(UiSettings.SendClipboard), span: false);
@@ -2991,6 +2997,7 @@ public partial class MainWindow : Window
             ApplyBool("SendClipboard", _draft.SendClipboard, applied, "发送剪贴板");
             ApplyBool("EmulateMiddleButton", _draft.EmulateMiddle, applied, "中键模拟");
             ApplyBool("FullscreenSystemKeys", _draft.SystemKeys, applied, "全屏系统组合键");
+            ApplyBool("ForegroundRawInput", _draft.ForegroundRawInput, applied, "全屏原始键盘输入");
             ApplyBool("AlwaysCursor", _draft.AlwaysCursor, applied, "本地光标");
             ApplyString("CursorType", _draft.Cursor, applied, "光标类型");
             ApplyBool("Shared", _draft.Shared, applied, "共享连接");

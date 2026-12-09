@@ -221,7 +221,7 @@ public sealed class VncConfiguration
         "AutoSelect", "FullColor", "CustomCompressLevel", "NoJPEG", "FullScreen", "FullScreenAllMonitors",
         "DotWhenNoCursor", "ViewOnly", "EmulateMiddleButton", "AlwaysCursor", "AcceptClipboard", "SendClipboard",
         "SendPrimary", "SetPrimary", "FullscreenSystemKeys", "Shared", "ReconnectOnError", "Audio", "Maximize",
-        "RemoteResize", "AlertOnFatalError", "listen"
+        "RemoteResize", "AlertOnFatalError", "ForegroundRawInput", "listen"
     };
     private static bool ParseBoolean(string value) => value.ToUpperInvariant() switch
     {

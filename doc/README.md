@@ -27,6 +27,7 @@
 | 文档 | 说明 |
 |------|------|
 | [keyboard-test.txt](testing/keyboard-test.txt) | 键盘处理测试协议 |
+| [device-regression.md](testing/device-regression.md) | 断线重连、缩放、更新及跨设备兼容的验收清单 |
 
 ---
 

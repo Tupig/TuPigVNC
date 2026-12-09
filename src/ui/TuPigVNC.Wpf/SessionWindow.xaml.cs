@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -12,12 +13,21 @@ namespace TuPigVNC.Wpf;
 
 public partial class SessionWindow : Window
 {
+    private void FileTransfer_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewOnly || _closing) return;
+        new Dialogs.SftpDialog { Owner = this }.ShowDialog();
+    }
+
     private readonly VncSession _session;
     private readonly bool _viewOnly;
     private readonly ClipboardBridge _clipboard;
     private readonly MiddleButtonEmulator? _middle;
     private readonly PointerThrottle _pointer;
     private readonly KeyboardGrabber? _grabber;
+    private ForegroundRawKeyboard? _rawKeyboard;
+    private bool _rawNoticeShown;
+    private readonly Dictionary<Key, uint> _rawRecordedKeys = new();
     private readonly ShortcutHandler? _shortcut;
     private readonly bool _alwaysCursor;
     private readonly DispatcherTimer _timer;
@@ -117,11 +127,12 @@ public partial class SessionWindow : Window
         bool alwaysCursor = true, string displayMode = "窗口",
         ShortcutHandler.Modifier shortcutModifiers = ShortcutHandler.Modifier.None,
         IReadOnlyCollection<int>? selectedMonitors = null, bool remoteResize = false,
-        int pointerEventInterval = 17)
+        int pointerEventInterval = 17, bool foregroundRawInput = false)
     {
         InitializeComponent();
         _session = session;
         _viewOnly = viewOnly;
+        FileTransferButton.Visibility = viewOnly ? Visibility.Collapsed : Visibility.Visible;
         _alwaysCursor = alwaysCursor;
         _displayMode = displayMode;
         _selectedMonitors = selectedMonitors ?? Array.Empty<int>();
@@ -143,6 +154,7 @@ public partial class SessionWindow : Window
             _shortcut.SetModifiers(shortcutModifiers);
         }
         _clipboard = new ClipboardBridge(session, viewOnly, acceptClipboard, sendClipboard, Dispatcher);
+        _clipboard.UnsupportedLocalContent += message => StatusText.Text = message;
         // 鼠标限速：按键变化立即发，纯移动按 PointerEventInterval 合并。
         // 录制挂在「实际发送」这条路径上而不是 MouseMove 上：MouseMove 的
         // 频率是鼠标回报率（1000Hz 很常见），录制它会让录像体积膨胀约
@@ -164,7 +176,22 @@ public partial class SessionWindow : Window
         else _middleTimer = new DispatcherTimer(DispatcherPriority.Input, Dispatcher);
 
         // 全屏接管系统组合键：只有本窗口全屏且是前台窗口时才拦，别的时候完全放行。
-        if (grabSystemKeys && !viewOnly)
+        if (foregroundRawInput && !viewOnly)
+        {
+            SourceInitialized += (_, _) =>
+            {
+                if (PresentationSource.FromVisual(this) is HwndSource source)
+                    _rawKeyboard = new ForegroundRawKeyboard(source, CanUseRawKeyboard,
+                        (key, scan, down) => ForwardPhysicalKey(key, down, scan), ResetKeyboardInput);
+            };
+            DesktopImage.IsKeyboardFocusedChanged += (_, _) =>
+            {
+                // 失焦立即停止；取得焦点时等本次 WPF 按键分发结束再切换来源。
+                if (!DesktopImage.IsKeyboardFocused) UpdateRawKeyboard();
+                else Dispatcher.InvokeAsync(UpdateRawKeyboard, DispatcherPriority.Background);
+            };
+        }
+        if (grabSystemKeys && !viewOnly && !foregroundRawInput)
             _grabber = new KeyboardGrabber(
                 (key, down) => ForwardGrabbedKey(key, down),
                 () => _fullscreen && IsActive && !_closing);
@@ -1031,9 +1058,44 @@ public partial class SessionWindow : Window
         return Keyboard.FocusedElement is TextBox or PasswordBox or ComboBox;
     }
 
+    private bool CanUseRawKeyboard() => _fullscreen && IsActive && !_closing && !_viewOnly && DesktopImage.IsKeyboardFocused;
+
+    private void UpdateRawKeyboard()
+    {
+        if (_rawKeyboard is not { } raw) return;
+        if (!CanUseRawKeyboard())
+        {
+            raw.Stop();
+            _rawNoticeShown = false;
+            return;
+        }
+        if (raw.IsActive) return;
+        ResetKeyboardInput();
+        if (!raw.Start() && !_rawNoticeShown)
+        {
+            StatusText.Text = "原始键盘输入不可用（目前仅支持美式键盘布局），已使用普通输入。";
+            _rawNoticeShown = true;
+        }
+    }
+
+    private void ResetKeyboardInput()
+    {
+        ReleaseKeyboardKeys();
+        _shortcut?.Reset();
+    }
+
+    private void ReleaseKeyboardKeys()
+    {
+        foreach (int key in _keys) _session.SendKeyRelease(key);
+        _keys.Clear();
+        foreach (uint symbol in _rawRecordedKeys.Values) _recorder?.RecordKey(symbol, down: false);
+        _rawRecordedKeys.Clear();
+    }
+
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
         if (_closing || _viewOnly) return;
+        if (_rawKeyboard is { IsActive: true }) { e.Handled = true; return; }
         // 点过工具栏按钮后 WPF 会把键盘焦点给按钮，直接 return 会让远程
         // 键盘输入失效（全屏时尤其明显：点「全屏」再打字，全丢）。
         // 焦点不在文本输入控件上就把焦点还给画面，然后照常处理。
@@ -1080,6 +1142,7 @@ public partial class SessionWindow : Window
         // 之前漏了——极端时序下会拿已经 delete 的原生指针发包，
         // 表现为偶发崩溃/堆损坏。
         if (_closing) return;
+        if (_rawKeyboard is { IsActive: true }) { e.Handled = true; return; }
 
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
 
@@ -1181,8 +1244,7 @@ public partial class SessionWindow : Window
     /// <summary>松开所有远端按住的键。快捷键触发和失焦清理都要用。</summary>
     private void ReleaseAllKeys()
     {
-        foreach (int pressed in _keys) _session.SendKeyRelease(pressed);
-        _keys.Clear();
+        ReleaseKeyboardKeys();
         // 限速器里可能还压着一条「按下」状态的待发事件。下面那条松开是
         // 绕过它直发的，若不作废旧状态，定时器到点会把按住补发回去，
         // 而松开事件已经发过了——远端那个键就永久卡住。
@@ -1197,6 +1259,7 @@ public partial class SessionWindow : Window
     }
     private void Window_Deactivated(object? sender, EventArgs e)
     {
+        _rawKeyboard?.Stop();
         ReleaseAllKeys();
         // 失焦后状态机的按下记录已经和现实脱节，必须清空，
         // 否则回来后第一次松键会误判成快捷键。
@@ -1205,15 +1268,22 @@ public partial class SessionWindow : Window
         _clipboard.SetFocus(false);
     }
 
-    private void Window_Activated(object? sender, EventArgs e) => _clipboard.SetFocus(true);
+    private void Window_Activated(object? sender, EventArgs e)
+    {
+        _clipboard.SetFocus(true);
+        UpdateRawKeyboard();
+    }
 
     /// <summary>
     /// 低级键盘钩子转来的按键。这些是系统组合键（Alt+Tab、Win 等），
     /// 走和普通按键同一套映射，保证远端收到的是同一个键。
     /// </summary>
-    private void ForwardGrabbedKey(Key key, bool down)
+    private void ForwardGrabbedKey(Key key, bool down) => ForwardPhysicalKey(key, down);
+
+    private void ForwardPhysicalKey(Key key, bool down, uint rawScan = 0)
     {
-        if (_closing || _viewOnly) return;
+        if (_closing || _viewOnly || (rawScan != 0 && !CanUseRawKeyboard())) return;
+        uint scan = rawScan != 0 ? rawScan : RemoteKeyMapper.ScanCode(key);
 
         /* 必须先过快捷键状态机，不能直接转发。
 
@@ -1228,14 +1298,11 @@ public partial class SessionWindow : Window
         // 映射不出 keysym（输入法组合键等）：什么都不做。
         // 和 Window_KeyDown 的处理顺序一致——不能拿 sym=0 去喂状态机，
         // 那会被当成「不相关的键」把当前组合直接判死（Wedged）。
-        if (sym == 0) return;
+        if (down && sym == 0) return;
 
         if (_shortcut is not null)
         {
-            int physical = RemoteKeyMapper.ScanCode(key) switch {
-                var code when code != 0 => (int)code,
-                _ => (int)key,
-            };
+            int physical = scan != 0 ? (int)scan : (int)key;
             if (down)
             {
                 switch (_shortcut.HandleKeyPress(physical, sym))
@@ -1267,11 +1334,20 @@ public partial class SessionWindow : Window
 
         if (!down)
         {
-            if (_keys.Remove((int)key)) _session.SendKeyRelease((int)key);
+            if (_keys.Remove((int)key))
+            {
+                if (_rawRecordedKeys.Remove(key, out uint recorded)) _recorder?.RecordKey(recorded, down: false);
+                _session.SendKeyRelease((int)key);
+            }
             return;
         }
-        if (!_keys.Add((int)key)) return;    // 系统会重复投递自动重复按键，只发第一次。
-        _session.SendKey((int)key, RemoteKeyMapper.ScanCode(key), sym);
+        if (!_keys.Add((int)key)) return;
+        if (rawScan != 0)
+        {
+            _rawRecordedKeys[key] = sym;
+            _recorder?.RecordKey(sym, down: true);
+        }
+        _session.SendKey((int)key, scan, sym);
     }
     private void Scale_Click(object sender, RoutedEventArgs e)
     {
@@ -1401,6 +1477,7 @@ public partial class SessionWindow : Window
             _scaleMode = _scaleModeBeforeFullscreen;
         }
 
+        UpdateRawKeyboard();
         ApplyScale();
         FullscreenButtonText.Text = _fullscreen ? "退出全屏" : "进入全屏";
         System.Windows.Automation.AutomationProperties.SetName(FullscreenButton, FullscreenButtonText.Text);
@@ -1587,6 +1664,7 @@ public partial class SessionWindow : Window
         e.Cancel = true;
         if (_closing) return;
         _closing = true;
+        _rawKeyboard?.Dispose();
         _timer.Stop();
         _statsTimer.Stop();
         _resizeTimer.Stop();
