@@ -221,14 +221,31 @@ internal sealed class ShortcutHandler
     }
 
     /// <summary>把修饰键位翻回人类可读的名字（用于提示文字）。</summary>
-    public static string ModifierString(Modifier mask)
+    public static string ModifierString(Modifier mask) => string.Join("+", ModifierNames(mask));
+
+    /// <summary>
+    /// 把修饰键位序列化成**配置值**：逗号分隔，与
+    /// <see cref="ParseModifiers"/> 互逆，也与原生
+    /// <c>parameters.cxx</c> 的 <c>EnumListParameter</c> 格式一致
+    /// （默认值 <c>{"Ctrl", "Alt"}</c> 存成 <c>Ctrl,Alt</c>）。
+    ///
+    /// 为什么不能直接拿 <see cref="ModifierString"/> 存：它用 <c>+</c>
+    /// 连接（给人看的），而解析器按 <c>,</c> 切分。存 <c>Ctrl+Alt+Win</c>
+    /// 进去，读回来会当成一个认不出的词 → 返回 <c>None</c> → 快捷键
+    /// 全部失效，界面却仍显示「当前组合：Ctrl+Alt+Win」，用户完全
+    /// 看不出问题。显示和存储必须是两套格式。
+    /// </summary>
+    public static string ModifierConfigValue(Modifier mask) => string.Join(",", ModifierNames(mask));
+
+    /// <summary>按 Control / Shift / Alt / Super 的固定顺序输出名字。</summary>
+    private static List<string> ModifierNames(Modifier mask)
     {
         var parts = new List<string>();
         if ((mask & Modifier.Control) != 0) parts.Add("Ctrl");
         if ((mask & Modifier.Shift) != 0) parts.Add("Shift");
         if ((mask & Modifier.Alt) != 0) parts.Add("Alt");
-        if ((mask & Modifier.Super) != 0) parts.Add("Win");
-        return string.Join("+", parts);
+        if ((mask & Modifier.Super) != 0) parts.Add("Super");
+        return parts;
     }
 
     /// <summary>

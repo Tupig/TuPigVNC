@@ -3048,7 +3048,7 @@ public partial class MainWindow : Window
             if (_draft.Shift) modifiers |= ShortcutHandler.Modifier.Shift;
             if (_draft.Alt) modifiers |= ShortcutHandler.Modifier.Alt;
             if (_draft.Super) modifiers |= ShortcutHandler.Modifier.Super;
-            ApplyString("ShortcutModifiers", ShortcutHandler.ModifierString(modifiers),
+            ApplyString("ShortcutModifiers", ShortcutHandler.ModifierConfigValue(modifiers),
                 applied, "快捷键修饰键");
         }
         catch (InvalidDataException)
