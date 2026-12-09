@@ -16,15 +16,27 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
-    <Nullable>disable</Nullable>
+    <!--
+      annotations = 允许 `object?` 这类可空注解，但不做流分析警告。
+      测试里大量反射调用，返回值天然可能是 null，开 full 会刷几百条
+      CS8600/CS8602 噪声；关掉又让 `object?` 变成 CS8632 警告。
+      annotations 正好：语法合法、零噪声。
+    -->
+    <Nullable>annotations</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>WpfFunctionalTests</AssemblyName>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
-    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)..\..\..\tmp\build\managed\obj\WpfFunctionalTests\</BaseIntermediateOutputPath>
-    <BaseOutputPath>$(MSBuildThisFileDirectory)..\..\..\tmp\build\managed\bin\WpfFunctionalTests\</BaseOutputPath>
+    <!--
+      BaseIntermediateOutputPath / BaseOutputPath 由 Directory.Build.props
+      统一提供，这里不覆盖。
+
+      覆盖成 `..\..\..\tmp\...` 这种相对形式会触发 MSB3539：
+      MSBuild 不做规范化，而 NuGet 会把 MSBuildProjectExtensionsPath
+      规范化成绝对路径，两者字符串不相等就报警。详见该文件注释。
+    -->
   </PropertyGroup>
 
   <!--

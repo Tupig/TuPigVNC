@@ -364,7 +364,7 @@ internal static partial class Program
                 Expect("光标流可读", stream.CanRead);
 
                 var header = new byte[6];
-                stream.Read(header, 0, 6);
+                stream.ReadExactly(header, 0, 6);
                 // ICONDIR：reserved=0, type=2(cursor), count=1
                 Expect("ICONDIR reserved=0", header[0] == 0 && header[1] == 0,
                        $"{header[0]},{header[1]}");
@@ -374,7 +374,7 @@ internal static partial class Program
                        $"{header[4]},{header[5]}");
 
                 var entry = new byte[16];
-                stream.Read(entry, 0, 16);
+                stream.ReadExactly(entry, 0, 16);
                 Expect("目录项宽度", entry[0] == w, entry[0].ToString());
                 Expect("目录项高度", entry[1] == h, entry[1].ToString());
                 // 热点 X 在偏移 4-5（小端），Y 在 6-7
@@ -416,7 +416,7 @@ internal static partial class Program
             {
                 stream.Position = 6;
                 var entry = new byte[2];
-                stream.Read(entry, 0, 2);
+                stream.ReadExactly(entry, 0, 2);
                 Expect("256 宽写成 0", entry[0] == 0, entry[0].ToString());
             }
             finally { stream.Dispose(); }

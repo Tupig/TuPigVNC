@@ -9,8 +9,22 @@
 -->
 <Project>
   <PropertyGroup>
-    <!-- 中间产物与输出目录：全部隔离到 tmp -->
-    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)tmp\build\managed\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+    <!--
+      中间产物与输出目录：全部隔离到 tmp。
+
+      BaseIntermediateOutputPath 必须用 GetFullPath 规范化成绝对路径。
+      原因：MSBuild 的 MSB3539 判据是字符串比较
+        '$(_InitialBaseIntermediateOutputPath)' != '$(BaseIntermediateOutputPath)'
+        And '$(BaseIntermediateOutputPath)' != '$(MSBuildProjectExtensionsPath)'
+      而 NuGet 会把 MSBuildProjectExtensionsPath 规范化（消掉 `..\`），
+      我们这边若留着 `..\` 就永远不相等 → 每次都报「属性在使用后被修改」。
+      路径本身没错，是形式不同。规范化后两者字面一致，警告消失。
+
+      为什么不用设置 MSBuildProjectExtensionsPath：它在 Microsoft.Common.props
+      里已经根据 BaseIntermediateOutputPath 定好了，这里再设反而会被
+      MSBuild 当成「使用后修改」。
+    -->
+    <BaseIntermediateOutputPath>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)tmp\build\managed\obj\$(MSBuildProjectName)\'))</BaseIntermediateOutputPath>
     <BaseOutputPath>$(MSBuildThisFileDirectory)tmp\build\managed\bin\$(MSBuildProjectName)\</BaseOutputPath>
 
     <!-- 使用正式稳定版 .NET 11；最低平台声明不代替具体 Windows 版本验收。 -->

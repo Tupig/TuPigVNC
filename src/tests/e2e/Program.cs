@@ -341,9 +341,11 @@ internal static class Program
             win.UpdateLayout();
             Pump();
 
+            // 取不到就直接判失败：拿 null! 压过去会让后面的 Invoke
+            // 抛 NullReference，错误信息完全看不出是「方法改名了」。
             var keyDown = typeof(SessionWindow).GetMethod("Window_KeyDown",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-            Check("能取到 Window_KeyDown 处理器", keyDown is not null);
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                ?? throw new InvalidOperationException("取不到 SessionWindow.Window_KeyDown");
 
             // 模拟老板的场景：点过工具栏按钮，焦点已经不在画面上。
             var statsButton = (Button)win.FindName("StatsButton");
@@ -357,7 +359,11 @@ internal static class Program
 
             // 投一个 'a'（keysym 97）。焦点不在画面上时，修复前会被直接丢弃。
             var device = InputManager.Current.PrimaryKeyboardDevice;
-            var source = PresentationSource.FromVisual(win)!;
+            // PresentationSource 只有窗口显示之后才存在；没显示就没法测
+            // 键鼠，直接判失败并说明原因，不要拿 null! 硬压过去留下
+            // 「窗口没显示时这里静默跳过」的假绿。
+            if (PresentationSource.FromVisual(win) is not { } source)
+                throw new InvalidOperationException("窗口没有 PresentationSource，无法投递键盘事件");
             var keyArgs = new KeyEventArgs(device, source, 0, Key.A)
             {
                 RoutedEvent = Keyboard.KeyDownEvent,
@@ -1682,7 +1688,7 @@ internal sealed class UnsupportedSecurityRfbServer : IDisposable
             s.Write(new byte[] { 6, 30, 33, 36, 31, 32, 35 });
             // 发完保持连接，等客户端解析完主动断开。
             s.ReadTimeout = 30_000;
-            try { s.Read(new byte[1]); } catch { }
+            try { _ = s.ReadByte(); } catch { }
         }
         catch (Exception ex)
         {
