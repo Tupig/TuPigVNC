@@ -40,6 +40,15 @@ internal sealed class ClipboardBridge : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly Func<string?> _getText;
     private readonly Action<string> _setText;
+    private Func<uint>? _clipboardSequence;
+    private Func<IDataObject?>? _getRichData;
+    internal event Action<string>? UnsupportedLocalContent;
+    private uint? _sequenceAtBlur;
+    private uint? _remoteSequence;
+    private string? _textAtBlur;
+    private bool _blurSnapshotValid;
+    private sealed record ClipboardOffer(string Text, uint? Sequence);
+    private volatile ClipboardOffer? _offer;
     private readonly DispatcherTimer _loopbackTimer;
     private HwndSource? _source;
     private bool _remoteWrite;
@@ -87,6 +96,8 @@ internal sealed class ClipboardBridge : IDisposable
         : this(session, viewOnly, accept, send, dispatcher,
             getText: GetLocalText, setText: SetLocalText)
     {
+        _clipboardSequence = GetClipboardSequenceNumber;
+        _getRichData = Clipboard.GetDataObject;
     }
 
     /// <summary>
@@ -125,6 +136,8 @@ internal sealed class ClipboardBridge : IDisposable
         _source = PresentationSource.FromVisual(window) as HwndSource;
         if (_source is not null)
         {
+            // 真正创建窗口时不一定已经在前台，等激活后再通告已有文本。
+            if (!window.IsActive) SetFocus(false);
             _source.AddHook(WndProc);
             AddClipboardFormatListener(_source.Handle);
         }
@@ -135,10 +148,10 @@ internal sealed class ClipboardBridge : IDisposable
             // 扩展剪贴板：服务器通知远端内容有变化 → 主动拉取。
             // 没有这两条订阅，新版 TigerVNC 的剪贴板完全不通。
             _session.ClipboardAnnounced += OnRemoteAnnounce;
-            _session.ClipboardRequested += OnRemoteRequest;
             // 告知服务器我们的剪贴板为空，让它有机会推送当前内容。
             _session.AnnounceClipboard(false);
         }
+        if (_send) _session.ClipboardRequested += OnRemoteRequest;
     }
 
     /// <summary>远端剪贴板有变化：有内容就拉取，清空则什么都不做（不覆盖本地）。</summary>
@@ -149,22 +162,23 @@ internal sealed class ClipboardBridge : IDisposable
         catch (Exception) { /* 连接刚断时可能失败，不算错误。 */ }
     }
 
-    /// <summary>服务器要求我们发送本地剪贴板，语义同 <see cref="PushLocalClipboard"/>。</summary>
     private void OnRemoteRequest()
     {
-        // 必须切回 Dispatcher：本回调由原生核心在网络线程（MTA）触发，
-        // 而 PushLocalClipboard → GetLocalText → Clipboard.GetDataObject
-        // 要求 STA，MTA 线程直接调会抛 ThreadStateException，被
-        // PushLocalClipboard 的 catch 吞成静默 no-op——服务器主动索取
-        // 剪贴板（TigerVNC 新版默认走这条路）永远推不上去且无日志。
-        // 和 OnRemoteClipboard 保持一致。
-        if (_disposed || !_accept) return;
+        if (_disposed || !_send || _offer is not { } offer) return;
         _dispatcher.BeginInvoke(() =>
         {
-            if (_disposed) return;
-            // 服务器主动要，说明它确实需要这份数据，焦点检查仍需遵守——
-            // 失焦期间不能把用户后来复制的内容泄露出去。
-            PushLocalClipboard();
+            if (_disposed || !ReferenceEquals(_offer, offer)) return;
+            if (!_hasFocus)
+            {
+                // 被焦点保护挡下的请求，回到前台时允许重新通告。
+                _lastSentHash = null;
+                return;
+            }
+            // 请求只针对已经通告的内容，不读取后来才复制的文本。
+            if (offer.Sequence is > 0 && _clipboardSequence?.Invoke() != offer.Sequence) return;
+            _session.SendClipboard(offer.Text);
+            if (offer.Sequence is > 0)
+                TryPushRichFormat(offer.Sequence.Value);
         });
     }
 
@@ -178,17 +192,37 @@ internal sealed class ClipboardBridge : IDisposable
     public void SetFocus(bool focused)
     {
         if (_viewOnly) return;
-        bool wasFocused = _hasFocus;
+        if (focused == _hasFocus) return;
         _hasFocus = focused;
-        if (focused && !wasFocused) FlushOnActivate();
+        if (focused)
+        {
+            FlushOnActivate();
+            return;
+        }
+
+        _sequenceAtBlur = _clipboardSequence?.Invoke();
+        _blurSnapshotValid = false;
+        if (_clipboardSequence is null)
+        {
+            try { _textAtBlur = _getText(); _blurSnapshotValid = true; }
+            catch (Exception) { /* 读不到时不冒险覆盖本机剪贴板。 */ }
+        }
+    }
+
+    private bool ClipboardUnchangedSinceBlur()
+    {
+        if (_clipboardSequence is { } sequence)
+            return _sequenceAtBlur is > 0 && sequence() == _sequenceAtBlur;
+        if (!_blurSnapshotValid) return false;
+        try { return string.Equals(_textAtBlur, _getText(), StringComparison.Ordinal); }
+        catch (Exception) { return false; }
     }
 
     /// <summary>
     /// 窗口回到前台时的补同步。
     ///
-    /// 优先落地失焦期间暂存的远端内容（用户正要从远端粘过来）；
-    /// 没有暂存内容才把本机剪贴板推给远端（用户刚从别处复制过来）。
-    /// 两个方向都靠哈希判重，内容没变就什么都不发。
+    /// 仅当失焦期间本机剪贴板未变化时，才落地暂存的远端文本；
+    /// 否则保留本机新内容，并按发送设置通告远端。
     /// </summary>
     private void FlushOnActivate()
     {
@@ -197,11 +231,11 @@ internal sealed class ClipboardBridge : IDisposable
         if (_pendingRemoteText is { } pending)
         {
             _pendingRemoteText = null;
-            ApplyRemoteText(pending);
-            // 刚把远端内容写进本机剪贴板，紧接着的 WM_CLIPBOARDUPDATE
-            // 会被 _remoteWrite / _lastRemoteHash 判定成回环吞掉，
-            // 不会反手再发回远端。
-            return;
+            if (ClipboardUnchangedSinceBlur())
+            {
+                ApplyRemoteText(pending);
+                return;
+            }
         }
 
         // _hasFocus 此刻已经是 true，PushLocalClipboard 会正常执行；
@@ -215,6 +249,8 @@ internal sealed class ClipboardBridge : IDisposable
     /// </summary>
     private void ApplyRemoteText(string text)
     {
+        _offer = null;
+        _lastSentHash = null;
         _remoteWrite = true;
         _loopbackTimer.Stop();
         _loopbackTimer.Start();
@@ -224,7 +260,8 @@ internal sealed class ClipboardBridge : IDisposable
             // 只有确实写进了本机剪贴板，断开时才该清空它。
             _receivedRemote = true;
             // 记下这份内容的哈希，供时间窗之外的延迟回环判断用。
-            _lastRemoteHash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+            _remoteSequence = _clipboardSequence?.Invoke();
+            _lastRemoteHash = SHA256.HashData(Encoding.UTF8.GetBytes(NormalizeLineEndings(text)));
         }
         catch (Exception) { _remoteWrite = false; _loopbackTimer.Stop(); }
     }
@@ -245,52 +282,57 @@ internal sealed class ClipboardBridge : IDisposable
                 + $"send={_send} hasFocus={_hasFocus}");
             return;
         }
-        // 这次变化是远端写入触发的，不能再回传，否则会无限循环。
-        if (_remoteWrite) return;
+        uint? sequence = _clipboardSequence?.Invoke();
+        if (_remoteWrite && (sequence is not > 0 || sequence == _remoteSequence)) return;
 
         string? text;
         try { text = _getText(); }
         catch (Exception ex)
         {
-            RunLog.Warn($"剪贴板→远端 读取本机失败：{ex.GetType().Name}: {ex.Message}");
+            RunLog.Warn($"剪贴板→远端 读取本机失败：{ex.GetType().Name}");
             return;
         }
-        if (text is null || text.Length == 0) return;
-
-        // 第二道闸门：内容哈希与上次远端写入一致 → 是延迟落盘补发的回环，吞掉。
-        // 时间窗之外的这层判断，专门挡「异步写剪贴板」的循环。
-        if (_lastRemoteHash is { } hash && HashEquals(hash, text))
+        if (sequence is > 0 && _clipboardSequence?.Invoke() != sequence) return;
+        if (string.IsNullOrEmpty(text))
+        {
+            WithdrawLocalOffer();
+            ReportUnsupportedLocalContent();
             return;
+        }
 
-        // 第三道闸门：和上次发出去的内容一样 → 不用重发。
-        // 窗口重新获得焦点时会主动补推一份，用户没改剪贴板就不该重复发。
-        // 哈希在归一化之前算（与下面的赋值点保持一致），否则多行文本
-        // CRLF → LF 之后永远比不相等，闸门等于失效。
-        if (_lastSentHash is { } sent && HashEquals(sent, text))
-            return;
-
-        // 先发纯文本：这是任何对端都能消费的兜底。
-        // 为什么不能只发富格式：标准 TigerVNC 服务端的 clipboardProvide
-        // 开头就 `if (!(flags & clipboardUTF8)) return;`——只带 HTML/RTF
-        // 位的 Provide 会被整条丢弃，连纯文本都进不了对端剪贴板，
-        // 往 Notepad 粘贴是空的。所以文本必须单独发，富格式只当增强。
-        //
-        // 换行必须规范成 LF：Windows 剪贴板（CF_UNICODETEXT）按约定用 CRLF，
-        // 而 CMsgWriter::writeClientCutText 第一行就是
-        //   if (strchr(str, '\r')) throw std::invalid_argument(...)
-        // ——「不支持扩展剪贴板」的服务器（ARD、老 TightVNC）走这条 else 分支，
-        // 复制任意多行文本就抛异常 → 核心 reportError(fatal) → 直接断线。
-        // 单行文本不触发，所以很容易漏测。
-        // 注意：支持 clipboardProvide 的服务器走 convertCRLF（要 CRLF），
-        // 这里只规范化送进 SendClipboard 的这份，两条路径互不影响。
+        // 比较与发送共用同一份 LF 文本。传统服务器不接受 CR。
         text = NormalizeLineEndings(text);
-        RunLog.Debug($"剪贴板→远端 发送 {text.Length} 字符："
-            + (text.Length > 40 ? text[..40] + "…" : text));
-        _lastSentHash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
-        _session.SendClipboard(text);
+        if ((sequence is not > 0 || sequence == _remoteSequence) &&
+            _lastRemoteHash is { } hash && HashEquals(hash, text)) return;
+        if (_lastSentHash is { } sent && HashEquals(sent, text) && sequence == _offer?.Sequence) return;
 
-        // 再尝试富格式：对不支持的对端是无害 no-op（不覆盖已发的文本）。
-        TryPushRichFormat();
+        _offer = new ClipboardOffer(text, sequence);
+        _lastSentHash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+        RunLog.Debug($"剪贴板→远端 通告 {text.Length} 字符");
+        // 原生层按对端能力选择 Notify 或触发本地请求回调（旧式文本）。
+        _session.AnnounceClipboard(true);
+    }
+
+    private void ReportUnsupportedLocalContent()
+    {
+        if (UnsupportedLocalContent is not { } report || _getRichData is null) return;
+        try
+        {
+            var data = _getRichData();
+            if (data?.GetDataPresent(DataFormats.FileDrop) == true)
+                report("此会话不支持直接粘贴文件，可用工具栏的「传文件」。");
+            else if (data?.GetDataPresent(DataFormats.Bitmap) == true || data?.GetDataPresent("PNG") == true)
+                report("此会话不支持直接粘贴图片，可先保存为文件，再用「传文件」。");
+        }
+        catch (COMException) { /* 剪贴板被占用，不影响会话。 */ }
+    }
+
+    private void WithdrawLocalOffer()
+    {
+        if (_offer is null) return;
+        _offer = null;
+        _lastSentHash = null;
+        _session.AnnounceClipboard(false);
     }
 
     /// <summary>
@@ -298,12 +340,12 @@ internal sealed class ClipboardBridge : IDisposable
     /// 注意：标准 TigerVNC 服务端只消费 UTF8 段，富格式段会被忽略；
     /// 这里只对能识别富格式的对端有意义，纯文本已在调用方单独发过。
     /// </summary>
-    private void TryPushRichFormat()
+    private void TryPushRichFormat(uint sequence)
     {
         try
         {
-            var data = Clipboard.GetDataObject();
-            if (data is null) return;
+            var data = _getRichData?.Invoke();
+            if (data is null || _clipboardSequence?.Invoke() != sequence) return;
 
             // HTML 优先（网页复制最常见的富格式）。
             //
@@ -334,7 +376,7 @@ internal sealed class ClipboardBridge : IDisposable
             // 剪贴板被占用或格式读取失败时跳过（纯文本已发过）。
             // 记进日志而不是只写 Debug：发布版排查「富格式没同步」时
             // Debug 输出根本看不到。
-            RunLog.Warn($"剪贴板→远端 富格式发送失败：{ex.GetType().Name}: {ex.Message}");
+            RunLog.Warn($"剪贴板→远端 富格式发送失败：{ex.GetType().Name}");
         }
     }
 
@@ -378,8 +420,7 @@ internal sealed class ClipboardBridge : IDisposable
                 RunLog.Debug("剪贴板←远端 暂存待落地：会话窗口未获焦点（_hasFocus=false）");
                 return;
             }
-            RunLog.Debug($"剪贴板←远端 收到 {text.Length} 字符："
-                + (text.Length > 40 ? text[..40] + "…" : text));
+            RunLog.Debug($"剪贴板←远端 收到 {text.Length} 字符");
             ApplyRemoteText(text);
         });
     }
@@ -532,9 +573,13 @@ internal sealed class ClipboardBridge : IDisposable
         {
             _session.ClipboardReceived -= OnRemoteClipboard;
             _session.ClipboardAnnounced -= OnRemoteAnnounce;
-            _session.ClipboardRequested -= OnRemoteRequest;
         }
+        if (_send) _session.ClipboardRequested -= OnRemoteRequest;
+        _offer = null;
     }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

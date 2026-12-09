@@ -1164,11 +1164,13 @@ internal static class Program
 
             // 失焦期间远端推来新内容——不能直接写本机（那是后台篡改），
             // 但必须暂存。
-            string? rawEvent = null;
-            session.Session.ClipboardReceived += t => rawEvent = t;
             _ = server.SendServerCutTextAsync("remote-while-unfocused");
-            // 给网络线程 + Dispatcher 一点时间把内容送进 _pendingRemoteText。
-            PumpUntil(() => rawEvent is not null, 5_000, "远端剪贴板事件到达");
+            // 原始事件只说明网络线程收到了；OnRemoteClipboard 还要经
+            // Dispatcher 才写进 _pendingRemoteText。不等这一步就切焦点，
+            // 暂存的远端内容还没落地，测试会偶发失败——必须等到真正暂存。
+            var pending = typeof(ClipboardBridge).GetField("_pendingRemoteText",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            PumpUntil(() => pending.GetValue(bridge) is not null, 5_000, "远端内容已暂存");
 
             Check("失焦期间不篡改本机剪贴板",
                 memory == "用户自己先复制的东西", memory ?? "（null）");
@@ -1216,8 +1218,12 @@ internal static class Program
             // PushLocalClipboard 必须在 UI 线程执行（真实后端读 Clipboard）。
             Dispatcher.CurrentDispatcher.Invoke(() => push.Invoke(bridge, null));
 
-            // 假服务器在后台线程读，等服务端记录 CLIPBOARD 事件。
-            var evt = server.WaitForEvent("CLIPBOARD", 5_000);
+            // 新版发送路径是「通告 → 原生回调 → Dispatcher 里发送」，
+            // 必须把消息泵跑起来；WaitForEvent 内部 Thread.Sleep 不泵消息，
+            // 会把 UI 线程上的发送回调一起卡住，表现为永远等不到。
+            PumpUntil(() => server.Events.Any(e => e.StartsWith("CLIPBOARD", StringComparison.Ordinal)),
+                5_000, "服务端收到本机剪贴板");
+            var evt = server.Events.First(e => e.StartsWith("CLIPBOARD", StringComparison.Ordinal));
             Check("服务端收到本机剪贴板", evt.Contains("local-to-remote-payload"), evt);
         }
         finally
