@@ -1,6 +1,6 @@
 name: Windows x64
 
-# 每次推送到 main 自动构建；构建成功后自动递增补丁版本并发布 Release。
+# PR 和手动运行只验证；main 推送通过构建、测试和 CodeQL 后才发布。
 # 版本提交使用 [skip ci]，避免重复触发。
 on:
   push:
@@ -8,6 +8,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      verify_installer:
+        description: 在临时运行器打包并验证安装启动，不发布
+        type: boolean
+        default: false
 
 # 同一分支串行执行，避免版本号竞争
 concurrency:
@@ -19,7 +24,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 90
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+      current: ${{ steps.version.outputs.current }}
+      next: ${{ steps.version.outputs.next }}
+      candidate-id: ${{ steps.release-candidate.outputs.artifact-id }}
     env:
       # 显式固定 vcpkg 安装根目录。runner 自带的是 C:\vcpkg，
       # 但它是 runner 自动设的环境变量，不能出现在 ${{ env.* }} 上下文里，
@@ -34,7 +44,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       # 入库依赖（tool/deps、tool/packages、tool/sdk）必须逐字节完整：
       # 换行转换、LFS 指针、供应链篡改都会让链接/运行时报出和根因无关的
@@ -62,7 +72,7 @@ jobs:
           } else {
             throw "无法从 CMakeLists.txt 读取版本号"
           }
-          if ($isMain -and -not $skip) {
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $isMain -and -not $skip) {
             $parts = $current.Split('.')
             while ($parts.Count -lt 3) { $parts += '0' }
             $parts[2] = [int]$parts[2] + 1
@@ -240,6 +250,7 @@ jobs:
           # --output-on-failure 和本地 build.ps1 保持一致：失败时把断言
           # 详情直接打到日志里，不用去 artifact 下载才看得到。
           ctest --test-dir tests/unit/ -C Release `
+            --no-tests=error `
             --output-on-failure `
             --output-junit test-results.xml
 
@@ -275,13 +286,13 @@ jobs:
           name: test-results-windows-msvc
           path: tmp/build/ci-native/tests/unit/test-results.xml
 
-      # ---------------- 打包（仅 main 发布构建） ----------------
+      # ---------------- 打包（main 发布候选；手动运行可验安装，不发布） ----------------
       # Inno Setup 7.1.1 x64 安装包已入库（tool/packaging/innosetup），
       # 避免 CI 每次联网下载；SHA-256 校验防止文件被篡改。
       # 注意：Chocolatey 上的 innosetup 包只到 6.3.x，而
       # SetupArchitecture=x64（生成 64 位 PE 安装器）是 Inno Setup 7 才有的指令。
       - name: Install Inno Setup
-        if: steps.version.outputs.release == 'true'
+        if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer)
         shell: pwsh
         run: |
           $installer = Join-Path $env:GITHUB_WORKSPACE "tool\packaging\innosetup\innosetup-7.1.1-x64.exe"
@@ -300,7 +311,7 @@ jobs:
           }
 
       - name: Build installer
-        if: steps.version.outputs.release == 'true'
+        if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer)
         shell: pwsh
         run: |
           $env:PATH = "C:\Program Files\Inno Setup 7;C:\Program Files (x86)\Inno Setup 7;$env:PATH"
@@ -308,45 +319,127 @@ jobs:
           $env:PATH = "$vcpkg\installed\x64-windows-static\bin;$env:PATH"
           cmake --build tmp/build/ci-native --config Release --target installer
 
+      - name: Smoke test installed viewer
+        if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer)
+        shell: pwsh
+        run: |
+          # 只在 GitHub 临时运行器安装；不用默认安装目录，不创建额外快捷方式。
+          $target = Join-Path $env:RUNNER_TEMP ('TuPigVNC-install-' + [guid]::NewGuid())
+          $setup = Join-Path $env:GITHUB_WORKSPACE 'tmp/build/ci-native/release/TuPigVNC_x64.exe'
+          $install = Start-Process -FilePath $setup -PassThru -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOCLOSEAPPLICATIONS',
+            '/NORESTARTAPPLICATIONS', '/NOICONS', '/TASKS=', "/DIR=`"$target`""
+          )
+          if (-not $install.WaitForExit(120000) -or $install.ExitCode -ne 0) {
+            throw '候选安装包未能在限定时间内成功安装'
+          }
+          foreach ($name in 'TuPigVNC.exe', 'DirectWriteForwarder.dll', 'TuPigVNC.Core.dll') {
+            if (-not (Test-Path -LiteralPath (Join-Path $target "bin/$name") -PathType Leaf)) {
+              throw "安装后缺少 bin/$name"
+            }
+          }
+          $app = Start-Process -FilePath (Join-Path $target 'bin/TuPigVNC.exe') -WorkingDirectory $target -PassThru
+          try {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            do {
+              $app.Refresh()
+              if ($app.HasExited) { throw "安装后启动失败（退出码 $($app.ExitCode)）" }
+              if ($app.MainWindowHandle -ne [IntPtr]::Zero -and $app.MainWindowTitle -ceq 'TuPigVNC') { break }
+              Start-Sleep -Milliseconds 250
+            } while ($clock.ElapsedMilliseconds -lt 15000)
+            if ($app.MainWindowHandle -eq [IntPtr]::Zero -or $app.MainWindowTitle -cne 'TuPigVNC') {
+              throw '安装后未出现 TuPigVNC 主窗口'
+            }
+          }
+          finally {
+            if (-not $app.HasExited) {
+              if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(5000)) { Stop-Process -Id $app.Id -Force }
+            }
+          }
+
       - name: Generate checksum
         if: steps.version.outputs.release == 'true'
         shell: pwsh
         run: |
-          Get-ChildItem tmp\build\ci-native\release\*.exe | ForEach-Object {
-            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
-            "$hash  $($_.Name)" | Out-File -Encoding ASCII -NoNewline "$($_.FullName).sha256"
-            Write-Host "$($_.Name): $hash"
-          }
+          $dir = 'tmp/build/ci-native/release'
+          $file = Get-Item -LiteralPath "$dir/TuPigVNC_x64.exe"
+          $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($file.Name)" | Set-Content -Encoding ASCII -NoNewline "$($file.FullName).sha256"
+          git diff --binary --output="$dir/version.patch" -- CMakeLists.txt Directory.Build.props
+          if ($LASTEXITCODE -ne 0) { throw '生成版本补丁失败' }
 
-      # ---------------- 自动发版 ----------------
-      - name: Commit version bump and tag
+      - name: Upload release candidate
         if: steps.version.outputs.release == 'true'
+        id: release-candidate
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-candidate-${{ github.run_attempt }}
+          path: |
+            tmp/build/ci-native/release/TuPigVNC_x64.exe
+            tmp/build/ci-native/release/TuPigVNC_x64.exe.sha256
+            tmp/build/ci-native/release/version.patch
+          if-no-files-found: error
+
+  release-windows-msvc:
+    name: Publish Windows release
+    needs: [build-windows-msvc, codeql-analyze]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build-windows-msvc.outputs.release == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_VERSION: ${{ needs.build-windows-msvc.outputs.next }}
+      PREVIOUS_VERSION: ${{ needs.build-windows-msvc.outputs.current }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Require candidate artifact ID
+        shell: pwsh
+        env:
+          CANDIDATE_ID: ${{ needs.build-windows-msvc.outputs.candidate-id }}
+        run: |
+          if ($env:CANDIDATE_ID -notmatch '^[1-9][0-9]*$') { throw '缺少本次构建的候选制品编号' }
+
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build-windows-msvc.outputs.candidate-id }}
+          path: tmp/release-candidate
+          merge-multiple: true
+
+      - name: Validate release candidate
         shell: pwsh
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # 两处版本号都要提交，否则下次构建时 .NET 侧又落后一格
-          git add CMakeLists.txt Directory.Build.props
-          git commit -m "chore: 自动发布 v${{ steps.version.outputs.next }} [skip ci]"
-          git tag -a "v${{ steps.version.outputs.next }}" -m "TuPigVNC v${{ steps.version.outputs.next }}"
-          git push origin main
-          git push origin "v${{ steps.version.outputs.next }}"
+          $dir = 'tmp/release-candidate'
+          $exe = Join-Path $dir 'TuPigVNC_x64.exe'
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expected = Get-Content -LiteralPath "$exe.sha256" -Raw
+          if ($expected -cne "$hash  TuPigVNC_x64.exe") { throw '安装包校验和不匹配' }
+          if ($env:RELEASE_VERSION -notmatch '^\d+\.\d+\.\d+$') { throw '候选版本无效' }
+          git apply --index --include=CMakeLists.txt --include=Directory.Build.props "$dir/version.patch"
+          if ($LASTEXITCODE -ne 0) { throw '候选版本补丁无法应用' }
+          $changed = @(git diff --cached --name-only)
+          if ($LASTEXITCODE -ne 0 -or ($changed -join ',') -cne 'CMakeLists.txt,Directory.Build.props') {
+            throw '候选版本补丁没有同时更新两个版本文件'
+          }
+          if ((Get-Content CMakeLists.txt -Raw) -notmatch ('(?m)^set\(VERSION ' + [regex]::Escape($env:RELEASE_VERSION) + '\)') -or
+              ([xml](Get-Content Directory.Build.props -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText -cne $env:RELEASE_VERSION) {
+            throw '候选版本与版本文件不一致'
+          }
 
       # 用提交历史生成正式的中文更新说明，而不是 GitHub 默认的英文
       # 「Full Changelog」模板。按提交类型（feat/fix/perf/...）分组，
       # 读起来像正规发布会记录。写进文件，下一歩作为 release body。
       - name: Generate release notes
-        if: steps.version.outputs.release == 'true'
-        id: notes
         shell: pwsh
         run: |
           # 提交信息含中文，强制 UTF-8 输出，否则按系统代码页读会乱码。
           $OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
           # 变更区间起点用「当前版本」的 tag（即上一个已发布的版本）。
-          # 注意：此时 HEAD 刚被打了新 tag（v$next），不能用 describe HEAD，
-          # 否则区间是空的。用 v$current 明确指向上一版。
-          $prev = "v${{ steps.version.outputs.current }}"
+          $prev = "v$env:PREVIOUS_VERSION"
           $hasPrev = [bool](git rev-parse -q --verify "refs/tags/$prev" 2>$null)
           if ($hasPrev) {
             $range = "$prev..HEAD"
@@ -396,7 +489,7 @@ jobs:
 
           # 完整变更对比链接（上一版 tag 存在时才给，否则链接 404）
           if ($hasPrev) {
-            $compare = "https://github.com/${{ github.repository }}/compare/$prev...v${{ steps.version.outputs.next }}"
+            $compare = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/compare/$prev...v$env:RELEASE_VERSION"
             [void]$sb.AppendLine("---")
             [void]$sb.AppendLine()
             [void]$sb.AppendLine("[完整更新日志]($compare)")
@@ -408,18 +501,36 @@ jobs:
           Write-Host "生成的更新说明："
           Write-Host $body
 
+      - name: Commit version bump and tag
+        shell: pwsh
+        run: |
+          $main = 'refs/heads/main'
+          $tag = "v$env:RELEASE_VERSION"
+          $tagRef = "refs/tags/$tag"
+          $remote = git ls-remote --exit-code origin $main
+          if ($LASTEXITCODE -ne 0 -or ($remote -split '\s+')[0] -cne $env:GITHUB_SHA) {
+            throw 'main 已变化或不可读取，不发布过期候选'
+          }
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "chore: 自动发布 $tag [skip ci]"
+          if ($LASTEXITCODE -ne 0) { throw '提交候选版本失败' }
+          git tag -a $tag -m "TuPigVNC $tag"
+          if ($LASTEXITCODE -ne 0) { throw '创建候选标签失败' }
+          # 精确要求 main 仍指向构建提交，且远端标签不存在；不允许只推成功一处。
+          git push --atomic "--force-with-lease=${main}:$env:GITHUB_SHA" "--force-with-lease=${tagRef}:" origin "HEAD:$main" "${tagRef}:$tagRef"
+          if ($LASTEXITCODE -ne 0) { throw '版本提交与标签未能一起推送，不创建 Release' }
+
       - name: Create Release
-        if: steps.version.outputs.release == 'true'
-        # v3 起改用 node24；v2 跑在 node20 上，每次发版都报
-        # 「Node.js 20 is deprecated」告警。
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: v${{ steps.version.outputs.next }}
-          name: TuPigVNC v${{ steps.version.outputs.next }}
+          tag_name: v${{ needs.build-windows-msvc.outputs.next }}
+          name: TuPigVNC v${{ needs.build-windows-msvc.outputs.next }}
           body_path: release-notes.md
           files: |
-            tmp/build/ci-native/release/*.exe
-            tmp/build/ci-native/release/*.sha256
+            tmp/release-candidate/TuPigVNC_x64.exe
+            tmp/release-candidate/TuPigVNC_x64.exe.sha256
+          fail_on_unmatched_files: true
           draft: false
           prerelease: false
 
