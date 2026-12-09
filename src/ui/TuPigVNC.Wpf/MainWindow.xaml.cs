@@ -127,8 +127,10 @@ public partial class MainWindow : Window
         ShareAddressText.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWindowFit(); };
         UpdateNotice.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWindowFit(); };
         DownloadRemaining.SizeChanged += (_, e) => { if (e.HeightChanged) QueueWindowFit(); };
-        // 列表高度变了才重算每页条数；翻页不重算，避免跳条。
-        HistoryList.SizeChanged += (_, _) =>
+        // 可用空间变了才重算每页条数；翻页不重算，避免跳条。
+        // 挂 RecordsPage 而不是 HistoryList：列表行是 Auto（高度=内容），
+        // 它的 SizeChanged 只在条数变化时才触发，拿不到「窗口被拉高」。
+        RecordsPage.SizeChanged += (_, _) =>
         {
             int before = _historyPageSize;
             UpdateHistoryPageSize();
@@ -1878,7 +1880,14 @@ public partial class MainWindow : Window
     private void UpdateHistoryPageSize()
     {
         if (HistoryList is null) return;
-        double listHeight = HistoryList.ActualHeight;
+
+        // 不能用 HistoryList.ActualHeight：列表的行高是 Auto（按内容收缩），
+        // 它的实际高度就是「已经摆了几条」——拿它算每页条数会形成
+        // 「条数 → 高度 → 条数」的自反馈，窗口拉高也永远只有 3 条。
+        //
+        // 要用的是**父容器给的可用空间**：RecordsPage 的剩余高度减去
+        // 表头、搜索框、分页器这些固定行。这才是「能摆下几条」的真问题。
+        double listHeight = HistoryListHostHeight();
         if (listHeight <= 0) return;
 
         double itemHeight = DefaultRecordItemHeight;
@@ -1892,6 +1901,25 @@ public partial class MainWindow : Window
             }
         }
         _historyPageSize = ComputeHistoryPageSize(listHeight, itemHeight);
+    }
+
+    /// <summary>
+    /// 列表可用的垂直空间：整个记录页高度减去表头、搜索框、分页器
+    /// 和上下边距。列表行是 Auto 时只能这么算。
+    /// </summary>
+    private double HistoryListHostHeight()
+    {
+        if (RecordsPage is null) return 0;
+
+        double total = RecordsPage.ActualHeight;
+        if (total <= 0) return 0;
+
+        // 扣掉 RecordsPage 里除列表外的三行（表头、搜索、分页器）。
+        total -= RecordsHeader.ActualHeight;
+        total -= SearchInput.ActualHeight + 10;         // 搜索行 Margin 0,0,0,10
+        total -= HistoryPager.ActualHeight + 6;         // 分页器 Margin 0,6,2,0
+        total -= RecordsPage.Margin.Top + RecordsPage.Margin.Bottom;
+        return Math.Max(0, total);
     }
 
     private void HistoryPrev_Click(object sender, RoutedEventArgs e)

@@ -141,10 +141,15 @@ jobs:
           key: vcpkg-msvc-${{ env.VCPKG_CACHE_VERSION }}-${{ runner.os }}
 
       # 编译缓存：跨 run 复用 .obj，全量编译从三十分钟降到几分钟。
+      #
+      # disable_annotations：这个 action 的 post 步骤会把统计打成
+      # ##[notice] 写进检查摘要。命中率是 0% 时那条通知读起来像告警，
+      # 实际上「首次构建无缓存」完全正常，纯噪声。关掉。
       - name: Setup sccache
         uses: mozilla-actions/sccache-action@v0.0.11
         with:
           version: "v0.8.1"
+          disable_annotations: "true"
 
       - name: Configure
         run: |
@@ -405,7 +410,9 @@ jobs:
 
       - name: Create Release
         if: steps.version.outputs.release == 'true'
-        uses: softprops/action-gh-release@v2
+        # v3 起改用 node24；v2 跑在 node20 上，每次发版都报
+        # 「Node.js 20 is deprecated」告警。
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.version.outputs.next }}
           name: TuPigVNC v${{ steps.version.outputs.next }}
