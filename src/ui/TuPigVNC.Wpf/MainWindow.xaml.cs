@@ -1443,8 +1443,28 @@ public partial class MainWindow : Window
             "about" => Measure(AboutPage, innerWidth - navWidth),
             _ => Measure(Inspector, inspectorWidth),
         };
+        // 记录页（recent/all）中间栏只有 3 条记录，高度远小于左导航/右详情。
+        // 按 Max(navigation, content) 收窗口的话，中间栏 RecordsPage 会
+        // 被主区第 3 行（*）拉到和导航一样高——分页器下面留一大块死白
+        // （老板截图 2026-12-10）。记录页改按「中间栏真实内容高度」收。
+        //
+        // 关键：不能拿 RecordsPage.ActualHeight 当内容高——它在主区里被
+        // 拉伸到「父容器分给它的全部高度」，窗口多高它就多高，拿它算
+        // 新窗口高=老窗口高，高度永远不动（自我锁死）。
+        // 要的是「内容摊开时真正需要的高度」：给一个无限高的空间单独
+        // 量一遍，取它自己报告的 DesiredSize。这和上面 Measure() 是
+        // 同一套做法。
+        double pageContent = content;
+        if (_page is "recent" or "all")
+        {
+            double recordsHeight = Measure(RecordsPage, innerWidth - navWidth)
+                + RecordsPage.Margin.Top + RecordsPage.Margin.Bottom;
+            pageContent = Math.Max(navigation, Math.Max(recordsHeight, content));
+            // content 在记录页就是 Inspector 的测量高度；三个取最大，
+            // 左导航、右详情都不裁，中间栏也不再吃多余高度。
+        }
         // 记录列表不能按无限高度测量：最小空间由导航和详情决定。
-        double fitted = Math.Min(limit, Math.Ceiling(chrome + Math.Max(navigation, content)));
+        double fitted = Math.Min(limit, Math.Ceiling(chrome + pageContent));
         MinHeight = fitted;
         if (Math.Abs(fitted - Height) > 0.5) Height = fitted;
         if (Top + fitted > _lastWorkArea.Bottom)
@@ -1814,14 +1834,19 @@ public partial class MainWindow : Window
     private const double DefaultRecordItemHeight = 56;
     private const int MinHistoryPageSize = 3;
 
-    /* 中间栏一屏最多摆 4 条，其余靠分页器收纳。
-       为什么不干脆去掉高度计算：窗口被拉矮时 4 条会撑出可视区，
-       列表底边裁切、最后一条点不到。所以取「按高度算出来的值」和 4
-       的较小者——高窗口封顶 4 条，矮窗口自动减到放得下为止。 */
-    private const int MaxHistoryPageSize = 4;
+    /* 中间栏一屏最多摆 3 条（老板 2026-12-10 拍板：上限 3，显示也 3），
+       其余靠分页器收纳。
+       为什么不干脆去掉高度计算：窗口被拉矮时 3 条也会撑出可视区，
+       列表底边裁切、最后一条点不到。所以取「按高度算出来的值」和 3
+       的较小者——高窗口封顶 3 条，矮窗口自动减到放得下为止。
+       ComputeHistoryPageSize 的下限也是 3（MinHistoryPageSize），
+       所以上限=3 时每页恒为 3 条。 */
+    private const int MaxHistoryPageSize = 3;
 
-    /* 「最近连接」页最多显示 10 条。 */
-    private const int MaxRecentEntries = 10;
+    /* 「最近连接」页数据池上限（老板 2026-12-10：上限是 3，显示也最多 3——
+       与 MaxHistoryPageSize 一致）。分页按 3 条一页，10 条历史里剩下的
+       在「全部记录」页看。 */
+    private const int MaxRecentEntries = 3;
 
     private int _historyPage;
     private int _historyPageSize = MaxHistoryPageSize;

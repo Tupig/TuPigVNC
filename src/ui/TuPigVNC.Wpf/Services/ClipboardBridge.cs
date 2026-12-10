@@ -52,7 +52,8 @@ internal sealed class ClipboardBridge : IDisposable
     private readonly DispatcherTimer _loopbackTimer;
     private HwndSource? _source;
     private bool _remoteWrite;
-    private bool _receivedRemote;
+    private readonly bool _systemClipboard;
+    private WindowsClipboard.Ownership? _ownership;
     private bool _hasFocus = true;
     // Dispose 在 UI 线程写，OnRemoteAnnounce/OnRemoteRequest 在网络线程读。
     // volatile 保证读到最新值，省得最坏情况下多投递一次 BeginInvoke
@@ -96,6 +97,7 @@ internal sealed class ClipboardBridge : IDisposable
         : this(session, viewOnly, accept, send, dispatcher,
             getText: GetLocalText, setText: SetLocalText)
     {
+        _systemClipboard = true;
         _clipboardSequence = GetClipboardSequenceNumber;
         _getRichData = Clipboard.GetDataObject;
     }
@@ -231,11 +233,10 @@ internal sealed class ClipboardBridge : IDisposable
         if (_pendingRemoteText is { } pending)
         {
             _pendingRemoteText = null;
-            if (ClipboardUnchangedSinceBlur())
-            {
-                ApplyRemoteText(pending);
+            if (_systemClipboard
+                ? ApplyRemoteText(pending, _sequenceAtBlur ?? 0)
+                : ClipboardUnchangedSinceBlur() && ApplyRemoteText(pending))
                 return;
-            }
         }
 
         // _hasFocus 此刻已经是 true，PushLocalClipboard 会正常执行；
@@ -247,23 +248,33 @@ internal sealed class ClipboardBridge : IDisposable
     /// 把远端文本写进本机剪贴板，并打好防回环标记。
     /// 失焦暂存后的补写和正常接收共用这一份逻辑。
     /// </summary>
-    private void ApplyRemoteText(string text)
+    private bool ApplyRemoteText(string text, uint? expectedSequence = null)
     {
-        _offer = null;
-        _lastSentHash = null;
-        _remoteWrite = true;
-        _loopbackTimer.Stop();
-        _loopbackTimer.Start();
         try
         {
-            _setText(text);
-            // 只有确实写进了本机剪贴板，断开时才该清空它。
-            _receivedRemote = true;
-            // 记下这份内容的哈希，供时间窗之外的延迟回环判断用。
-            _remoteSequence = _clipboardSequence?.Invoke();
-            _lastRemoteHash = SHA256.HashData(Encoding.UTF8.GetBytes(NormalizeLineEndings(text)));
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(NormalizeLineEndings(text)));
+            if (_systemClipboard)
+            {
+                if (_source is null || !WindowsClipboard.TryWrite(_source.Handle, text, expectedSequence, out var ownership))
+                    return false;
+                _ownership = ownership;
+                _remoteSequence = ownership?.Sequence;
+            }
+            else
+            {
+                _setText(text);
+                _remoteSequence = _clipboardSequence?.Invoke();
+            }
+
+            _offer = null;
+            _lastSentHash = null;
+            _lastRemoteHash = hash;
+            _remoteWrite = true;
+            _loopbackTimer.Stop();
+            _loopbackTimer.Start();
+            return true;
         }
-        catch (Exception) { _remoteWrite = false; _loopbackTimer.Stop(); }
+        catch (Exception) { return false; }
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -467,30 +478,31 @@ internal sealed class ClipboardBridge : IDisposable
     /// </summary>
     public void ClearOnDisconnect()
     {
-        if (_disposed || _viewOnly || !_receivedRemote) return;
+        if (_disposed || _viewOnly) return;
 
-        /* 光判 _receivedRemote 不够：那只说明「本次会话某时刻收到过远端
-           内容」。如果之后用户自己复制了别的东西（或者别的程序写了剪贴板），
-           当前剪贴板早就不是远端那份了——这时候清空，等于把用户刚复制的
-           内容凭空删掉，而且跟本会话毫无关系。
-
-           比对内容哈希才准：只有当前内容**仍是我们写进去的那份**才清。
-           读不到（剪贴板被独占、非文本）时保守地不清——宁可留一份旧内容，
-           也不能误删用户的数据。 */
-        if (!StillHoldsRemoteText()) return;
-
-        _remoteWrite = true;
-        try { _setText(""); }
-        catch (Exception) { /* 别的程序占着剪贴板时放弃清空，但会话结束不受影响。 */ }
+        try
+        {
+            if (_systemClipboard)
+            {
+                if (_ownership is { } ownership) WindowsClipboard.ClearIfOwned(ownership);
+            }
+            else if (_remoteSequence is > 0 && _clipboardSequence?.Invoke() == _remoteSequence &&
+                StillHoldsRemoteText() && _clipboardSequence?.Invoke() == _remoteSequence)
+            {
+                _setText("");
+            }
+        }
+        catch (Exception) { /* 无法确认或清空时不影响会话结束。 */ }
         finally
         {
+            _loopbackTimer.Stop();
             _remoteWrite = false;
-            // 会话结束，远端哈希不再有意义。不清掉的话，用户下次
-            // 恰好复制了和上次远端相同的内容会被误判成回环而吞掉。
+            _ownership = null;
+            _remoteSequence = null;
             _lastRemoteHash = null;
-            // 发送侧同理：新会话应该能重新推一次同样的内容。
             _lastSentHash = null;
             _pendingRemoteText = null;
+            _offer = null;
         }
     }
 
