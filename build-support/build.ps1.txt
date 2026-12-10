@@ -238,14 +238,11 @@ function Invoke-NativeConfigure {
 function Invoke-NativeBuild {
     Write-Host '=== 编译原生核心 DLL ===' -ForegroundColor Cyan
 
-    # -Test 时连单元测试一起编；否则只编产品目标，省时间。
-    # 注意不能只编 TuPigVNC.Core 就断言「测试能跑」——clean 之后
-    # tests/unit 下的可执行文件根本不存在，ctest 只会报 NOT_BUILT。
-    if ($Test) {
-        & $cmakeExe --build $nativeBuildDir --parallel
-    } else {
-        & $cmakeExe --build $nativeBuildDir --target TuPigVNC.Core --parallel
-    }
+    # 产品构建只编 TuPigVNC.Core。单元测试不在产品里（2026-12-10 老板
+    # 指示：测试挪到 tmp/tests 不入库），CTest 一段不再从产品构建树找
+    # tests/unit——原生单测改为独立构建树 tmp/build/native-tests，
+    # 只在 -Test 时配置编译（见 Invoke-UnitTests）。
+    & $cmakeExe --build $nativeBuildDir --target TuPigVNC.Core --parallel
     if ($LASTEXITCODE -ne 0) {
         throw "原生核心编译失败（退出码 $LASTEXITCODE）"
     }
@@ -484,10 +481,42 @@ function Test-PublishOutput {
 # ============================================================
 
 function Invoke-Tests {
+    # 原生单元测试：测试源码在 tmp/tests/unit（不入库），用独立构建树
+    # tmp/build/native-tests 配置编译，不混进产品构建树。
     Write-Host '=== 原生单元测试 (ctest) ===' -ForegroundColor Cyan
 
     $ctestExe = Join-Path $toolDir 'build/cmake/bin/ctest.exe'
-    $unitDir  = Join-Path $nativeBuildDir 'tests/unit'
+    $unitDir  = Join-Path $buildRoot 'native-tests/tests/unit'
+    $unitSrc  = Join-Path $root 'tmp/tests/unit'
+
+    if (-not (Test-Path -LiteralPath $unitSrc)) {
+        throw "找不到单元测试源码：$unitSrc（tmp/tests 不入库，换机器后需手动放回）"
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $unitSrc 'CMakeLists.txt'))) {
+        throw "缺少 $unitSrc\CMakeLists.txt"
+    }
+    # 参数表与产品构建同源（编译器、依赖路径一致），只是源码目录不同。
+    $unitArgs = @(
+        '-S', (ConvertTo-CMakePath $unitSrc)
+        '-B', (ConvertTo-CMakePath $buildRoot.Replace('\', '/') + '/native-tests')
+        '-G', 'Ninja'
+        "-DCMAKE_MAKE_PROGRAM=$(ConvertTo-CMakePath $ninjaExe)"
+        '-DCMAKE_BUILD_TYPE=Release'
+        "-DCMAKE_C_COMPILER=$(ConvertTo-CMakePath (Join-Path $mingwBin 'gcc.exe'))"
+        "-DCMAKE_CXX_COMPILER=$(ConvertTo-CMakePath (Join-Path $mingwBin 'g++.exe'))"
+        "-DCMAKE_RC_COMPILER=$(ConvertTo-CMakePath (Join-Path $mingwBin 'windres.exe'))"
+        "-DCMAKE_PREFIX_PATH=$(ConvertTo-CMakePath $depsDir)"
+        "-DCMAKE_INCLUDE_PATH=$(ConvertTo-CMakePath (Join-Path $depsDir 'include'))"
+        "-DCMAKE_LIBRARY_PATH=$(ConvertTo-CMakePath (Join-Path $depsDir 'lib'))"
+    )
+    & $cmakeExe @unitArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "单元测试配置失败（退出码 $LASTEXITCODE）"
+    }
+    & $cmakeExe --build ($buildRoot + '/native-tests') --parallel
+    if ($LASTEXITCODE -ne 0) {
+        throw "单元测试编译失败（退出码 $LASTEXITCODE）"
+    }
 
     # ctest 必须从 tests/unit 目录跑：gtest_discover_tests 生成的
     # 用例清单用相对路径，换目录会报 "No tests were found"。
@@ -502,7 +531,7 @@ function Invoke-Tests {
     }
 
     Write-Host '=== WPF 功能测试 ===' -ForegroundColor Cyan
-    $testProj = Join-Path $root 'src/tests/wpf/WpfFunctionalTests.csproj'
+    $testProj = Join-Path $root 'tmp/tests/wpf/WpfFunctionalTests.csproj'
     & $dotnetExe run --project $testProj -c Release
     if ($LASTEXITCODE -ne 0) {
         throw "WPF 功能测试失败（退出码 $LASTEXITCODE）"
@@ -513,7 +542,7 @@ function Invoke-Tests {
     # 上面的功能测试用的是未连接会话 + 反射调私有方法，覆盖不到协议、
     # 渲染和真实交互。必须跑本轮刚发布的产物，否则测的是旧 DLL。
     Write-Host '=== 端到端测试 (e2e) ===' -ForegroundColor Cyan
-    $e2eProj = Join-Path $root 'src/tests/e2e/E2ETests.csproj'
+    $e2eProj = Join-Path $root 'tmp/tests/e2e/E2ETests.csproj'
     & $dotnetExe run --project $e2eProj -c Release "-p:WpfPublishDir=$publishDir"
     if ($LASTEXITCODE -ne 0) {
         throw "端到端测试失败（退出码 $LASTEXITCODE）"
@@ -536,7 +565,7 @@ function Invoke-Tests {
             & $covExe collect -o $covE2e -f cobertura -- $dotnetExe run `
                 --project $e2eProj -c Release "-p:WpfPublishDir=$publishDir"
             & $covExe collect -o $covWpf -f cobertura -- $dotnetExe run `
-                --project (Join-Path $root 'src/tests/wpf/WpfFunctionalTests.csproj') -c Release
+                --project (Join-Path $root 'tmp/tests/wpf/WpfFunctionalTests.csproj') -c Release
             & $covExe merge $covE2e $covWpf -o $covMerged -f cobertura
             Write-Host "  报告: $covMerged" -ForegroundColor Gray
         }

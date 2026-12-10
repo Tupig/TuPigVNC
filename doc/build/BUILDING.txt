@@ -96,13 +96,13 @@ MultiThreaded 表示静态 CRT，务必搭配 CMake ≥ 3.21（见上文原因�
 
 -- 3. 运行单元测试 --
 
-  ctest --test-dir tmp/build/native/tests/unit -C Release --output-on-failure
+  ctest --test-dir tmp/build/native-tests/tests/unit -C Release --output-on-failure
 
 WPF 功能测试需要先发布 WPF 前端：
 
   dotnet publish src/ui/TuPigVNC.Wpf/TuPigVNC.Wpf.csproj -c Release ^
     -o tmp/build/publish
-  dotnet run -c Release --project src/tests/wpf/WpfFunctionalTests.csproj
+  dotnet run -c Release --project tmp/tests/wpf/WpfFunctionalTests.csproj
 
   （测试与 e2e 用例引用 tmp/build/publish/bin/ 下的发布产物，
    改动源码后必须重新 publish 再跑。）
@@ -115,7 +115,7 @@ WPF 功能测试需要先发布 WPF 前端：
 
 建议从仓库根目录使用 tmp/build/native 作为原生构建目录；CI 使用
 tmp/build/ci-native。构建目录内的 tests/unit、release 等原生子布局不变，
-不要把它们改成源码目录中的 src/tests 或 build-support/release。
+不要把它们改成源码目录中的 tmp/tests 或 build-support/release。
 
   cmake -S . -B tmp/build/native [additional CMake flags]
   cmake --build tmp/build/native --config Release

@@ -163,13 +163,13 @@ cmake --build tmp/build/native --config Release
 ### 3. 运行单元测试
 
 ```bat
-ctest --test-dir tmp/build/native/tests/unit -C Release --output-on-failure
+ctest --test-dir tmp/build/native-tests/tests/unit -C Release --output-on-failure
 ```
 
 WPF 功能测试（需要先 `dotnet publish` 出 `tmp/build/publish/TuPigVNC.dll`）：
 
 ```bat
-dotnet run --project src/tests/wpf/WpfFunctionalTests.csproj -c Release
+dotnet run --project tmp/tests/wpf/WpfFunctionalTests.csproj -c Release
 ```
 
 > 一次跑完原生 + WPF 全部测试：`build.cmd -Test`。

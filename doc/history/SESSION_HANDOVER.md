@@ -30,7 +30,7 @@ TuPigVNC 项目并推送到个人 GitHub 仓库。品牌、网址全部替换为
 
 - **「不要有任何跳过呀」** —— 已确认的缺陷一个都不许略过。
 - **「测试的内容不要提交入库」** —— 测试断言必须在提交前
-  `git checkout -- src/tests/` 还原，只提交产品代码。
+  （历史做法，2026-12-10 起测试直接挪出仓库，不再有这个问题。）
 - **防回归测试必须做变异验证** —— 把修复打回原样，确认测试真会红。
   这是判断「测试有没有用」的唯一标准。
 - **不要用编译成功冒充功能完成** —— 每个功能要有真实运行证据。
@@ -55,7 +55,7 @@ TuPigVNC.sln
 │   ├── MainWindow.*         主工作台、连接、历史、设置六页
 │   ├── SessionWindow.*      远程桌面窗口、键鼠、全屏、渲染
 │   └── Services/            剪贴板、凭证、重连、更新、隧道等
-└── src/tests/               三层测试
+└── tmp/tests/（本地，不入库）   三层测试
     ├── unit/                原生 GTest（284 项）
     ├── wpf/                 WPF 功能测试（710 项）
     └── e2e/                 端到端真实连接测试（29 项）
@@ -165,23 +165,23 @@ UI 通过 `vnc_copy_frame` / `vnc_copy_frame_rect` 读取。4K 下整帧
 
 | 层级 | 位置 | 数量 | 用途 |
 |---|---|---|---|
-| 原生单元 | `src/tests/unit/` | 284 | 协议编解码、核心逻辑、服务端资源 |
-| WPF 功能 | `src/tests/wpf/` | 710 | 界面状态、配置持久化、输入映射 |
-| 端到端 | `src/tests/e2e/` | 29 | 真连接、真渲染、真布局 |
+| 原生单元 | `tmp/tests/unit/` | 284 | 协议编解码、核心逻辑、服务端资源 |
+| WPF 功能 | `tmp/tests/wpf/` | 710 | 界面状态、配置持久化、输入映射 |
+| 端到端 | `tmp/tests/e2e/` | 29 | 真连接、真渲染、真布局 |
 
 ### 5.2 运行方式
 
 ```powershell
 # 原生（在构建目录下）
-cd tmp/build/native/tests/unit && ctest
+cd tmp/build/native-tests/tests/unit && ctest
 
 # WPF（需先发布产物）
 ./tool/sdk/dotnet/11.0.100/dotnet.exe publish src/ui/TuPigVNC.Wpf/TuPigVNC.Wpf.csproj `
     -c Release -p:Platform=x64 --output tmp/build/publish
-./tool/sdk/dotnet/11.0.100/dotnet.exe run -c Release --project src/tests/wpf/WpfFunctionalTests.csproj
+./tool/sdk/dotnet/11.0.100/dotnet.exe run -c Release --project tmp/tests/wpf/WpfFunctionalTests.csproj
 
 # E2E
-./tool/sdk/dotnet/11.0.100/dotnet.exe run -c Release --project src/tests/e2e/E2ETests.csproj
+./tool/sdk/dotnet/11.0.100/dotnet.exe run -c Release --project tmp/tests/e2e/E2ETests.csproj
 ```
 
 **注意**：E2E 和 WPF 测试引用的是 `tmp/build/publish/bin/` 下的**发布产物**，
@@ -193,7 +193,7 @@ cd tmp/build/native/tests/unit && ctest
 2. 把产品代码的修复**改回原样**；
 3. 重跑测试，**必须变红**；
 4. 恢复修复，重跑（绿）；
-5. `git checkout -- src/tests/` 还原测试，只提交产品代码。
+5.（2026-12-10 起测试在 tmp/tests 不入库，此步已不需要。）
 
 ---
 
@@ -241,7 +241,7 @@ cd tmp/build/native/tests/unit && ctest
 3. **读 `.claude/plans/IMPLEMENTATION_PLAN.md`** 了解阶段性计划。
 4. **改核心错误串前先看 `ReconnectPolicy`**，那是架构硬约束。
 5. **任何「已修复」的结论都要有变异验证**，否则视为未验证。
-6. **提交前检查 `git status`**，确保 `src/tests/` 已还原。
+6. **提交前检查 `git status`**，确保 `tmp/tests/` 已还原。
 
 ---
 

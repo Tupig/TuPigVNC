@@ -245,37 +245,60 @@ jobs:
           if-no-files-found: error
 
       - name: Test
-        working-directory: tmp/build/ci-native
+        shell: pwsh
         run: |
+          # 2026-12-10 老板指示：测试不入产品仓库（挪到本地 tmp/tests），
+          # CI 检出树里没有测试源码，三层测试改为「存在才跑」：
+          # 本地把 tmp/tests 放好后手动 dispatch 才有测试结果；
+          # 纯产品 PR 不再因缺测试而失败。
+          $testsDir = Join-Path $env:GITHUB_WORKSPACE 'tmp/tests'
+          if (-not (Test-Path -LiteralPath $testsDir)) {
+            Write-Host "::notice::tmp/tests 不存在（测试不入库），跳过单元测试"
+            exit 0
+          }
+          $ctestExe = 'C:\vcpkg\installed\x64-windows-static\tools\gtest\ctest.exe'
+          if (-not (Test-Path -LiteralPath $ctestExe)) { $ctestExe = 'ctest' }
+          # 原生单测用独立构建树编译（与产品构建树分开）。
+          $unitSrc = Join-Path $testsDir 'unit'
+          cmake -S $unitSrc -B tmp/build/ci-native-tests -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { throw "unit tests configure failed" }
+          cmake --build tmp/build/ci-native-tests --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw "unit tests build failed" }
           # --output-on-failure 和本地 build.ps1 保持一致：失败时把断言
           # 详情直接打到日志里，不用去 artifact 下载才看得到。
-          ctest --test-dir tests/unit/ -C Release `
+          ctest --test-dir tmp/build/ci-native-tests/tests/unit -C Release `
             --no-tests=error `
             --output-on-failure `
             --output-junit test-results.xml
 
-      # WPF 功能测试：本地 build.cmd -Test 会跑，CI 也必须跑，
-      # 否则界面回归全靠本地自觉，等于没有防线。
+      # WPF 功能测试：本地 build.cmd -Test 会跑；源码在 tmp/tests（不入库），
+      # CI 检出树里没有就跳过。
       # 测的就是上面刚发布的那份产物（引用 publish/TuPigVNC.dll）。
       - name: WPF functional tests
+        if: hashFiles('tmp/tests/wpf/WpfFunctionalTests.csproj') != ''
         shell: pwsh
         run: |
           # 被测 DLL 在上面发布到 tmp/build/ci-native/publish，
           # 必须显式告诉测试工程去哪儿找，否则 HintPath 指向默认的
           # tmp/build/publish 会报 CS0246。
           $publishDir = Join-Path $env:GITHUB_WORKSPACE 'tmp/build/ci-native/publish'
-          dotnet run --project src/tests/wpf/WpfFunctionalTests.csproj `
+          dotnet run --project tmp/tests/wpf/WpfFunctionalTests.csproj `
             -c Release "-p:WpfPublishDir=$publishDir"
           if ($LASTEXITCODE -ne 0) { throw "WPF functional tests failed" }
 
       # 端到端测试：真连接进程内假 RFB 服务器、真收帧、回读像素、
       # 真实点击、量布局。功能测试用的是未连接会话 + 反射调私有方法，
       # 覆盖不到协议/渲染/真实交互——这里补上，形成完整防线。
+      # 源码在 tmp/tests（不入库），没有就跳过。
       - name: E2E tests
+        if: hashFiles('tmp/tests/e2e/E2ETests.csproj') != ''
         shell: pwsh
         run: |
           $publishDir = Join-Path $env:GITHUB_WORKSPACE 'tmp/build/ci-native/publish'
-          dotnet run --project src/tests/e2e/E2ETests.csproj `
+          dotnet run --project tmp/tests/e2e/E2ETests.csproj `
             -c Release "-p:WpfPublishDir=$publishDir"
           if ($LASTEXITCODE -ne 0) { throw "E2E tests failed" }
 
@@ -284,7 +307,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: test-results-windows-msvc
-          path: tmp/build/ci-native/tests/unit/test-results.xml
+          path: tmp/build/ci-native-tests/tests/unit/test-results.xml
 
       # ---------------- 打包（main 发布候选；手动运行可验安装，不发布） ----------------
       # Inno Setup 7.1.1 x64 安装包已入库（tool/packaging/innosetup），
@@ -536,9 +559,11 @@ jobs:
 
   report-windows-msvc:
     name: Unit tests (Windows, MSVC)
-    runs-on: ubuntu-latest
     needs: build-windows-msvc
-    if: always()
+    # 测试不入库（2026-12-10 老板指示）：检出树里没有 tmp/tests 时没有
+    # 测试结果 artifact，汇总任务连同上传任务一起跳过。
+    if: ${{ needs.build-windows-msvc.result == 'success' && hashFiles('tmp/tests/unit/CMakeLists.txt') != '' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: dorny/test-reporter@v3
         with:

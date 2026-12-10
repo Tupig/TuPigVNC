@@ -67,7 +67,7 @@ cmake --build tmp/build/native --config Release
 ### 运行测试
 
 ```bash
-ctest --test-dir tmp/build/native/tests/unit -C Release --output-on-failure
+ctest --test-dir tmp/build/native-tests/tests/unit -C Release --output-on-failure
 ```
 
 ## 代码规范
@@ -194,7 +194,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>
 |---------|------|
 | 单元测试 | 新增功能必须补充 |
 | 集成测试 | 修改协议/网络代码时需补充 |
-| 性能测试 | 修改编解码路径时需对比 `src/tests/perf` |
+| 性能测试 | 修改编解码路径时需对比 `tmp/tests/perf` |
 
 **提交前自查**：
 
@@ -203,7 +203,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>
 cmake --build tmp/build/native --config Release
 
 # 单元测试
-ctest --test-dir tmp/build/native/tests/unit -C Release --output-on-failure
+ctest --test-dir tmp/build/native-tests/tests/unit -C Release --output-on-failure
 
 # 静态分析（CI 自动运行 CodeQL）
 ```
