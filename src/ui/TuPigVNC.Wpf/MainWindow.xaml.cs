@@ -1457,8 +1457,12 @@ public partial class MainWindow : Window
         double pageContent = content;
         if (_page is "recent" or "all")
         {
-            double recordsHeight = Measure(RecordsPage, innerWidth - navWidth)
-                + RecordsPage.Margin.Top + RecordsPage.Margin.Bottom;
+            // 宽度要扣掉左导航和右详情两栏，才是中间栏的真实可用宽度；
+            // 不扣右栏 176 会量得偏宽，记录名换行少一行、窗口收小后挤到列表。
+            // DesiredSize 已含 Margin，不再手动加——之前重复加了
+            // Top 15 + Bottom 4，窗口虚高 19 DIP，中栏/右栏底部空出一截
+            // （老板截图红框 2026-12-10）。
+            double recordsHeight = Measure(RecordsPage, innerWidth - navWidth - inspectorWidth);
             pageContent = Math.Max(navigation, Math.Max(recordsHeight, content));
             // content 在记录页就是 Inspector 的测量高度；三个取最大，
             // 左导航、右详情都不裁，中间栏也不再吃多余高度。
