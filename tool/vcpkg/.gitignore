@@ -286,7 +286,9 @@ __pycache__/
 /buildtrees/
 /build*/
 /downloads/
-/installed*/
+# TuPigVNC 修改：依赖的静态库和头文件是构建必需的，必须入库
+# （零配置构建）。只忽略 vcpkg 自己能重建的缓存，见下方。
+# /installed*/
 /vcpkg_installed*/
 /packages/
 /scripts/buildsystems/tmp/

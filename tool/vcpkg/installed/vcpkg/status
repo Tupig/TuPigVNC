@@ -1,0 +1,15 @@
+Package: vcpkg-cmake
+Version: 2026-11-09
+Architecture: x64-windows
+Multi-Arch: same
+Abi: 057865c7bccdbedd37b985ca53006197f6c5a439334b55035d19fcff9a62d2c0
+Status: install ok installed
+
+Package: vcpkg-cmake-get-vars
+Version: 2025-05-29
+Depends: vcpkg-cmake
+Architecture: x64-windows
+Multi-Arch: same
+Abi: 154abc946145cb1c054c95a65a86de82910923cf32039983b8594dc437d9e1dc
+Status: install ok installed
+
