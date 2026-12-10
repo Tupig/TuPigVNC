@@ -21,6 +21,10 @@ internal static class RunLog
     /// <summary>保留最近多少天的日志。更早的自动删掉，避免无限增长。</summary>
     private const int RetainDays = 14;
 
+    /// <summary>崩溃日志保留最近多少个。崩溃是按次写的（每次一个文件），
+    /// 不像日常日志能按天算，所以按数量收；和日常日志用同一套清理时机。</summary>
+    private const int RetainCrashLogs = 10;
+
     /// <summary>上次清理日期（yyyyMMdd），每天最多清理一次，不拖慢每次写日志。</summary>
     private static int _lastPruneDay;
 
@@ -102,6 +106,18 @@ internal static class RunLog
                         System.Globalization.DateTimeStyles.None, out var date))
                     continue;
                 if (date < cutoff) File.Delete(file);
+            }
+
+            // 崩溃日志（crash-yyyyMMdd-HHmmss-来源.log）按数量收：
+            // 每次崩溃一个文件，攒多了同样会占满磁盘。文件名带完整时间，
+            // 按名字降序保留最新的 N 个，其余的删掉。和日常日志共用
+            // 每天一次的清理时机，不额外增加 IO。
+            var crashes = System.IO.Directory.EnumerateFiles(dir, "crash-*.log")
+                .OrderByDescending(f => Path.GetFileName(f), StringComparer.Ordinal)
+                .Skip(RetainCrashLogs);
+            foreach (string stale in crashes)
+            {
+                try { File.Delete(stale); } catch { /* 单个删不掉不影响其他 */ }
             }
         }
         catch

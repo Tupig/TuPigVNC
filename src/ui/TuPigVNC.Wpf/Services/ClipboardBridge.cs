@@ -134,6 +134,9 @@ internal sealed class ClipboardBridge : IDisposable
     /// </summary>
     public void Start(Window window)
     {
+        // 排查剪贴板不同步时看这条：确认 Start 真的被调用、两个开关的状态。
+        RunLog.Debug($"ClipboardBridge.Start: viewOnly={_viewOnly} accept={_accept} "
+                     + $"send={_send} disposed={_disposed}");
         if (_viewOnly || _disposed) return;
         _source = PresentationSource.FromVisual(window) as HwndSource;
         if (_source is not null)
@@ -152,6 +155,7 @@ internal sealed class ClipboardBridge : IDisposable
             _session.ClipboardAnnounced += OnRemoteAnnounce;
             // 告知服务器我们的剪贴板为空，让它有机会推送当前内容。
             _session.AnnounceClipboard(false);
+            RunLog.Debug("ClipboardBridge.Start: 已订阅并发出 Announce(false)");
         }
         if (_send) _session.ClipboardRequested += OnRemoteRequest;
     }

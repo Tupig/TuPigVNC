@@ -740,7 +740,7 @@ void CConnection::clipboardCaps(uint32_t flags, const uint32_t* lengths)
   int i;
   uint32_t sizes[] = { 0 };
 
-  vlog.debug("Got server clipboard capabilities:");
+  vlog.debug("Got server clipboard capabilities: flags=0x%08x", flags);
   for (i = 0;i < 16;i++) {
     if (flags & (1 << i)) {
       const char *type;
@@ -832,6 +832,8 @@ void CConnection::clipboardProvide(uint32_t flags,
   }
   serverClipboard = core::convertLF((const char*)data[0], lengths[0]);
   hasRemoteClipboard = true;
+  vlog.debug("clipboardProvide: 收到远端剪贴板 %llu 字节",
+             (unsigned long long)lengths[0]);
 
   // FIXME: Should probably verify that this data was actually requested
   handleClipboardData(serverClipboard.c_str());
@@ -873,13 +875,22 @@ void CConnection::handleAudioData(const uint8_t* /*data*/,
 
 void CConnection::requestClipboard()
 {
+  /* 排查剪贴板不同步时看这条：flags=0 表示服务器没通告任何扩展
+     剪贴板能力，此时不会发请求，只能等服务端主动发传统 CutText。 */
   if (hasRemoteClipboard) {
+    vlog.debug("requestClipboard: 用已缓存的远端内容");
     handleClipboardData(serverClipboard.c_str());
     return;
   }
 
-  if (server.clipboardFlags() & rfb::clipboardRequest)
+  if (server.clipboardFlags() & rfb::clipboardRequest) {
+    vlog.debug("requestClipboard: 发送扩展 ClipboardRequest");
     writer()->writeClipboardRequest(rfb::clipboardUTF8);
+  } else {
+    vlog.debug("requestClipboard: 服务器未通告 Request 能力（flags=0x%08x），"
+               "不发请求，等待传统 ServerCutText",
+               server.clipboardFlags());
+  }
 }
 
 void CConnection::announceClipboard(bool available)

@@ -48,18 +48,24 @@ project.lock.json
 /tmp/nuget/
 
 # ---------- 工具链缓存 ----------
-# vcpkg 的编译中间物、下载缓存、安装结果都可在任何机器上重建
+# 目录已扁平化：tool/cmake、tool/dotnet、tool/innosetup、tool/nuget、tool/vcpkg
+# 这些是仓库自带的离线工具链，整目录入库（零配置构建），只排除可重建的缓存。
+# vcpkg 的编译中间物、下载缓存可在任何机器上重建
 /tool/vcpkg/buildtrees/
 /tool/vcpkg/downloads/
 /tool/vcpkg/packages/
-/tool/vcpkg/installed/
 /tool/vcpkg/vcpkg-installed/
+# 注意：/tool/vcpkg/installed/ 不整体忽略——里面有构建必需的静态库和头文件。
 # vcpkg 自身的构建产物
 /tool/vcpkg/**/CMakeFiles/
 /tool/vcpkg/**/CMakeCache.txt
 /tool/vcpkg/**/build.ninja
 /tool/vcpkg/**/.ninja_deps
 /tool/vcpkg/**/.ninja_log
+# vcpkg 已安装的依赖：静态库和头文件是构建产物，但我们的构建需要它们。
+# 只排除 pkgconfig/cmake 这类写死本机绝对路径的文件。
+/tool/vcpkg/installed/**/pkgconfig/
+/tool/vcpkg/installed/**/cmake/
 
 # ---------- 系统垃圾 ----------
 .DS_Store
@@ -86,33 +92,21 @@ desktop.ini
 # ============================================================
 # 强制入库的例外（上面的规则不能吃掉这些）
 # ============================================================
+# 离线工具链采用扁平结构：tool/<工具名>/，整目录入库。
 
-# 静态库是依赖本体，不是构建产物
-!/tool/deps/**/*.a
-!/tool/deps/**/*.lib
-# 依赖里的头文件
-!/tool/deps/**/*.h
-!/tool/deps/**/*.hpp
-# 注意：tool/deps/**/lib/pkgconfig 和 lib/cmake 里面写的是本机绝对路径
-# （安装时生成的），换台机器就失效，绝对不能入库。
-# 依赖的查找一律走 CMake 的 FindGTest / CMAKE_PREFIX_PATH。
-/tool/deps/**/pkgconfig/
-/tool/deps/**/cmake/
-# SDK 里的可执行文件和程序集
-!/tool/sdk/**/*.exe
-!/tool/sdk/**/*.dll
-!/tool/sdk/**/*.json
-#!/tool/sdk/**/*.xml
-# 离线包
-!/tool/packages/**/*.nupkg
-# 打包工具
-!/tool/packaging/**/*
-# Inno Setup 解压出来的运行时文件（ISCC.exe 及各种 dll/isl/chm），
-# 由安装器 innosetup-*.exe 在首次构建时生成，体积大且可从安装器复现。
-# 仓库只保留安装器本体（已跟踪），解压产物不入库。
-/tool/packaging/innosetup/*
-!/tool/packaging/innosetup/innosetup-*.exe
-# 依赖清单
-!/tool/manifests/**/*
-# 构建脚本
-!/tool/build/**/*
+# CMake：可执行文件和模块
+!/tool/cmake/**/*
+# .NET SDK：可执行文件、程序集、清单
+!/tool/dotnet/**/*.exe
+!/tool/dotnet/**/*.dll
+!/tool/dotnet/**/*.json
+# NuGet 离线包
+!/tool/nuget/**/*.nupkg
+# Inno Setup：安装器本体入库，解压产物可重建
+/tool/innosetup/*
+!/tool/innosetup/innosetup-*.exe
+# vcpkg 已安装的依赖（静态库 + 头文件）是构建必需的，必须入库。
+# 已删除 tool/vcpkg/.gitignore 里的 /installed*/ 规则。
+# 这里只排除写死本机绝对路径的 pkgconfig/cmake 描述文件。
+/tool/vcpkg/installed/**/pkgconfig/
+/tool/vcpkg/installed/**/cmake/

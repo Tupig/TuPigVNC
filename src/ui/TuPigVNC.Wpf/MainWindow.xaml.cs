@@ -197,6 +197,9 @@ public partial class MainWindow : Window
         bool emulateMiddle = _configuration.GetBoolean("EmulateMiddleButton") ?? false;
         bool grabSystemKeys = _configuration.GetBoolean("FullscreenSystemKeys") ?? false;
         bool foregroundRawInput = _configuration.GetBoolean("ForegroundRawInput") ?? false;
+        // macOS 的复制/粘贴等快捷键用 Command 而不是 Ctrl。开启后
+        // 把 Ctrl 自动转成 Command 发过去，用户不用记 Mac 的键位。
+        bool macShortcuts = _configuration.GetBoolean("MacShortcutMapping") ?? false;
         bool alwaysCursor = _configuration.GetBoolean("AlwaysCursor") ?? true;
         bool reconnectOnError = _configuration.GetBoolean("ReconnectOnError") ?? true;
         string displayMode = _configuration.Get("FullScreenMode") ?? "窗口";
@@ -283,7 +286,7 @@ public partial class MainWindow : Window
                 remote = new SessionWindow(connected.Session, connected.Name, viewOnly,
                     acceptClipboard, sendClipboard, emulateMiddle, grabSystemKeys, alwaysCursor,
                     displayMode, shortcutModifiers, selectedMonitorIndices, remoteResize,
-                    pointerEventInterval, foregroundRawInput);
+                    pointerEventInterval, foregroundRawInput, macShortcuts);
             }
             catch { connected.Session.RequestStop(); await Task.Run(connected.Session.Dispose); throw; }
 
@@ -403,6 +406,7 @@ public partial class MainWindow : Window
         bool emulateMiddle = _configuration.GetBoolean("EmulateMiddleButton") ?? false;
         bool grabSystemKeys = _configuration.GetBoolean("FullscreenSystemKeys") ?? false;
         bool foregroundRawInput = _configuration.GetBoolean("ForegroundRawInput") ?? false;
+        bool macShortcuts = _configuration.GetBoolean("MacShortcutMapping") ?? false;
         bool sharedSession = _configuration.GetBoolean("Shared") ?? false;
         bool alwaysCursor = _configuration.GetBoolean("AlwaysCursor") ?? true;
         bool reconnectOnError = _configuration.GetBoolean("ReconnectOnError") ?? true;
@@ -538,7 +542,7 @@ public partial class MainWindow : Window
                 remote = new SessionWindow(connected.Session, connected.Name, viewOnly,
                     acceptClipboard, sendClipboard, emulateMiddle, grabSystemKeys, alwaysCursor,
                     displayMode, shortcutModifiers, selectedMonitorIndices, remoteResize,
-                    pointerEventInterval, foregroundRawInput);
+                    pointerEventInterval, foregroundRawInput, macShortcuts);
             }
             catch { connected.Session.RequestStop(); await Task.Run(connected.Session.Dispose); throw; }
             _sessionWindow = remote;
@@ -2086,13 +2090,15 @@ public partial class MainWindow : Window
         // 又被服务器拒绝——表现成「删了还是连不上，而且没地方改密码」。
         // 放在 SaveHistorySafe 之后：保存失败会走上面的回滚分支，
         // 那时密码不该被动过。
-        CredentialStore.Forget(removed.Host);
+        string? forgetError = CredentialStore.Forget(removed.Host);
         // 删除成功必须收起面板：此时 _selected 已被 RefreshHistory 改成
         // 下一条记录，而 DeletePanel 还开着——用户再点一次「删除」就会
         // 删掉下一条，且没有二次确认。这是数据丢失级风险。
         DeletePanel.Visibility = Visibility.Collapsed;
         RefreshHistory();
-        Notice("记录已删除（同时清除了这条记录记住的密码），可以撤销这次删除。", true);
+        Notice(forgetError is null
+            ? "记录已删除（同时清除了这条记录记住的密码），可以撤销这次删除。"
+            : $"记录已删除，但密码未清除：{forgetError} 可以撤销这次删除。", true);
     }
     private HistoryEntry RestoreEntry(HistoryEntry entry)
     {
@@ -2189,6 +2195,7 @@ public partial class MainWindow : Window
         _draft.EmulateMiddle = _configuration.GetBoolean("EmulateMiddleButton") ?? false;
         _draft.SystemKeys = _configuration.GetBoolean("FullscreenSystemKeys") ?? false;
         _draft.ForegroundRawInput = _configuration.GetBoolean("ForegroundRawInput") ?? false;
+        _draft.MacShortcuts = _configuration.GetBoolean("MacShortcutMapping") ?? false;
         _draft.AlwaysCursor = _configuration.GetBoolean("AlwaysCursor") ?? true;
         _draft.Cursor = _configuration.Get("CursorType") ?? _draft.Cursor;
         _draft.Shared = _configuration.GetBoolean("Shared") ?? false;
@@ -2741,6 +2748,8 @@ public partial class MainWindow : Window
         public string Cursor { get; set; } = "圆点";
         public bool SystemKeys { get; set; } = true;
         public bool ForegroundRawInput { get; set; }
+        /// <summary>把 Ctrl 当 Mac 的 Command 发给被控端（连 macOS 时用）。</summary>
+        public bool MacShortcuts { get; set; }
         public bool AcceptClipboard { get; set; } = true;
         public bool SendClipboard { get; set; } = true;
         public bool Ctrl { get; set; } = true;
@@ -2912,6 +2921,8 @@ public partial class MainWindow : Window
                 Heading("键盘"); Check("全屏时发送系统组合键", nameof(UiSettings.SystemKeys));
                 Check("全屏时使用原始键盘输入（试验）", nameof(UiSettings.ForegroundRawInput));
                 Note("仅在全屏会话画面获得焦点时生效，目前只支持美式布局。开启后，本机仍处理 Alt+Tab、Win 等系统组合键。");
+                Check("把 Ctrl 当 Mac 的 Command（连 Mac 时用）", nameof(UiSettings.MacShortcuts));
+                Note("连 macOS 时打开：按 Ctrl+C 就是 Mac 的复制，不用去记 ⌘ 在哪。只换左右 Ctrl，Alt/Shift 不动。");
                 Heading("剪贴板");
                 Check("接受服务器剪贴板", nameof(UiSettings.AcceptClipboard), span: false);
                 Check("向服务器发送剪贴板", nameof(UiSettings.SendClipboard), span: false);
@@ -3071,6 +3082,7 @@ public partial class MainWindow : Window
             ApplyBool("EmulateMiddleButton", _draft.EmulateMiddle, applied, "中键模拟");
             ApplyBool("FullscreenSystemKeys", _draft.SystemKeys, applied, "全屏系统组合键");
             ApplyBool("ForegroundRawInput", _draft.ForegroundRawInput, applied, "全屏原始键盘输入");
+            ApplyBool("MacShortcutMapping", _draft.MacShortcuts, applied, "Mac 快捷键映射");
             ApplyBool("AlwaysCursor", _draft.AlwaysCursor, applied, "本地光标");
             ApplyString("CursorType", _draft.Cursor, applied, "光标类型");
             ApplyBool("Shared", _draft.Shared, applied, "共享连接");
@@ -3156,6 +3168,8 @@ public partial class MainWindow : Window
         "AcceptClipboard" or "SendClipboard" or "AlwaysCursor"
             or "ReconnectOnError" or "RemoteResize" or "Audio"
             or "AutoSelect" => true,
+        // Mac 快捷键映射默认关闭：连 Windows/Linux 时把 Ctrl 换掉是错的。
+        "MacShortcutMapping" => false,
         _ => false,
     };
 

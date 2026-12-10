@@ -190,6 +190,9 @@ bool CMsgReader::readMsg()
       ret = readQEMUServerMessage();
       break;
     default:
+      /* 诊断：macOS 27 的 ScreenSharingSubscriber 可能发私有消息类型。
+         先打出来看清是什么，再决定怎么处理（不能直接抛异常断连）。 */
+      vlog.info("Unknown server message type %d", currentMsgType);
       throw protocol_error(
         core::format(_("Unknown message type %d"), currentMsgType));
     }
@@ -338,6 +341,11 @@ bool CMsgReader::readServerCutText()
 
   is->skip(3);
   uint32_t len = is->readU32();
+
+  /* 排查剪贴板不同步时看这条：区分「传统 ServerCutText」和
+     「扩展消息」（长度最高位为 1 时是负值），并打出实际长度。 */
+  vlog.debug("ServerCutText received: len=%u (%s)",
+             len & 0x7fffffff, (len & 0x80000000) ? "extended" : "traditional");
 
   if (len & 0x80000000) {
     int32_t slen = len;

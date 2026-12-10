@@ -148,7 +148,7 @@ Windows x64 构建使用 MSVC 2022、CMake 3.21 或更高版本以及 vcpkg，�
 许可证
 ======
 
-TuPigVNC 依据 GNU 通用公共许可证第 2 版（GPL-2.0）发布，完整条款见
+TuPigVNC 依据 GNU 通用公共许可证第 3 版（GPL-3.0）发布，完整条款见
 `LICENCE.TXT <../LICENCE.TXT>`_ 。提交代码即表示同意以同一许可证发布你的贡献。
 
 

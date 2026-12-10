@@ -210,7 +210,7 @@ cmake --build tmp/build/native --config Release
 
 ## 许可证
 
-提交代码即表示你同意以 [GPL-2.0](../LICENCE.TXT) 许可证发布你的贡献。
+提交代码即表示你同意以 [GPL-3.0](../LICENCE.TXT) 许可证发布你的贡献。
 
 ---
 

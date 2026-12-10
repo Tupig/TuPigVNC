@@ -133,7 +133,12 @@ internal static class CredentialStore
             string legacy = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "TuPigVNC", FileName);
-            if (!File.Exists(legacy)) return MigrationStatus.NotNeeded;
+            try
+            {
+                _ = File.GetAttributes(legacy);
+            }
+            catch (FileNotFoundException) { return MigrationStatus.NotNeeded; }
+            catch (DirectoryNotFoundException) { return MigrationStatus.NotNeeded; }
 
             // 同一路径（安装目录不可写、回退到 LocalAppData 时）不用搬。
             if (string.Equals(Path.GetFullPath(legacy), Path.GetFullPath(target),
@@ -212,6 +217,7 @@ internal static class CredentialStore
         if (string.IsNullOrEmpty(server)) return null;
         try
         {
+            using var crossProcess = EnterCrossProcessLock();
             lock (Gate)
             {
                 foreach (var record in LoadAll())
@@ -232,14 +238,16 @@ internal static class CredentialStore
     }
 
     /// <summary>删除某服务器的凭据。</summary>
-    public static void Forget(string server)
+    public static string? Forget(string server)
     {
-        if (string.IsNullOrEmpty(server)) return;
+        if (string.IsNullOrEmpty(server)) return "服务器地址为空，无法清除凭据。";
         try
         {
             using var crossProcess = EnterCrossProcessLock();
             lock (Gate)
             {
+                if (MigrateLegacyLocalAppData() == MigrationStatus.SourceUnavailable)
+                    return "旧凭据暂时无法访问，未清除密码，请稍后重试。";
                 var records = LoadAll();
                 if (records.RemoveAll(r => string.Equals(r.Server, server, StringComparison.OrdinalIgnoreCase)) > 0)
                 {
@@ -248,8 +256,13 @@ internal static class CredentialStore
                     WriteAtomic(FilePath, json);
                 }
             }
+            return null;
         }
-        catch (Exception ex) { RunLog.Warn($"[credentials] {ex.GetType().Name}"); }
+        catch (Exception ex)
+        {
+            RunLog.Warn($"[credentials] {ex.GetType().Name}");
+            return "清除已记住的密码失败，请稍后重试。";
+        }
     }
 
     /// <summary>

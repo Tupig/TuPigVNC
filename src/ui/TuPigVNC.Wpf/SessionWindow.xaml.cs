@@ -21,6 +21,12 @@ public partial class SessionWindow : Window
 
     private readonly VncSession _session;
     private readonly bool _viewOnly;
+
+    /// <summary>
+    /// macOS 快捷键映射：开了之后把 Windows 的 Ctrl 当 Command 发，
+    /// 这样用户按 Ctrl+C 就是 Mac 的复制，不用去记 ⌘ 在哪。
+    /// </summary>
+    private readonly bool _macShortcuts;
     private readonly ClipboardBridge _clipboard;
     private readonly MiddleButtonEmulator? _middle;
     private readonly PointerThrottle _pointer;
@@ -127,11 +133,13 @@ public partial class SessionWindow : Window
         bool alwaysCursor = true, string displayMode = "窗口",
         ShortcutHandler.Modifier shortcutModifiers = ShortcutHandler.Modifier.None,
         IReadOnlyCollection<int>? selectedMonitors = null, bool remoteResize = false,
-        int pointerEventInterval = 17, bool foregroundRawInput = false)
+        int pointerEventInterval = 17, bool foregroundRawInput = false,
+        bool macShortcuts = false)
     {
         InitializeComponent();
         _session = session;
         _viewOnly = viewOnly;
+        _macShortcuts = macShortcuts;
         FileTransferButton.Visibility = viewOnly ? Visibility.Collapsed : Visibility.Visible;
         _alwaysCursor = alwaysCursor;
         _displayMode = displayMode;
@@ -1092,6 +1100,36 @@ public partial class SessionWindow : Window
         _rawRecordedKeys.Clear();
     }
 
+    /// <summary>
+    /// Mac 键盘映射：把 Windows 的 Ctrl 换成 Mac 的 Command。
+    ///
+    /// 为什么需要：用户在 Windows 上按 Ctrl+C 想复制，但 Mac 的复制是
+    /// ⌘+C。不映射的话，按 Ctrl+C 在 Mac 上是「中断」，什么都不发生。
+    /// 开了这个开关，客户端在发送前把 Ctrl 替换成 Super（Command），
+    /// 用户不用去记 Mac 的键位。
+    ///
+    /// 只换左右 Ctrl，不动 Alt/Shift——Mac 的 Option 和 Shift 语义
+    /// 和 Windows 基本一致，换了反而打不出 @ 之类的字符。
+    ///
+    /// 按下和松开必须走同一套映射：只换按下会导致「Command 一直按着」。
+    /// </summary>
+    private Key MapMacShortcut(Key key, bool down) => MapMacShortcutStatic(key, _macShortcuts);
+
+    /// <summary>
+    /// 纯函数版本：开开关时把左右 Ctrl 换成 Super。抽成静态便于
+    /// 直接测边界，不用构造窗口和原生会话。
+    /// </summary>
+    internal static Key MapMacShortcutStatic(Key key, bool macShortcuts)
+    {
+        if (!macShortcuts) return key;
+        return key switch
+        {
+            Key.LeftCtrl => Key.LWin,    // XK_Control_L -> XK_Super_L
+            Key.RightCtrl => Key.RWin,   // XK_Control_R -> XK_Super_R
+            _ => key,
+        };
+    }
+
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
         if (_closing || _viewOnly) return;
@@ -1105,6 +1143,8 @@ public partial class SessionWindow : Window
             DesktopImage.Focus();
         }
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        // Mac 快捷键映射：Ctrl 当 Command 发（见 MapMacShortcut 注释）。
+        key = MapMacShortcut(key, down: true);
         uint sym = RemoteKeyMapper.SpecialKey(key);
         if (sym == 0) sym = RemoteKeyMapper.CharacterKey(key);
         if (sym == 0) return;
@@ -1145,6 +1185,9 @@ public partial class SessionWindow : Window
         if (_rawKeyboard is { IsActive: true }) { e.Handled = true; return; }
 
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        // 和 KeyDown 用同一套映射，否则按下发的是 Command、松开只剩 Ctrl，
+        // 远端会一直以为 Command 还按着。
+        key = MapMacShortcut(key, down: false);
 
         if (_shortcut is not null)
         {

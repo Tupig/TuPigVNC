@@ -24,16 +24,43 @@ function ConvertTo-CMakePath([string]$path) {
     return $path.Replace('\', '/')
 }
 
-$mingwBin  = Join-Path $toolDir 'build/mingw64/bin'
-$cmakeExe  = Join-Path $toolDir 'build/cmake/bin/cmake.exe'
-$ninjaExe  = Join-Path $toolDir 'build/ninja/ninja.exe'
-$dotnetExe = Join-Path $toolDir 'sdk/dotnet/11.0.100/dotnet.exe'
-$depsDir   = Join-Path $toolDir 'deps/x64'
-$isccExe   = Join-Path $toolDir 'packaging/innosetup/ISCC.exe'
+# 工具目录扁平化：tool/ 下直接放各工具，不再两级嵌套。
+#   tool/cmake/bin/cmake.exe
+#   tool/dotnet/dotnet.exe
+#   tool/innosetup/ISCC.exe
+#   tool/vcpkg/（仓库内 vcpkg，零配置构建）
+$cmakeExe  = Join-Path $toolDir 'cmake/bin/cmake.exe'
+$ctestExe  = Join-Path $toolDir 'cmake/bin/ctest.exe'
+$dotnetExe = Join-Path $toolDir 'dotnet/dotnet.exe'
+$isccExe   = Join-Path $toolDir 'innosetup/ISCC.exe'
 
-# 原生构建树：与 WPF 工程里的 TupigVncBuildDir 保持一致
+# vcpkg 依赖：优先用仓库内的 tool/vcpkg（零配置），
+# 找不到才回退环境变量指定的外部 vcpkg。
+# 本地和 CI 必须用同一套依赖，否则编出来的东西不一样。
+function Resolve-VcpkgRoot {
+    $repoVcpkg = Join-Path $toolDir 'vcpkg'
+    if (Test-Path -LiteralPath (Join-Path $repoVcpkg 'scripts/buildsystems/vcpkg.cmake')) {
+        return $repoVcpkg
+    }
+    $candidates = @()
+    if ($env:VCPKG_ROOT) { $candidates += $env:VCPKG_ROOT }
+    $candidates += @('E:\Agent\vcpkg', 'C:\vcpkg', (Join-Path $env:USERPROFILE 'vcpkg'), 'D:\vcpkg')
+    foreach ($candidate in $candidates) {
+        if ($candidate -and (Test-Path -LiteralPath (Join-Path $candidate 'scripts/buildsystems/vcpkg.cmake'))) {
+            return $candidate
+        }
+    }
+    throw ("找不到 vcpkg。仓库内应有 tool/vcpkg（零配置构建）；`n" +
+        "若已删除，请重新 clone 或用 bootstrap-vcpkg.bat 初始化。`n" +
+        "也可设置环境变量 VCPKG_ROOT 指向外部 vcpkg（x64-windows-static 三元组）。")
+}
+$vcpkgRoot = Resolve-VcpkgRoot
+$vcpkgInstalled = Join-Path $vcpkgRoot 'installed/x64-windows-static'
+
+# 原生构建树：与 WPF 工程里的 TupigVncBuildDir 保持一致。
+# 用 Visual Studio 生成器（和 CI 一致），产物在 Release\ 子目录下。
 $nativeBuildDir = Join-Path $buildRoot 'native'
-$coreDllPath    = Join-Path $nativeBuildDir 'ui/TuPigVNC.Core/TuPigVNC.Core.dll'
+$coreDllPath    = Join-Path $nativeBuildDir 'ui/TuPigVNC.Core/Release/TuPigVNC.Core.dll'
 $publishDir     = Join-Path $buildRoot 'publish'
 
 # ============================================================
@@ -42,15 +69,10 @@ $publishDir     = Join-Path $buildRoot 'publish'
 
 function Test-Toolchain {
     $required = [ordered]@{
-        'MinGW GCC'   = Join-Path $mingwBin 'gcc.exe'
-        'MinGW G++'   = Join-Path $mingwBin 'g++.exe'
-        'MinGW 资源编译' = Join-Path $mingwBin 'windres.exe'
-        'CMake'       = $cmakeExe
-        'Ninja'       = $ninjaExe
-        '.NET SDK'    = $dotnetExe
-        'zlib'        = Join-Path $depsDir 'lib/libz.a'
-        'libjpeg'     = Join-Path $depsDir 'lib/libjpeg.a'
-        'pixman'      = Join-Path $depsDir 'lib/libpixman-1.a'
+        'CMake'        = $cmakeExe
+        '.NET SDK'     = $dotnetExe
+        'vcpkg 工具链' = Join-Path $vcpkgRoot 'scripts/buildsystems/vcpkg.cmake'
+        'vcpkg nettle' = Join-Path $vcpkgInstalled 'lib/nettle.lib'
     }
     if ($Installer) {
         # Inno Setup 只入库了安装器（innosetup-*.exe），ISCC.exe 等运行时
@@ -97,20 +119,19 @@ function Test-Toolchain {
 function Set-BuildEnvironment {
     $script:previousEnv = @{}
 
-    # PATH 只放仓库内工具，确保复现性——避免误用系统装的另一个 CMake/GCC
+    # PATH 只放仓库内工具 + MSVC 工具链（由 vcvars 提供）。
+    # 不用 MinGW：CI 用 MSVC + vcpkg，本地必须一致。
     $envVars = [ordered]@{
-        'PATH'           = @($mingwBin,
-                             (Join-Path $toolDir 'build/cmake/bin'),
-                             (Join-Path $toolDir 'build/ninja'),
-                             (Join-Path $toolDir 'sdk/dotnet/11.0.100'),
+        'PATH'           = @((Join-Path $toolDir 'cmake/bin'),
+                             (Join-Path $toolDir 'dotnet'),
                              # CMake 的 installer 目标用裸命令名 iscc，
                              # 必须让它在 PATH 里找到仓库内装的 Inno Setup。
-                             (Join-Path $toolDir 'packaging/innosetup'),
+                             (Join-Path $toolDir 'innosetup'),
                              'C:\Windows\system32',
                              'C:\Windows') -join ';'
 
         # .NET 隔离
-        'DOTNET_ROOT'              = Join-Path $toolDir 'sdk/dotnet/11.0.100'
+        'DOTNET_ROOT'              = Join-Path $toolDir 'dotnet'
         'DOTNET_MULTILEVEL_LOOKUP' = '0'
         'DOTNET_CLI_TELEMETRY_OPTOUT' = '1'
         'DOTNET_NOLOGO'            = '1'
@@ -164,26 +185,23 @@ function Invoke-NativeConfigure {
     $cacheFile = Join-Path $nativeBuildDir 'CMakeCache.txt'
     $stampFile = Join-Path $nativeBuildDir '.build-args.sha256'
 
-    # CMake 参数值统一转正斜杠，否则反斜杠会被当成转义序列
+    # CMake 参数值统一转正斜杠，否则反斜杠会被当成转义序列。
+    # 工具链和 CI 完全一致：Visual Studio 生成器 + MSVC + vcpkg 静态库。
+    # 不用 Ninja/MinGW——本地和 CI 编出不同的东西，排查时最要命。
     $cmakeArgs = @(
         '-S', (ConvertTo-CMakePath $root)
         '-B', (ConvertTo-CMakePath $nativeBuildDir)
-        '-G', 'Ninja'
-        "-DCMAKE_MAKE_PROGRAM=$(ConvertTo-CMakePath $ninjaExe)"
-        '-DCMAKE_BUILD_TYPE=Release'
-        "-DCMAKE_C_COMPILER=$(ConvertTo-CMakePath (Join-Path $mingwBin 'gcc.exe'))"
-        "-DCMAKE_CXX_COMPILER=$(ConvertTo-CMakePath (Join-Path $mingwBin 'g++.exe'))"
-        "-DCMAKE_RC_COMPILER=$(ConvertTo-CMakePath (Join-Path $mingwBin 'windres.exe'))"
-        # 第三方静态库全部走仓库内相对路径
-        "-DCMAKE_PREFIX_PATH=$(ConvertTo-CMakePath $depsDir)"
-        "-DCMAKE_INCLUDE_PATH=$(ConvertTo-CMakePath (Join-Path $depsDir 'include'))"
-        "-DCMAKE_LIBRARY_PATH=$(ConvertTo-CMakePath (Join-Path $depsDir 'lib'))"
-        "-DZLIB_INCLUDE_DIR=$(ConvertTo-CMakePath (Join-Path $depsDir 'include'))"
-        "-DZLIB_LIBRARY=$(ConvertTo-CMakePath (Join-Path $depsDir 'lib/libz.a'))"
-        "-DJPEG_INCLUDE_DIR=$(ConvertTo-CMakePath (Join-Path $depsDir 'include'))"
-        "-DJPEG_LIBRARY=$(ConvertTo-CMakePath (Join-Path $depsDir 'lib/libjpeg.a'))"
-        "-DPIXMAN_INCLUDE_DIRS=$(ConvertTo-CMakePath (Join-Path $depsDir 'include/pixman-1'))"
-        "-DPIXMAN_LIBRARIES=$(ConvertTo-CMakePath (Join-Path $depsDir 'lib/libpixman-1.a'))"
+        '-A', 'x64'
+        "-DCMAKE_TOOLCHAIN_FILE=$(ConvertTo-CMakePath (Join-Path $vcpkgRoot 'scripts/buildsystems/vcpkg.cmake'))"
+        '-DVCPKG_TARGET_TRIPLET=x64-windows-static'
+        '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded'
+        '-DENABLE_NLS=ON'
+        '-DENABLE_H264=ON'
+        '-DENABLE_AUDIO=ON'
+        '-DENABLE_GNUTLS=OFF'
+        # nettle 提供 DH(30) 认证（macOS 屏幕共享只给这一种）。
+        '-DENABLE_NETTLE=ON'
+        '-DBUILD_VIEWER=ON'
         # 发布目录必须和 Invoke-WpfPublish 的 --output 一致（$publishDir =
         # tmp/build/publish）。CMake 的默认值是 ${CMAKE_BINARY_DIR}/publish，
         # 即 tmp/build/native/publish——和实际发布位置差一个 native 层级。
@@ -212,7 +230,7 @@ function Invoke-NativeConfigure {
         } else { '' }
 
         if ($cached -eq $expected -and $cachedArgs -eq $argsHash) {
-            Write-Host '=== 原生构建已配置，跳过 configure（ninja 自动检测变更）===' -ForegroundColor DarkGray
+            Write-Host '=== 原生构建已配置，跳过 configure ===' -ForegroundColor DarkGray
             return
         }
         Write-Host "=== 配置已过期（发布目录或 -D 参数变化），强制重配 ===" -ForegroundColor Yellow
@@ -242,7 +260,9 @@ function Invoke-NativeBuild {
     # 指示：测试挪到 tmp/tests 不入库），CTest 一段不再从产品构建树找
     # tests/unit——原生单测改为独立构建树 tmp/build/native-tests，
     # 只在 -Test 时配置编译（见 Invoke-UnitTests）。
-    & $cmakeExe --build $nativeBuildDir --target TuPigVNC.Core --parallel
+    # Visual Studio 生成器是多配置的，必须显式 --config Release
+    # （Ninja 生成器靠 CMAKE_BUILD_TYPE，VS 生成器不认那个变量）。
+    & $cmakeExe --build $nativeBuildDir --config Release --target TuPigVNC.Core --parallel
     if ($LASTEXITCODE -ne 0) {
         throw "原生核心编译失败（退出码 $LASTEXITCODE）"
     }
@@ -485,7 +505,7 @@ function Invoke-Tests {
     # tmp/build/native-tests 配置编译，不混进产品构建树。
     Write-Host '=== 原生单元测试 (ctest) ===' -ForegroundColor Cyan
 
-    $ctestExe = Join-Path $toolDir 'build/cmake/bin/ctest.exe'
+    $ctestExe = Join-Path $toolDir 'cmake/bin/ctest.exe'
     $unitDir  = Join-Path $buildRoot 'native-tests/tests/unit'
     $unitSrc  = Join-Path $root 'tmp/tests/unit'
 
@@ -495,25 +515,20 @@ function Invoke-Tests {
     if (-not (Test-Path -LiteralPath (Join-Path $unitSrc 'CMakeLists.txt'))) {
         throw "缺少 $unitSrc\CMakeLists.txt"
     }
-    # 参数表与产品构建同源（编译器、依赖路径一致），只是源码目录不同。
+    # 参数表与产品构建同源（MSVC + vcpkg），只是源码目录不同。
     $unitArgs = @(
         '-S', (ConvertTo-CMakePath $unitSrc)
         '-B', (ConvertTo-CMakePath $buildRoot.Replace('\', '/') + '/native-tests')
-        '-G', 'Ninja'
-        "-DCMAKE_MAKE_PROGRAM=$(ConvertTo-CMakePath $ninjaExe)"
-        '-DCMAKE_BUILD_TYPE=Release'
-        "-DCMAKE_C_COMPILER=$(ConvertTo-CMakePath (Join-Path $mingwBin 'gcc.exe'))"
-        "-DCMAKE_CXX_COMPILER=$(ConvertTo-CMakePath (Join-Path $mingwBin 'g++.exe'))"
-        "-DCMAKE_RC_COMPILER=$(ConvertTo-CMakePath (Join-Path $mingwBin 'windres.exe'))"
-        "-DCMAKE_PREFIX_PATH=$(ConvertTo-CMakePath $depsDir)"
-        "-DCMAKE_INCLUDE_PATH=$(ConvertTo-CMakePath (Join-Path $depsDir 'include'))"
-        "-DCMAKE_LIBRARY_PATH=$(ConvertTo-CMakePath (Join-Path $depsDir 'lib'))"
+        '-A', 'x64'
+        "-DCMAKE_TOOLCHAIN_FILE=$(ConvertTo-CMakePath (Join-Path $vcpkgRoot 'scripts/buildsystems/vcpkg.cmake'))"
+        '-DVCPKG_TARGET_TRIPLET=x64-windows-static'
+        '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded'
     )
     & $cmakeExe @unitArgs
     if ($LASTEXITCODE -ne 0) {
         throw "单元测试配置失败（退出码 $LASTEXITCODE）"
     }
-    & $cmakeExe --build ($buildRoot + '/native-tests') --parallel
+    & $cmakeExe --build ($buildRoot + '/native-tests') --config Release --parallel
     if ($LASTEXITCODE -ne 0) {
         throw "单元测试编译失败（退出码 $LASTEXITCODE）"
     }

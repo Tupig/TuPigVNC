@@ -239,11 +239,11 @@ TuPigVNC/
 
 ## 许可证
 
-TuPigVNC 依据 **GNU 通用公共许可证第 2 版（GPL-2.0）** 发布，完整条款见 [LICENCE.TXT](LICENCE.TXT)。
+TuPigVNC 依据 **GNU 通用公共许可证第 3 版（GPL-3.0）** 发布，完整条款见 [LICENCE.TXT](LICENCE.TXT)。
 
 提交代码即表示同意以同一许可证发布你的贡献。
 
-本项目基于 TigerVNC 上游代码与众多贡献者的成果，完整版权声明见 [LICENCE.TXT](LICENCE.TXT) 及各源文件头部。
+本项目基于 TigerVNC 上游代码与众多贡献者的成果（上游为 GPL-2.0-or-later，与本项目升到 GPL-3.0 兼容），完整版权声明见 [LICENCE.TXT](LICENCE.TXT) 及各源文件头部。
 
 ---
 
