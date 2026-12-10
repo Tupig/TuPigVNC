@@ -665,7 +665,10 @@ public partial class MainWindow : Window
             // ConnectAsync 开头的守卫会把它当成「用户点取消」。
             if (RfbErrorText.IsAuthenticationFailure(ex.Message) && _usedRememberedCredential)
             {
-                CredentialStore.Forget(server);
+                // 清除失败不能打断重连流程（下面还要弹认证框让用户改密码），
+                // 但必须留痕：用户下次连接会继续用这份错的密码失败。
+                if (CredentialStore.Forget(server) is { } forgetError)
+                    RunLog.Warn($"[credentials] 清除失效密码失败：{forgetError}");
                 _usedRememberedCredential = false;
                 _repromptAuthAfterFailure = true;
                 _rememberedPasswordRejected = true;
@@ -924,7 +927,12 @@ public partial class MainWindow : Window
                 if (CredentialStore.Save(address, user, password) is { } saveError)
                     SetStatus(saveError, "ErrBrush");
             }
-            else CredentialStore.Forget(address);
+            // 没勾「记住密码」：清掉旧记录。失败要告诉用户，
+            // 否则他以为密码已经删了，下次连接却还在用旧密码。
+            else if (CredentialStore.Forget(address) is { } forgetError)
+            {
+                SetStatus(forgetError, "ErrBrush");
+            }
         }
         // 核心在服务器拒绝认证时会再调一次 RequestCredentials；
         // 只有第一次允许用记住的凭据，第二次必须让用户手动改。

@@ -104,14 +104,6 @@ internal static class CredentialStore
     /// </summary>
     public static string FilePath => Path.Combine(AppPaths.UserDir, FileName);
 
-    /// <summary>
-    /// 旧版本把凭据写在 <c>%LOCALAPPDATA%\TuPigVNC\credentials.json</c>。
-    /// 升级后要并回 <c>{app}\User\</c>，否则用户的「记住密码」凭空消失。
-    ///
-    /// 冲突策略：新位置已存在就**不覆盖**（新位置是程序当前在用的，
-    /// 说明已经是迁移后或全新安装）；只有旧文件、新文件都不存在时才什么都不做。
-    /// 迁移失败静默——锦上添花，不能挡住程序启动。
-    /// </summary>
     /// <summary>迁移结果：调用方据此决定能不能安全创建/修改目标文件。</summary>
     private enum MigrationStatus
     {
@@ -123,6 +115,17 @@ internal static class CredentialStore
         SourceUnavailable,
     }
 
+    /// <summary>
+    /// 旧版本把凭据写在 <c>%LOCALAPPDATA%\TuPigVNC\credentials.json</c>。
+    /// 升级后要并回 <c>{app}\User\</c>，否则用户的「记住密码」凭空消失。
+    ///
+    /// 冲突策略：新位置已存在就**不覆盖**（新位置是程序当前在用的，
+    /// 说明已经是迁移后或全新安装）。
+    ///
+    /// 返回状态而不是 void：旧文件存在但暂时读不到（被独占 / 权限不足）时，
+    /// 调用方绝不能创建目标文件——一旦创建，下次 Load 会因「目标已存在」
+    /// 跳过迁移，旧数据永远搬不过来（遮住旧数据）。
+    /// </summary>
     private static MigrationStatus MigrateLegacyLocalAppData()
     {
         try
