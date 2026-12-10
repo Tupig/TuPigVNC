@@ -515,7 +515,9 @@ if(UNIX AND NOT APPLE)
   endif()
 endif()
 
-find_package(GTest)
+# 测试不随产品构建（2026-12-10 老板指示）：单测挪到 tmp/tests，由 build.cmd -Test
+# 单独配置与运行；产品 CMake 不再探测 GTest。
+# find_package(GTest)
 
 # Generate config.h and make sure the source finds it
 configure_file(build-support/config.h.in config.h)
@@ -548,10 +550,10 @@ endif()
 # 与旧的 FLTK 客户端并行构建，重构验收通过后再移除 BUILD_VIEWER。
 add_subdirectory(src/ui/TuPigVNC.Core ui/TuPigVNC.Core)
 
-add_subdirectory(src/tests tests)
+# 2026-12-10 老板指示：测试不入产品仓库，挪到 tmp/tests（本地保留，不入库），
+# 产品提交里不再有 src/tests。原生单测构建走 build.cmd -Test（指向 tmp/tests）。
 
-
-# 安装包（Inno Setup 脚本）走主产品路径：WPF 客户端 + 被控端，
+# 安装包（Inno Setup 脚本)走主产品路径：WPF 客户端 + 被控端，
 # 和 FLTK 查看器（BUILD_VIEWER）无关。之前挂在 BUILD_VIEWER 下，
 # 本地不装 FLTK 时连安装脚本都不生成，打包目标直接消失。
 add_subdirectory(build-support/release release)

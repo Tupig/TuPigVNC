@@ -13,8 +13,8 @@ rem
 rem   build.cmd                 build native core + WPF frontend
 rem   build.cmd -Installer      also build the Inno Setup installer
 rem   build.cmd -Clean          wipe tmp\build\ first
-rem   build.cmd -Test           run all automated tests (ctest + WPF + e2e)
-rem   build.cmd -Coverage       also collect real line coverage (needs dotnet-coverage)
+rem   build.cmd -Test           (maintainer local only) run tests from tmp/tests
+rem   build.cmd -Coverage       (maintainer local only) line coverage for tests
 rem   build.cmd -Target Core    build only the native core
 rem   build.cmd -Target Wpf     build only the WPF frontend
 rem ============================================================================
