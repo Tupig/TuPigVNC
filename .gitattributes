@@ -14,11 +14,12 @@
 *.o binary
 *.obj binary
 
-# 离线依赖按原始字节保存，避免换行转换导致完整性校验失败
-# tool/deps 里的静态库和第三方头文件同理：任何一个字节被改写
-# 都可能让链接失败，且报错信息完全看不出是换行转换干的。
-/tool/sdk/** -text
-/tool/packages/** -text
-/tool/packaging/** -text
-/tool/deps/** -text
-/tool/build/** -text
+# 离线依赖按原始字节保存，避免换行转换导致完整性校验失败。
+# 工具链已扁平化：tool/cmake、tool/dotnet、tool/innosetup、tool/nuget、
+# tool/vcpkg。静态库和第三方头文件任何一个字节被改写都可能让链接失败，
+# 且报错信息完全看不出是换行转换干的。
+/tool/cmake/** -text
+/tool/dotnet/** -text
+/tool/innosetup/** -text
+/tool/nuget/** -text
+/tool/vcpkg/** -text

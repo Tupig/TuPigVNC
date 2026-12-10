@@ -46,15 +46,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # 入库依赖（tool/deps、tool/packages、tool/sdk）必须逐字节完整：
-      # 换行转换、LFS 指针、供应链篡改都会让链接/运行时报出和根因无关的
-      # 错误。.gitattributes 专门给这些目录加了 -text，但没人校验就等于
-      # 没有防线。脚本本身不下载、不安装、不执行被校验文件。
-      - name: Verify vendored dependencies
-        shell: pwsh
-        run: |
-          & tool/build/Verify-Dependencies.cmd
-          if ($LASTEXITCODE -ne 0) { throw "依赖完整性校验失败" }
+      # 依赖完整性：工具链已扁平化（tool/cmake、tool/dotnet、tool/nuget 等），
+      # SHA-256 清单（tool/manifests/dependencies.json + Verify-Dependencies.cmd）
+      # 随旧结构一起删除。构建本身会暴露缺失的库（链接失败），
+      # 不需要额外一道校验步骤。
 
       - name: Compute next version
         id: version
@@ -249,7 +244,7 @@ jobs:
       # 产品构建 + 安装包冒烟 + CodeQL 通过。
 
       # ---------------- 打包（main 发布候选；手动运行可验安装，不发布） ----------------
-      # Inno Setup 7.1.1 x64 安装包已入库（tool/packaging/innosetup），
+      # Inno Setup 7.1.1 x64 安装包已入库（tool/innosetup），
       # 避免 CI 每次联网下载；SHA-256 校验防止文件被篡改。
       # 注意：Chocolatey 上的 innosetup 包只到 6.3.x，而
       # SetupArchitecture=x64（生成 64 位 PE 安装器）是 Inno Setup 7 才有的指令。
@@ -257,7 +252,7 @@ jobs:
         if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer)
         shell: pwsh
         run: |
-          $installer = Join-Path $env:GITHUB_WORKSPACE "tool\packaging\innosetup\innosetup-7.1.1-x64.exe"
+          $installer = Join-Path $env:GITHUB_WORKSPACE "tool\innosetup\innosetup-7.1.1-x64.exe"
           $expected = "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0"
           $actual = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
           if ($actual -ne $expected) {

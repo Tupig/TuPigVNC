@@ -43,13 +43,16 @@ zlib / libjpeg-turbo / pixman 静态库、Inno Setup 全部在 tool/ 内随仓�
 
 说明：
   - 干净 clone 后首次 -Installer 会自动静默解压 Inno Setup 运行时
-    （tool/packaging/innosetup/），无需手动操作。
+    （tool/innosetup/），无需手动操作。
   - 构建脚本实际逻辑在 build-support/build.ps1.txt，build.cmd 只是参数解析壳。
-  - 原生核心用 MinGW-w64 构建（tool/build/mingw64/）。tool/deps 里的
-    静态库按该工具链的 ABI 提供，不要替换工具链。
-  - 离线环境：构建不访问网络；NuGet 源固定到 tool/packages/nuget。
-  - 依赖完整性：tool/ 下入库依赖用 tool/build/Verify-Dependencies.cmd
-    逐字节校验（CI 每次都会跑）。
+  - 工具链和 CI 完全一致：MSVC（Visual Studio 2022/2026）+ vcpkg 静态库，
+    不再使用 MinGW。依赖全部在仓库内（tool/cmake、tool/dotnet、
+    tool/innosetup、tool/nuget、tool/vcpkg），零配置。
+  - 离线环境：构建不访问网络；NuGet 源固定到 tool/nuget。
+  - 需要本机装有 Visual Studio（含 C++ 桌面开发工作负载），
+    构建脚本会自动探测 vcvars64.bat。
+  - 连 macOS 屏幕共享需要 DH(30) 认证，由 tool/vcpkg 里的 nettle 提供
+    （构建时 -DENABLE_NETTLE=ON）。
 
 
 =================================
@@ -302,8 +305,8 @@ c:\Program Files\TuPigVNC 和 Unix 上的 /usr/local。
     {source_directory}
   make
 
-（项目入库的 tool/build/mingw64/ 就是这个工具链，
- build.cmd 一键构建走的就是它，见第一章。）
+（以上是上游 TigerVNC 的 MinGW 配方，仅供参考。
+ 本项目已改用 MSVC + vcpkg，一键构建见第一章。）
 
 
 在 Linux 上使用 MinGW 构建
