@@ -1509,6 +1509,12 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// 更新说明单页最高 220 DIP（约 9 行）。超出的部分走分页器翻页，
+    /// 窗口高度不再被长说明撑爆；内容一条不丢、不裁剪、不出滚动条。
+    /// </summary>
+    private const double MaxReleaseNotesHeight = 220;
+
+    /// <summary>
     /// 更新说明可用的高度（DIP）；布局还没准备好时返回 0。
     ///
     /// 必须按「窗口最高能长到多少」倒算。之前拿 <c>AboutPage.ActualHeight</c>
@@ -1545,8 +1551,12 @@ public partial class MainWindow : Window
             double download = DownloadArea.Visibility == Visibility.Visible ? DownloadArea.ActualHeight : 0;
             double pager = ReleasePager.ActualHeight > 0 ? ReleasePager.ActualHeight : 0;
             double limit = Math.Min(MaxHeight, GetWindowWorkArea().Height);
-            return Math.Max(120, limit - chrome - AboutPage.Margin.Top - AboutPage.Margin.Bottom
-                - header - download - pager);
+            double available = limit - chrome - AboutPage.Margin.Top - AboutPage.Margin.Bottom
+                - header - download - pager;
+            // 封顶 220 DIP：可用空间再大，一页也只装这么多，剩下的翻页看。
+            // 不封顶的话 15 条更新说明 1 页全塞、窗口被撑满半屏（老板截图
+            // 2026-12-10，实测关于页撑到 889 DIP）。
+            return Math.Min(MaxReleaseNotesHeight, Math.Max(120, available));
         }
     }
 
@@ -1687,6 +1697,10 @@ public partial class MainWindow : Window
         _releasePage--;
         RenderReleaseDocument(_releasePages[_releasePage]);
         UpdateReleasePager();
+        // 每页内容高度不同：第 2 页比第 1 页高时，不重算窗口高度就会
+        // 把底部挤出窗口（分页器看着像消失、上一页点不到）；比它矮时
+        // 底部留一大块空白。翻页后按新页内容重收窗口。
+        QueueWindowFit();
     }
 
     private void ReleaseNext_Click(object sender, RoutedEventArgs e)
@@ -1695,6 +1709,8 @@ public partial class MainWindow : Window
         _releasePage++;
         RenderReleaseDocument(_releasePages[_releasePage]);
         UpdateReleasePager();
+        // 同上：翻页后按当前页内容重算窗口高度，保证贴合、不裁切。
+        QueueWindowFit();
     }
 
     /// <summary>
