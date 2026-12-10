@@ -160,23 +160,14 @@ cmake --build tmp/build/native --config Release
 
 > `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` 表示静态 CRT。务必搭配 CMake ≥ 3.21，否则 `CMP0091` 仍为 `OLD`，该变量会被忽略并导致 `LNK2038` 链接错误。
 
-### 3. 运行单元测试
+### 3. 运行测试（仅维护者本机）
 
-```bat
-ctest --test-dir tmp/build/native-tests/tests/unit -C Release --output-on-failure
-```
+> 测试不入本仓库（本仓库是正式环境，不含 test 相关内容）。测试在
+> 维护者本机 `tmp/tests/`（目录不入库），产品构建脚本和 CI 不引用它。
 
-WPF 功能测试（需要先 `dotnet publish` 出 `tmp/build/publish/TuPigVNC.dll`）：
+### 3.1 测量代码覆盖率（仅维护者本机）
 
-```bat
-dotnet run --project tmp/tests/wpf/WpfFunctionalTests.csproj -c Release
-```
-
-> 一次跑完原生 + WPF 全部测试：`build.cmd -Test`。
-
-### 3.1 测量代码覆盖率
-
-用 [dotnet-coverage](https://learn.microsoft.com/dotnet/core/additional-tools/dotnet-coverage)
+维护者本机可用 [dotnet-coverage](https://learn.microsoft.com/dotnet/core/additional-tools/dotnet-coverage)
 采集**真实执行行覆盖**（不是方法可达性——方法被调到不等于行为正确）：
 
 ```bat
@@ -184,7 +175,8 @@ dotnet tool install --global dotnet-coverage
 build.cmd -Test -Coverage
 ```
 
-跑 e2e + wpf 两个测试程序集，合并生成 `tmp/coverage-merged.xml`（Cobertura 格式）。
+跑 e2e + wpf 两个测试程序集（位于不入库的 `tmp/tests/`），合并生成
+`tmp/coverage-merged.xml`（Cobertura 格式）。
 统计口径：只算业务类，排除编译器生成类（`<>c`、`<...>d__` 等）和测试程序集自身。
 
 > 历史教训：早期 `tmp/verification/coverage` 用的是「IL 调用图可达性」——

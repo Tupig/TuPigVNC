@@ -35,20 +35,18 @@ zlib / libjpeg-turbo / pixman 静态库、Inno Setup 全部在 tool/ 内随仓�
   build.cmd -Installer      额外构建 Inno Setup 安装包，输出在
                             tmp/build/native/release/TuPigVNC_x64.exe
   build.cmd -Clean          先清空 tmp/build/ 再构建
-  build.cmd -Test           构建后跑全部自动化测试（ctest + WPF + e2e）
-  build.cmd -Coverage       配合 -Test 采集真实行覆盖，
-                            输出 tmp/coverage-merged.xml（Cobertura 格式，
-                            需已安装 dotnet-coverage 工具）
   build.cmd -Target Core    只构建原生核心
   build.cmd -Target Wpf     只构建 WPF 前端
+
+  （-Test / -Coverage 属于测试，仅维护者本机可用，见下一条说明。
+   对外仓库不提供测试，正式环境与 test 无关。）
 
 说明：
   - 干净 clone 后首次 -Installer 会自动静默解压 Inno Setup 运行时
     （tool/packaging/innosetup/），无需手动操作。
   - 构建脚本实际逻辑在 build-support/build.ps1.txt，build.cmd 只是参数解析壳。
-  - 原生核心用 MinGW-w64 构建（tool/build/mingw64/），与入库的 gtest
-    静态库 ABI 匹配；MSVC 修改器构建的 gtest 与 MinGW ABI 不兼容，
-    不要替换工具链（详见 tool/deps/x64/ 的校验清单）。
+  - 原生核心用 MinGW-w64 构建（tool/build/mingw64/）。tool/deps 里的
+    静态库按该工具链的 ABI 提供，不要替换工具链。
   - 离线环境：构建不访问网络；NuGet 源固定到 tool/packages/nuget。
   - 依赖完整性：tool/ 下入库依赖用 tool/build/Verify-Dependencies.cmd
     逐字节校验（CI 每次都会跑）。
@@ -94,18 +92,11 @@ zlib / libjpeg-turbo / pixman 静态库、Inno Setup 全部在 tool/ 内随仓�
 
 MultiThreaded 表示静态 CRT，务必搭配 CMake ≥ 3.21（见上文原因）。
 
--- 3. 运行单元测试 --
+-- 3. 测试（仅维护者本机） --
 
-  ctest --test-dir tmp/build/native-tests/tests/unit -C Release --output-on-failure
-
-WPF 功能测试需要先发布 WPF 前端：
-
-  dotnet publish src/ui/TuPigVNC.Wpf/TuPigVNC.Wpf.csproj -c Release ^
-    -o tmp/build/publish
-  dotnet run -c Release --project tmp/tests/wpf/WpfFunctionalTests.csproj
-
-  （测试与 e2e 用例引用 tmp/build/publish/bin/ 下的发布产物，
-   改动源码后必须重新 publish 再跑。）
+测试不属于本仓库（2026-12-10 起测试挪到维护者本机 tmp/tests/，不入库）；
+本仓库的构建脚本和 CI 不引用任何测试代码。维护者的测试运行方式见
+build-support/build.ps1.txt 的 -Test 分支，此处不展开。
 
 -- 树外构建 --
 
@@ -114,13 +105,13 @@ WPF 功能测试需要先发布 WPF 前端：
 指 TuPigVNC 源码目录。
 
 建议从仓库根目录使用 tmp/build/native 作为原生构建目录；CI 使用
-tmp/build/ci-native。构建目录内的 tests/unit、release 等原生子布局不变，
-不要把它们改成源码目录中的 tmp/tests 或 build-support/release。
+tmp/build/ci-native。构建目录内的 release 等原生子布局不变，
+不要把它们改成源码目录中的 build-support/release。
 
   cmake -S . -B tmp/build/native [additional CMake flags]
   cmake --build tmp/build/native --config Release
 
-源码位于 src/（包含 ui、assets、i18n、tests），构建模块与打包脚本分别位于
+源码位于 src/（包含 ui、assets、i18n），构建模块与打包脚本分别位于
 build-support/cmake、build-support/release。根目录另外保留 doc/、tool/、tmp/；
 完整文档分类见 doc/README.md。树内构建不推荐。
 

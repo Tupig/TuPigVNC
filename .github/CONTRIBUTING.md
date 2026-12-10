@@ -66,9 +66,9 @@ cmake --build tmp/build/native --config Release
 
 ### 运行测试
 
-```bash
-ctest --test-dir tmp/build/native-tests/tests/unit -C Release --output-on-failure
-```
+测试不随产品仓库分发（2026-12-10 起，产品仓库 = 正式环境，不含任何
+test 相关内容）。测试源码由维护者在本地 `tmp/tests/` 维护，不对外提供。
+本仓库的 CI 与构建脚本不依赖、不引用、不检出测试代码。
 
 ## 代码规范
 
@@ -190,20 +190,14 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>
 
 ## 测试要求
 
-| 测试类型 | 要求 |
-|---------|------|
-| 单元测试 | 新增功能必须补充 |
-| 集成测试 | 修改协议/网络代码时需补充 |
-| 性能测试 | 修改编解码路径时需对比 `tmp/tests/perf` |
+测试不属于本仓库（见「运行测试」一节）：外部贡献者提交的产品代码不需要
+附带测试；维护者在本地 `tmp/tests/` 验证后再合入。
 
 **提交前自查**：
 
 ```bash
 # 构建
 cmake --build tmp/build/native --config Release
-
-# 单元测试
-ctest --test-dir tmp/build/native-tests/tests/unit -C Release --output-on-failure
 
 # 静态分析（CI 自动运行 CodeQL）
 ```
