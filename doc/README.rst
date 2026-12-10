@@ -56,12 +56,12 @@ Windows 用户可以直接从 `GitHub Releases <https://github.com/TuPig/TuPigVN
 Windows x64 构建使用 MSVC 2022、CMake 3.21 或更高版本以及 vcpkg，依赖以
 静态三元组 ``x64-windows-static`` 安装。以下命令在仓库根目录执行，原生构建
 产物建议放在 ``tmp/build/native``；``.github/workflows/msvc.yml`` 中的 CI 使用
-``tmp/build/ci-native``。构建目录内的 ``tests/unit``、``release`` 等子布局不变。
+``tmp/build/ci-native``。构建目录内的 ``release`` 等子布局不变。
 
 安装依赖（在源码根目录执行）::
 
     vcpkg install --triplet x64-windows-static ^
-      zlib libjpeg-turbo pixman fltk nettle gtest "gettext[tools]"
+      zlib libjpeg-turbo pixman fltk nettle "gettext[tools]"
 
 配置与编译，假设 vcpkg 安装在 ``C:\vcpkg``：
 
@@ -82,12 +82,6 @@ Windows x64 构建使用 MSVC 2022、CMake 3.21 或更高版本以及 vcpkg，�
       -DBUILD_VIEWER=ON ^
       -S . -B tmp/build/native
     cmake --build tmp/build/native --config Release
-
-运行单元测试：
-
-.. code-block:: bat
-
-    ctest --test-dir tmp/build/native/tests/unit -C Release --output-on-failure
 
 构建 Windows 安装程序需要预先安装 Inno Setup 6，并执行：
 
@@ -141,7 +135,7 @@ Windows x64 构建使用 MSVC 2022、CMake 3.21 或更高版本以及 vcpkg，�
 
 1. Fork 本仓库。
 2. 从 ``main`` 创建特性分支，例如 ``git checkout -b feat/your-feature``。
-3. 按 ``.github/CONTRIBUTING.md`` 的代码规范编写代码，并补充或更新测试。
+3. 按 ``.github/CONTRIBUTING.md`` 的代码规范编写代码。
 4. 提交 Pull Request。
 
 提交信息使用中文，格式为 ``type: 简短说明``，类型包括 ``feat``、``fix``、``docs``、

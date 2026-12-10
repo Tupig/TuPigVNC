@@ -116,7 +116,7 @@
 
 ## 从源码构建
 
-以下命令在仓库根目录执行，原生构建产物建议放在 `tmp/build/native`；[CI 配置](.github/workflows/msvc.yml) 使用 `tmp/build/ci-native`。构建目录内的 `tests/unit`、`release` 等原生子布局不变。
+以下命令在仓库根目录执行，原生构建产物建议放在 `tmp/build/native`；[CI 配置](.github/workflows/msvc.yml) 使用 `tmp/build/ci-native`。构建目录内的 `release` 等原生子布局不变。
 
 ### 环境要求
 
@@ -133,7 +133,7 @@
 
 ```bat
 vcpkg install --triplet x64-windows-static ^
-  zlib libjpeg-turbo pixman fltk nettle gtest "gettext[tools]"
+  zlib libjpeg-turbo pixman fltk nettle "gettext[tools]"
 ```
 
 ### 2. 配置与编译
@@ -160,31 +160,7 @@ cmake --build tmp/build/native --config Release
 
 > `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` 表示静态 CRT。务必搭配 CMake ≥ 3.21，否则 `CMP0091` 仍为 `OLD`，该变量会被忽略并导致 `LNK2038` 链接错误。
 
-### 3. 运行测试（仅维护者本机）
-
-> 测试不入本仓库（本仓库是正式环境，不含 test 相关内容）。测试在
-> 维护者本机 `tmp/tests/`（目录不入库），产品构建脚本和 CI 不引用它。
-
-### 3.1 测量代码覆盖率（仅维护者本机）
-
-维护者本机可用 [dotnet-coverage](https://learn.microsoft.com/dotnet/core/additional-tools/dotnet-coverage)
-采集**真实执行行覆盖**（不是方法可达性——方法被调到不等于行为正确）：
-
-```bat
-dotnet tool install --global dotnet-coverage
-build.cmd -Test -Coverage
-```
-
-跑 e2e + wpf 两个测试程序集（位于不入库的 `tmp/tests/`），合并生成
-`tmp/coverage-merged.xml`（Cobertura 格式）。
-统计口径：只算业务类，排除编译器生成类（`<>c`、`<...>d__` 等）和测试程序集自身。
-
-> 历史教训：早期 `tmp/verification/coverage` 用的是「IL 调用图可达性」——
-> 方法被调到就算覆盖，哪怕断言是空的。它把「`new VncSession()` + 反射调私有
-> 方法」也算成覆盖，所以号称 99%，真实功能却是坏的（连服务器 3 秒断）。
-> 现在改用真实行覆盖，数字诚实反映「哪些代码真的被测试跑过」。
-
-### 4. 构建安装包（可选）
+### 3. 构建安装包（可选）
 
 先安装 [Inno Setup 7](https://jrsoftware.org/isinfo.php)（x64 版），然后：
 
@@ -209,8 +185,7 @@ TuPigVNC/
 │   ├── contrib/       # 第三方兼容层（MSVC 兼容头等）
 │   ├── ui/            # WPF 前端与原生核心桥接
 │   ├── assets/        # 品牌图标、UI 图标与安全状态图
-│   ├── i18n/          # gettext 翻译（zh_CN.po 等）
-│   └── tests/         # 单元测试与性能测试源码
+│   └── i18n/          # gettext 翻译（zh_CN.po 等）
 ├── build-support/
 │   ├── cmake/         # 自定义 CMake 模块
 │   └── release/       # 打包脚本：Inno Setup / DMG / tarball

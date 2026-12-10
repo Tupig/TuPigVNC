@@ -133,7 +133,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force tmp/vcpkg/binary-cache
           vcpkg install --triplet x64-windows-static `
-            zlib libjpeg-turbo pixman fltk nettle gtest "gettext[tools]"
+            zlib libjpeg-turbo pixman fltk nettle "gettext[tools]"
 
       # 依赖装完立即保存缓存：actions/cache 的 post 默认 success()，
       # 后续编译失败时不会保存，导致每次重装五十分钟依赖。
@@ -244,14 +244,9 @@ jobs:
           path: tmp/build/ci-native/publish/
           if-no-files-found: error
 
-      - name: Test
-        # 本仓库是正式环境：不含测试（2026-12-10 老板指示）。 CI 不引用、
-        # 不依赖任何测试代码；发布门槛 = 产品构建 + CodeQL 通过。
-        run: |
-          Write-Host "::notice::测试已移出产品仓库，本仓库不运行测试"
-          exit 0
-
-
+      # 测试步骤已于 2026-12-10 整体移出：产品仓库 = 正式环境，不含任何
+      # test 相关内容（源码、构建接线、CI 步骤全部摘干净）。发布门槛 =
+      # 产品构建 + 安装包冒烟 + CodeQL 通过。
 
       # ---------------- 打包（main 发布候选；手动运行可验安装，不发布） ----------------
       # Inno Setup 7.1.1 x64 安装包已入库（tool/packaging/innosetup），
@@ -536,7 +531,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force tmp/vcpkg/binary-cache
           vcpkg install --triplet x64-windows-static `
-            zlib libjpeg-turbo pixman fltk nettle gtest "gettext[tools]"
+            zlib libjpeg-turbo pixman fltk nettle "gettext[tools]"
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4

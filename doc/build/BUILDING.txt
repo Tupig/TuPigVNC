@@ -71,7 +71,7 @@ zlib / libjpeg-turbo / pixman 静态库、Inno Setup 全部在 tool/ 内随仓�
 在源码根目录执行（假设 vcpkg 位于 C:\vcpkg）：
 
   vcpkg install --triplet x64-windows-static ^
-    zlib libjpeg-turbo pixman fltk nettle gtest "gettext[tools]"
+    zlib libjpeg-turbo pixman fltk nettle "gettext[tools]"
 
 -- 2. 配置与编译 --
 

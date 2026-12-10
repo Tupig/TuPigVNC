@@ -9,7 +9,6 @@
 - [开发环境](#开发环境)
 - [代码规范](#代码规范)
 - [提交规范](#提交规范)
-- [测试要求](#测试要求)
 - [文档规范](#文档规范)
 
 ---
@@ -36,8 +35,7 @@
 1. Fork 本仓库
 2. 从 `main` 创建特性分支：`git checkout -b feat/your-feature`
 3. 按[代码规范](#代码规范)编写代码
-4. 补充或更新测试
-5. 提交 Pull Request
+4. 提交 Pull Request
 
 ## 开发环境
 
@@ -52,7 +50,7 @@
 ### 构建（Windows x64）
 
 以下命令在仓库根目录执行。原生构建产物建议放在 `tmp/build/native`，CI 使用
-`tmp/build/ci-native`；构建目录内的 `tests/unit`、`release` 等子布局不变。
+`tmp/build/ci-native`；构建目录内的 `release` 等子布局不变。
 完整说明见[构建指南](../doc/build/BUILDING.txt)。
 
 ```bash
@@ -63,12 +61,6 @@ cmake -A x64 \
   -S . -B tmp/build/native
 cmake --build tmp/build/native --config Release
 ```
-
-### 运行测试
-
-测试不随产品仓库分发（2026-12-10 起，产品仓库 = 正式环境，不含任何
-test 相关内容）。测试源码由维护者在本地 `tmp/tests/` 维护，不对外提供。
-本仓库的 CI 与构建脚本不依赖、不引用、不检出测试代码。
 
 ## 代码规范
 
@@ -188,12 +180,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>
 - 提交前确保**可编译**
 - 提交信息用**中文**描述
 
-## 测试要求
-
-测试不属于本仓库（见「运行测试」一节）：外部贡献者提交的产品代码不需要
-附带测试；维护者在本地 `tmp/tests/` 验证后再合入。
-
-**提交前自查**：
+## 提交前自查
 
 ```bash
 # 构建
@@ -219,7 +206,6 @@ cmake --build tmp/build/native --config Release
 | 文档索引 | [`doc/README.md`](../doc/README.md) |
 | 技术报告 | `doc/reviews/`、`doc/upstream/` |
 | 历史记录 | `doc/history/` |
-| 测试文档 | `doc/testing/` |
 | API 文档 | 头文件注释 |
 
 ## 许可证
