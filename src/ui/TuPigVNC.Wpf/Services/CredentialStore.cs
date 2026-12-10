@@ -112,30 +112,48 @@ internal static class CredentialStore
     /// 说明已经是迁移后或全新安装）；只有旧文件、新文件都不存在时才什么都不做。
     /// 迁移失败静默——锦上添花，不能挡住程序启动。
     /// </summary>
-    private static void MigrateLegacyLocalAppData()
+    /// <summary>迁移结果：调用方据此决定能不能安全创建/修改目标文件。</summary>
+    private enum MigrationStatus
+    {
+        /// <summary>不需要迁移（目标已存在、旧文件不存在、或本来就同一路径）。</summary>
+        NotNeeded,
+        /// <summary>迁移完成，旧文件已搬到目标位置。</summary>
+        Migrated,
+        /// <summary>旧文件存在但暂时读不到（被别的进程独占等），不能创建目标，否则遮住旧数据。</summary>
+        SourceUnavailable,
+    }
+
+    private static MigrationStatus MigrateLegacyLocalAppData()
     {
         try
         {
             string target = FilePath;
-            if (File.Exists(target)) return;
+            if (File.Exists(target)) return MigrationStatus.NotNeeded;
 
             string legacy = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "TuPigVNC", FileName);
-            if (!File.Exists(legacy)) return;
+            if (!File.Exists(legacy)) return MigrationStatus.NotNeeded;
 
             // 同一路径（安装目录不可写、回退到 LocalAppData 时）不用搬。
             if (string.Equals(Path.GetFullPath(legacy), Path.GetFullPath(target),
                     StringComparison.OrdinalIgnoreCase))
-                return;
+                return MigrationStatus.NotNeeded;
 
             string? directory = Path.GetDirectoryName(target);
-            if (directory is null) return;
+            if (directory is null) return MigrationStatus.NotNeeded;
             Directory.CreateDirectory(directory);
             File.Move(legacy, target);
             RunLog.Warn($"[credentials] 已把旧位置凭据迁移到 {target}");
+            return MigrationStatus.Migrated;
         }
-        catch (Exception ex) { RunLog.Warn($"[credentials] 迁移旧凭据失败：{ex.GetType().Name}"); }
+        catch (Exception ex)
+        {
+            // 旧文件存在但搬不动（被独占 / 权限不足）：不能当成功。
+            // 调用方必须拒绝创建目标，否则会「遮住」还没迁移的旧数据。
+            RunLog.Warn($"[credentials] 迁移旧凭据失败：{ex.GetType().Name}");
+            return MigrationStatus.SourceUnavailable;
+        }
     }
 
     /// <summary>
@@ -164,6 +182,11 @@ internal static class CredentialStore
                 string path = FilePath;
                 string? directory = Path.GetDirectoryName(path);
                 if (directory is null) return "无法确定凭据目录。";
+                // 旧凭据还在、只是暂时读不到时，绝不能创建目标文件——
+                // 一旦创建，下次 Load 会因「目标已存在」跳过迁移，
+                // 旧数据永远搬不过来（遮住旧数据）。先迁移，再落盘。
+                if (MigrateLegacyLocalAppData() == MigrationStatus.SourceUnavailable)
+                    return "旧凭据暂时读不到（可能被其他程序占用），请稍后重试。";
                 Directory.CreateDirectory(directory);
 
                 var records = LoadAll();
@@ -296,7 +319,9 @@ internal static class CredentialStore
     {
         // 只在读入口做一次迁移：所有读写都经过 LoadAll，放这里保证
         // 「升级后第一次用到凭据」就把旧位置的数据接过来。
-        MigrateLegacyLocalAppData();
+        // 读路径拿不到目标文件就不能建，失败时自然退化为「没有凭据」，
+        // 不会遮住旧数据；写路径（Save/Forget）会先看迁移状态再决定。
+        _ = MigrateLegacyLocalAppData();
         string path = FilePath;
         if (!File.Exists(path)) return new List<Record>();
         string json = File.ReadAllText(path, Encoding.UTF8);
