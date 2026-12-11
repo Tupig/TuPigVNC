@@ -119,8 +119,8 @@ void TLSSocket::shutdown()
                e.what());
   }
 
-  // FIXME: We can't currently wait for the response, so we only send
-  //        our close and hope for the best
+  // FIXME：目前我们没法等响应，所以只能把关闭
+  // 发出去，然后听天由命
   ret = gnutls_bye(session, GNUTLS_SHUT_WR);
   established = false;
   if ((ret != GNUTLS_E_SUCCESS) && (ret != GNUTLS_E_INVALID_SESSION)) {
@@ -145,9 +145,9 @@ size_t TLSSocket::readTLS(uint8_t* buf, size_t len)
     streamEmpty = false;
     n = gnutls_record_recv(session, (void *) buf, len);
     if (n == GNUTLS_E_INTERRUPTED || n == GNUTLS_E_AGAIN) {
-      // GnuTLS returns GNUTLS_E_AGAIN for a bunch of other scenarios
-      // other than the pull function returning EAGAIN, so we have to
-      // double check that the underlying stream really is empty
+      // GnuTLS 在很多别的情况下也会返回 GNUTLS_E_AGAIN，
+      // 不只是 pull 函数返回 EAGAIN 的时候，所以得
+      // 再确认一下底层流是不是真的空了
       if (!streamEmpty)
         continue;
       else

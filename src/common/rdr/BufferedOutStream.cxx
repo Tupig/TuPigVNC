@@ -43,7 +43,7 @@ BufferedOutStream::BufferedOutStream(bool emulateCork_)
 
 BufferedOutStream::~BufferedOutStream()
 {
-  // FIXME: Complain about non-flushed buffer?
+  // FIXME：要不要给没刷干净的缓冲区报个警？
   delete [] start;
 }
 
@@ -56,7 +56,7 @@ void BufferedOutStream::flush()
 {
   struct timeval now;
 
-  // Only give larger chunks if corked to minimize overhead
+  // 只有 corked 时才给更大的块，减少开销
   if (corked && emulateCork && ((ptr - sentUpTo) < 1024))
     return;
 
@@ -71,11 +71,11 @@ void BufferedOutStream::flush()
     offset += len - (ptr - sentUpTo);
   }
 
-  // Managed to flush everything?
+  // 全都刷出去了吗？
   if (sentUpTo == ptr)
     ptr = sentUpTo = start;
 
-  // Time to shrink an excessive buffer?
+  // 该缩一缩过大的缓冲区了吧？
   gettimeofday(&now, nullptr);
   if ((sentUpTo == ptr) && (bufSize > DEFAULT_BUF_SIZE) &&
       ((now.tv_sec < lastSizeCheck.tv_sec) ||
@@ -87,7 +87,7 @@ void BufferedOutStream::flush()
       while (newSize < peakUsage)
         newSize *= 2;
 
-      // We know the buffer is empty, so just reset everything
+      // 既然知道缓冲区是空的，那就整个重置
       delete [] start;
       ptr = start = sentUpTo = new uint8_t[newSize];
       end = start + newSize;
@@ -110,25 +110,25 @@ void BufferedOutStream::overrun(size_t needed)
   size_t totalNeeded, newSize;
   uint8_t* newBuffer;
 
-  // First try to get rid of the data we have
-  // (use corked to make things a bit more efficient since we're not
-  // trying to flush out everything, just make some room)
+  // 先试着把手里已有的数据清掉
+  // （用 corked 能稍微高效点，因为我们不是要把
+  // 所有东西都刷出去，只是腾点地方）
   oldCorked = corked;
   cork(true);
   flush();
   cork(oldCorked);
 
-  // Make note of the total needed space
+  // 记下总共需要多少空间
   totalNeeded = needed + (ptr - sentUpTo);
 
   if (totalNeeded > peakUsage)
     peakUsage = totalNeeded;
 
-  // Enough free space now?
+  // 现在空闲空间够了吗？
   if (avail() > needed)
     return;
 
-  // Can we shuffle things around?
+  // 能挪一挪吗？
   if (needed < bufSize - (ptr - sentUpTo)) {
     memmove(start, sentUpTo, ptr - sentUpTo);
     ptr = start + (ptr - sentUpTo);
@@ -136,7 +136,7 @@ void BufferedOutStream::overrun(size_t needed)
     return;
   }
 
-  // We'll need to allocate more buffer space...
+  // 得再分配点缓冲区空间了……
 
   if (totalNeeded > MAX_BUF_SIZE)
     throw std::runtime_error(core::format(

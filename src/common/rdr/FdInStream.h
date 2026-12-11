@@ -17,7 +17,7 @@
  */
 
 //
-// FdInStream streams from a file descriptor.
+// FdInStream 从文件描述符读数据。
 //
 
 #ifndef __RDR_FDINSTREAM_H__

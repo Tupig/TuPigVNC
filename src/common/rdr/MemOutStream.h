@@ -17,7 +17,7 @@
  */
 
 //
-// A MemOutStream grows as needed when data is written to it.
+// MemOutStream 在写数据时按需增长。
 //
 
 #ifndef __RDR_MEMOUTSTREAM_H__
@@ -45,14 +45,14 @@ namespace rdr {
     void clearAndZero() { memset(start, 0, ptr-start); clear(); }
     void reposition(size_t pos) { ptr = start + pos; }
 
-    // data() returns a pointer to the buffer.
+    // data() 返回指向缓冲区的指针。
 
     const uint8_t* data() { return start; }
 
   protected:
 
-    // overrun() either doubles the buffer or adds enough space for
-    // needed bytes.
+    // overrun() 要么把缓冲区翻倍，要么给
+    // 需要的字节补足空间。
 
     void overrun(size_t needed) override {
       size_t len = ptr - start + needed;

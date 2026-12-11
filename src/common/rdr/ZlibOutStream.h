@@ -18,8 +18,8 @@
  */
 
 //
-// ZlibOutStream streams to a compressed data stream (underlying), compressing
-// with zlib on the fly.
+// ZlibOutStream 往压缩数据流（underlying）写数据，边写
+// 边用 zlib 压缩。
 //
 
 #ifndef __RDR_ZLIBOUTSTREAM_H__

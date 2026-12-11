@@ -101,7 +101,7 @@ bool ZlibOutStream::flushBuffer()
   vlog.debug("Flush: avail_in %d",zs->avail_in);
 #endif
 
-  // Force out everything from the zlib encoder
+  // 把 zlib 编码器里的东西全逼出来
   deflate(corked ? Z_NO_FLUSH : Z_SYNC_FLUSH);
 
   sentUpTo = zs->next_in;
@@ -131,7 +131,7 @@ void ZlibOutStream::deflate(int flush)
 
     rc = ::deflate(zs, flush);
     if (rc < 0) {
-      // Silly zlib returns an error if you try to flush something twice
+      // zlib 这货，刷两次就报错
       if ((rc == Z_BUF_ERROR) && (flush != Z_NO_FLUSH))
         break;
 
@@ -156,18 +156,18 @@ void ZlibOutStream::checkCompressionLevel()
     vlog.debug("Change: avail_in %d",zs->avail_in);
 #endif
 
-    // zlib is just horribly stupid. It does an implicit flush on
-    // parameter changes, but the flush it does is not one that forces
-    // out all the data. And since you cannot flush things again, we
-    // cannot force out our data after the parameter change. Hence we
-    // need to do a more proper flush here first.
+    // zlib 蠢得离谱。它在参数变化时会隐式刷一次，
+    // 但这次刷不是那种把数据全逼出来的刷。而既然
+    // 你没法再刷第二次，我们就没法在参数变化后
+    // 把数据逼出来。所以这里得先老老实实刷一次。
+    // 
     deflate(Z_SYNC_FLUSH);
 
     rc = deflateParams (zs, newLevel, Z_DEFAULT_STRATEGY);
     if (rc < 0) {
-      // The implicit flush can result in this error, caused by the
-      // explicit flush we did above. It should be safe to ignore though
-      // as the first flush should have left things in a stable state...
+      // 隐式的那次刷会引发这个错误，是上面我们
+      // 显式刷造成的。忽略它应该没事，
+      // 因为第一次刷完状态应该就稳定了……
       if (rc != Z_BUF_ERROR)
         throw std::runtime_error(_("Failed to compress data"));
     }

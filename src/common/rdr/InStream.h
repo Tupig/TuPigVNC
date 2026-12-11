@@ -18,8 +18,8 @@
  */
 
 //
-// rdr::InStream marshalls data from a buffer stored in RDR (RFB Data
-// Representation).
+// rdr::InStream 从一块按 RDR（RFB 数据表示）
+// 存放的缓冲区里拆数据。
 //
 
 #ifndef __RDR_INSTREAM_H__
@@ -30,8 +30,8 @@
 
 #include <stdexcept>
 
-// Check that callers are using InStream properly,
-// useful when writing new protocol handling
+// 检查调用方是不是正确使用了 InStream，
+// 写新的协议处理代码时很有用
 #ifdef _DEBUG
 #define RFB_INSTREAM_CHECK
 #endif
@@ -49,8 +49,8 @@ namespace rdr {
 
     virtual ~InStream() {}
 
-    // avail() returns the number of bytes that are currenctly directly
-    // available from the stream.
+    // avail() 返回当前能直接从流里拿到的
+    // 字节数。
 
     inline size_t avail() {
 #ifdef RFB_INSTREAM_CHECK
@@ -60,8 +60,8 @@ namespace rdr {
       return end - ptr;
     }
 
-    // hasData() ensures there is at least "length" bytes of buffer data,
-    // possibly trying to fetch more data if there isn't enough right away
+    // hasData() 保证缓冲区里至少有 "length" 个字节，
+    // 如果不够会试着马上去多取一些
 
     inline bool hasData(size_t length) {
 #ifdef RFB_INSTREAM_CHECK
@@ -126,7 +126,7 @@ namespace rdr {
       clearRestorePoint();
     }
 
-    // readU/SN() methods read unsigned and signed N-bit integers.
+    // readU/SN() 读取无符号和有符号的 N 位整数。
 
     inline uint8_t  readU8()  { check(1); return *ptr++; }
     inline uint16_t readU16() { check(2);
@@ -141,14 +141,14 @@ namespace rdr {
     inline int16_t readS16() { return (int16_t)readU16(); }
     inline int32_t readS32() { return (int32_t)readU32(); }
 
-    // skip() ignores a number of bytes on the stream
+    // skip() 跳过流里的若干字节
 
     inline void skip(size_t bytes) {
       check(bytes);
       ptr += bytes;
     }
 
-    // readBytes() reads an exact number of bytes.
+    // readBytes() 精确读取若干个字节。
 
     void readBytes(uint8_t* data, size_t length) {
       check(length);
@@ -156,7 +156,7 @@ namespace rdr {
       ptr += length;
     }
 
-    // readOpaqueN() reads a quantity without byte-swapping.
+    // readOpaqueN() 读取一个不做字节交换的量。
 
     inline uint8_t  readOpaque8()  { return readU8(); }
     inline uint16_t readOpaque16() { check(2); uint16_t r;
@@ -170,13 +170,13 @@ namespace rdr {
                                      ((uint8_t*)&r)[3] = *ptr++;
                                      return r; }
 
-    // pos() returns the position in the stream.
+    // pos() 返回流里的位置。
 
     virtual size_t pos() = 0;
 
-    // getptr() and setptr() are "dirty" methods which allow you direct access
-    // to the buffer. This is useful for a stream which is a wrapper around an
-    // some other stream API.
+    // getptr() 和 setptr() 是「脏」方法，让你直接访问
+    // 缓冲区。对那种包在别的流 API 外面的流很有用。
+    // 
 
     inline const uint8_t* getptr(size_t length) { check(length);
                                                   return ptr; }
@@ -199,9 +199,9 @@ namespace rdr {
         throw std::out_of_range("InStream buffer underrun");
     }
 
-    // overrun() is implemented by a derived class to cope with buffer overrun.
-    // It tries to ensure there are at least needed bytes of buffer data.
-    // Returns true if it managed to satisfy the request, or false otherwise.
+    // overrun() 由派生类实现，用来应付缓冲区越界。
+    // 它会尽量保证缓冲区里至少有需要的字节。
+    // 成功满足请求返回 true，否则返回 false。
 
     virtual bool overrun(size_t needed) = 0;
 

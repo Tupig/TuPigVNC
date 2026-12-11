@@ -18,7 +18,7 @@
  */
 
 //
-// Base class for output streams with a buffer
+// 带缓冲的输出流基类
 //
 
 #ifndef __RDR_BUFFEREDOUTSTREAM_H__
@@ -38,14 +38,14 @@ namespace rdr {
     size_t length() override;
     void flush() override;
 
-    // hasBufferedData() checks if there is any data yet to be flushed
+    // hasBufferedData() 检查还有没有数据等着刷出去
 
     bool hasBufferedData();
 
   private:
-    // flushBuffer() requests that the stream be flushed. Returns true if it is
-    // able to progress the output (which might still not mean any bytes
-    // actually moved) and can be called again.
+    // flushBuffer() 请求把流刷干净。只要能推进输出就返回
+    // true（但推进了不代表真的写出去了多少字节），
+    // 之后可以再调用。
 
     virtual bool flushBuffer() = 0;
 

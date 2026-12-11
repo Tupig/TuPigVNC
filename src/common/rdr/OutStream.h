@@ -17,8 +17,8 @@
  */
 
 //
-// rdr::OutStream marshalls data into a buffer stored in RDR (RFB Data
-// Representation).
+// rdr::OutStream 把数据拆进一块按 RDR（RFB 数据表示）
+// 存放的缓冲区里。
 //
 
 #ifndef __RDR_OUTSTREAM_H__
@@ -43,15 +43,15 @@ namespace rdr {
 
     virtual ~OutStream() {}
 
-    // avail() returns the number of bytes that currently be written to the
-    // stream without any risk of blocking.
+    // avail() 返回当前能安全写进流的字节数，
+    // 不会阻塞。
 
     inline size_t avail()
     {
       return end - ptr;
     }
 
-    // writeU/SN() methods write unsigned and signed N-bit integers.
+    // writeU/SN() 写入无符号和有符号的 N 位整数。
 
     inline void writeU8( uint8_t  u) { check(1); *ptr++ = u; }
     inline void writeU16(uint16_t u) { check(2); *ptr++ = u >> 8;
@@ -69,7 +69,7 @@ namespace rdr {
       while (bytes-- > 0) writeU8(0);
     }
 
-    // writeBytes() writes an exact number of bytes.
+    // writeBytes() 精确写入若干个字节。
 
     void writeBytes(const uint8_t* data, size_t length) {
       while (length > 0) {
@@ -84,7 +84,7 @@ namespace rdr {
       }
     }
 
-    // copyBytes() efficiently transfers data between streams
+    // copyBytes() 在流之间高效传输数据
 
     void copyBytes(InStream* is, size_t length) {
       while (length > 0) {
@@ -98,7 +98,7 @@ namespace rdr {
       }
     }
 
-    // writeOpaqueN() writes a quantity without byte-swapping.
+    // writeOpaqueN() 写入一个不做字节交换的量。
 
     inline void writeOpaque8( uint8_t  u) { writeU8(u); }
     inline void writeOpaque16(uint16_t u) { check(2);
@@ -110,23 +110,23 @@ namespace rdr {
                                             *ptr++ = ((uint8_t*)&u)[2];
                                             *ptr++ = ((uint8_t*)&u)[3]; }
 
-    // length() returns the length of the stream.
+    // length() 返回流的长度。
 
     virtual size_t length() = 0;
 
-    // flush() requests that the stream be flushed.
+    // flush() 请求把流刷干净。
 
     virtual void flush() {}
 
-    // cork() requests that the stream coalesces flushes in an efficient way
+    // cork() 请求让流以高效的方式合并多次刷
 
     virtual void cork(bool enable) { corked = enable; if (!enable) flush(); }
 
-    // getptr() and setptr() are "dirty" methods which allow you direct access
-    // to the buffer. This is useful for a stream which is a wrapper around an
-    // some other stream API. Note that setptr() should not called with a value
-    // larger than the bytes actually written as doing so can result in
-    // security issues. Use pad() in such cases instead.
+    // getptr() 和 setptr() 是「脏」方法，让你直接访问
+    // 缓冲区。对那种包在别的流 API 外面的流很有用。
+    // 注意 setptr() 传的值不能大于实际写入的字节数，
+    // 否则可能引发安全问题。这种情况请改用 pad()。
+    // 
 
     inline uint8_t* getptr(size_t length) { check(length); return ptr; }
     inline void setptr(size_t length) { if (length > avail())
@@ -141,8 +141,8 @@ namespace rdr {
         overrun(length);
     }
 
-    // overrun() is implemented by a derived class to cope with buffer overrun.
-    // It ensures there are at least needed bytes of buffer space.
+    // overrun() 由派生类实现，用来应付缓冲区越界。
+    // 它会保证缓冲区里至少有需要的字节。
 
     virtual void overrun(size_t needed) = 0;
 

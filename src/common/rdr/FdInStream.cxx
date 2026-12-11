@@ -35,7 +35,7 @@
 #define errorNumber errno
 #endif
 
-/* Old systems have select() in sys/time.h */
+/* 老系统上 select() 在 sys/time.h 里 */
 #ifdef HAVE_SYS_SELECT_H
 #include <sys/select.h>
 #endif
@@ -67,13 +67,13 @@ bool FdInStream::fillBuffer()
 }
 
 //
-// readFd() reads up to the given length in bytes from the
-// file descriptor into a buffer. Zero is
-// returned if no bytes can be read. Otherwise it returns the number of bytes read.  It
-// never attempts to recv() unless select() indicates that the fd is readable -
-// this means it can be used on an fd which has been set non-blocking.  It also
-// has to cope with the annoying possibility of both select() and recv()
-// returning EINTR.
+// readFd() 从文件描述符最多读给定的字节数到缓冲区。
+// 一个字节都读不到就返回 0，否则返回读到的字节数。
+// 
+// 除非 select() 说这个 fd 可读，否则它绝不调用 recv()——
+// 这样它就能用在设成非阻塞的 fd 上。它还得应付
+// select() 和 recv() 同时返回 EINTR 这种烦人的情况。
+// 
 //
 
 size_t FdInStream::readFd(uint8_t* buf, size_t len)

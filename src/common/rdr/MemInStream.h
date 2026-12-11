@@ -17,11 +17,11 @@
  */
 
 //
-// rdr::MemInStream is an InStream which streams from a given memory buffer.
-// If the deleteWhenDone parameter is true then the buffer will be delete[]d in
-// the destructor.  Note that it is delete[]d as a uint8_t* - strictly speaking this
-// means it ought to be new[]ed as a uint8_t* as well, but on most platforms this
-// doesn't matter.
+// rdr::MemInStream 是从一块给定内存缓冲区读数据的 InStream。
+// deleteWhenDone 参数为 true 时，缓冲区会在析构函数里 delete[]。
+// 
+// 注意它是按 uint8_t* 来 delete[] 的——严格说这也就意味着
+// 它应该按 uint8_t* 来 new[]，不过大多数平台上无所谓。
 //
 
 #ifndef __RDR_MEMINSTREAM_H__
@@ -42,8 +42,8 @@ namespace rdr {
       end = start + len;
 
 #ifdef RFB_INSTREAM_CHECK
-      // MemInStream cannot add more data, so callers are assumed to already
-      // new the total size
+      // MemInStream 没法再加数据，所以调用方要假定已经
+      // new 出了总大小
       avail();
 #endif
     }

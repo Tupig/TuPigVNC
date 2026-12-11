@@ -17,8 +17,8 @@
  */
 
 //
-// ZlibInStream streams from a compressed data stream ("underlying"),
-// decompressing with zlib on the fly.
+// ZlibInStream 从压缩数据流（"underlying"）读数据，
+// 边读边用 zlib 解压。
 //
 
 #ifndef __RDR_ZLIBINSTREAM_H__

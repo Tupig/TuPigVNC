@@ -55,9 +55,9 @@ void BufferedInStream::ensureSpace(size_t needed)
 {
   struct timeval now;
 
-  // Given argument is how much free space is needed, but for allocation
-  // purposes we need to now how much space everything needs, including
-  // any existing data already in the buffer
+  // 给定参数是所需的空闲空间，但分配时
+  // 需要知道总共需要多少空间，包括
+  // 缓冲区已有的数据
   needed += avail();
 
   if (needed > bufSize) {
@@ -89,7 +89,7 @@ void BufferedInStream::ensureSpace(size_t needed)
   if (needed > peakUsage)
     peakUsage = needed;
 
-  // Time to shrink an excessive buffer?
+  // 是否需要缩小过大的缓冲区？
   gettimeofday(&now, nullptr);
   if ((avail() == 0) && (bufSize > DEFAULT_BUF_SIZE) &&
       ((now.tv_sec < lastSizeCheck.tv_sec) ||
@@ -101,7 +101,7 @@ void BufferedInStream::ensureSpace(size_t needed)
       while (newSize < peakUsage)
         newSize *= 2;
 
-      // We know the buffer is empty, so just reset everything
+      // 缓冲区已空，直接重置所有内容
       delete [] start;
       ptr = end = start = new uint8_t[newSize];
       bufSize = newSize;
@@ -111,7 +111,7 @@ void BufferedInStream::ensureSpace(size_t needed)
     peakUsage = needed;
   }
 
-  // Do we need to shuffle things around?
+  // 是否需要移动数据？
   if ((bufSize - (ptr - start)) < needed) {
     memmove(start, ptr, end - ptr);
 
@@ -123,7 +123,7 @@ void BufferedInStream::ensureSpace(size_t needed)
 
 bool BufferedInStream::overrun(size_t needed)
 {
-  // Make sure fillBuffer() has room for all the requested data
+  // 确保 fillBuffer() 有空间容纳全部请求的数据
   assert(needed > avail());
   ensureSpace(needed - avail());
 

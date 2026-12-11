@@ -39,7 +39,7 @@
 #define errorNumber errno
 #endif
 
-/* Old systems have select() in sys/time.h */
+/* 老系统上 select() 在 sys/time.h 里 */
 #ifdef HAVE_SYS_SELECT_H
 #include <sys/select.h>
 #endif
@@ -93,12 +93,12 @@ bool FdOutStream::flushBuffer()
 }
 
 //
-// writeFd() writes up to the given length in bytes from the given
-// buffer to the file descriptor. It returns the number of bytes written.  It
-// never attempts to send() unless select() indicates that the fd is writable
-// - this means it can be used on an fd which has been set non-blocking.  It
-// also has to cope with the annoying possibility of both select() and send()
-// returning EINTR.
+// writeFd() 从缓冲区往文件描述符最多写给定的字节数。
+// 它返回写出去的字节数。
+// 
+// 除非 select() 说这个 fd 可写，否则它绝不调用 send()——
+// 这样它就能用在设成非阻塞的 fd 上。它还得应付
+// select() 和 send() 同时返回 EINTR 这种烦人的情况。
 //
 
 size_t FdOutStream::writeFd(const uint8_t* data, size_t length)
@@ -123,9 +123,9 @@ size_t FdOutStream::writeFd(const uint8_t* data, size_t length)
     return 0;
 
   do {
-    // select only guarantees that you can write SO_SNDLOWAT without
-    // blocking, which is normally 1. Use MSG_DONTWAIT to avoid
-    // blocking, when possible.
+    // select 只保证你写 SO_SNDLOWAT 个字节不会阻塞，
+    // 这个值通常是 1。所以尽量用 MSG_DONTWAIT
+    // 来避免阻塞。
 #ifndef MSG_DONTWAIT
     n = ::send(fd, (const char*)data, length, 0);
 #else

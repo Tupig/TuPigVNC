@@ -106,10 +106,9 @@ void AESOutStream::writeMessage(const uint8_t* data, size_t length)
   out->writeBytes(msg, 2 + length + EAX_DIGEST_SIZE);
   out->flush();
 
-  // Update nonce by incrementing the counter as a
-  // 128bit little endian unsigned integer
+  // 把计数器当成 128 位小端无符号整数自增来更新 nonce
   for (int i = 0; i < 16; ++i) {
-    // increment until there is no carry
+    // 一直自增到没有进位为止
     if (++counter[i] != 0) {
       break;
     }

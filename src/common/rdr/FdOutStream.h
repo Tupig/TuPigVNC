@@ -18,7 +18,7 @@
  */
 
 //
-// FdOutStream streams to a file descriptor.
+// FdOutStream 往文件描述符写数据。
 //
 
 #ifndef __RDR_FDOUTSTREAM_H__

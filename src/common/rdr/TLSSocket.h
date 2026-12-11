@@ -50,7 +50,7 @@ namespace rdr {
     void shutdown();
 
   protected:
-    /* Used by the stream classes */
+    /* 给各流类用的 */
     size_t readTLS(uint8_t* buf, size_t len);
     size_t writeTLS(const uint8_t* data, size_t length);
 

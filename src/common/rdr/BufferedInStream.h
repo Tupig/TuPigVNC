@@ -18,7 +18,7 @@
  */
 
 //
-// Base class for input streams with a buffer
+// 带缓冲的输入流基类
 //
 
 #ifndef __RDR_BUFFEREDINSTREAM_H__
