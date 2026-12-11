@@ -1,15 +1,15 @@
 /* Copyright (C) 2002-2005 RealVNC Ltd.  All Rights Reserved.
- * 
+ *
  * This is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation; either version 2 of the License, or
  * (at your option) any later version.
- * 
+ *
  * This software is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
- * 
+ *
  * You should have received a copy of the GNU General Public License
  * along with this software; if not, write to the Free Software
  * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307,
@@ -69,11 +69,11 @@ bool FdInStream::fillBuffer()
 //
 // readFd() 从文件描述符最多读给定的字节数到缓冲区。
 // 一个字节都读不到就返回 0，否则返回读到的字节数。
-// 
+//
 // 除非 select() 说这个 fd 可读，否则它绝不调用 recv()——
 // 这样它就能用在设成非阻塞的 fd 上。它还得应付
 // select() 和 recv() 同时返回 EINTR 这种烦人的情况。
-// 
+//
 //
 
 size_t FdInStream::readFd(uint8_t* buf, size_t len)

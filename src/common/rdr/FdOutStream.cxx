@@ -1,17 +1,17 @@
 /* Copyright (C) 2002-2005 RealVNC Ltd.  All Rights Reserved.
  * Copyright 2011 Pierre Ossman for Cendio AB
  * Copyright 2017 Peter Astrand <astrand@cendio.se> for Cendio AB
- * 
+ *
  * This is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation; either version 2 of the License, or
  * (at your option) any later version.
- * 
+ *
  * This software is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
- * 
+ *
  * You should have received a copy of the GNU General Public License
  * along with this software; if not, write to the Free Software
  * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307,
@@ -95,7 +95,7 @@ bool FdOutStream::flushBuffer()
 //
 // writeFd() 从缓冲区往文件描述符最多写给定的字节数。
 // 它返回写出去的字节数。
-// 
+//
 // 除非 select() 说这个 fd 可写，否则它绝不调用 send()——
 // 这样它就能用在设成非阻塞的 fd 上。它还得应付
 // select() 和 send() 同时返回 EINTR 这种烦人的情况。

@@ -762,7 +762,7 @@ void network::createTcpListeners(std::list<SocketListener*> *listeners,
                                               current->ai_addrlen));
     } catch (core::socket_error& e) {
       // 如果是因为接口或系统不支持这个地址族，就忽略
-      // 
+      //
       if (e.err != EADDRNOTAVAIL && e.err != EAFNOSUPPORT) {
         // 否则就报错
         while (!new_listeners.empty()) {
