@@ -68,7 +68,7 @@
   (memcmp ((const void*)(a), (const void*)(b), sizeof (struct in6_addr)) == 0)
 #endif
 
-// Missing on older Windows and OS X
+// 老版本 Windows 和 OS X 上没有这个
 #ifndef AI_NUMERICSERV
 #define AI_NUMERICSERV 0
 #endif
@@ -84,7 +84,7 @@ static core::BoolParameter
   UseIPv6("UseIPv6",
           _("Use IPv6 for incoming and outgoing connections"), true);
 
-/* Tunnelling support. */
+/* 隧道支持。 */
 int network::findFreeTcpPort (void)
 {
   int sock;
@@ -276,7 +276,7 @@ void network::getHostAndPort(const char* hi, std::string* host,
   if (hi == nullptr)
     throw std::invalid_argument("NULL host specified");
 
-  // Trim leading whitespace
+  // 去掉开头的空白
   while(isspace(*hi))
     hi++;
 
@@ -304,14 +304,14 @@ void network::getHostAndPort(const char* hi, std::string* host,
         hostEnd--;
       portStart = strchr(hostStart, ':');
       if (portStart != hostEnd) {
-        // We found more : in the host. This is probably an IPv6 address
+        // 主机里又出现了冒号，这多半是 IPv6 地址
         hostEnd = hostStart + strlen(hostStart);
         portStart = nullptr;
       }
     }
   }
 
-  // Back up past trailing space
+  // 退回到尾部空格之前
   // 必须先判空再解引用：hostEnd == hostStart 时若先求值 *(hostEnd - 1)，
   // 会读到缓冲区前一个字节（越界读）。
   while(hostEnd > hostStart && isspace(*(hostEnd - 1)))
@@ -357,11 +357,11 @@ int network::getSockPort(int sock)
   }
 }
 
-// -=- TcpSocket
+// -=- TcpSocket（TCP 流 socket）
 
 TcpSocket::TcpSocket(int sock) : Socket(sock)
 {
-  // Disable Nagle's algorithm, to reduce latency
+  // 关掉 Nagle 算法，降低延迟
   enableNagles(false);
 }
 
@@ -371,7 +371,7 @@ TcpSocket::TcpSocket(const char *host, int port,
   int sock, err, result;
   struct addrinfo *ai, *current, hints;
 
-  // - Create a socket
+  // - 创建 socket
 
   memset(&hints, 0, sizeof(struct addrinfo));
   hints.ai_family = AF_UNSPEC;
@@ -426,7 +426,7 @@ TcpSocket::TcpSocket(const char *host, int port,
       throw core::socket_error(_("Failed to create socket"), err);
     }
 
-  /* Attempt to connect to the remote host */
+  /* 尝试连接远端主机 */
     result = connectInterruptible(sock, &sa.u.sa, salen, stopFlag);
     if (result != 0) {
       err = result;
@@ -454,10 +454,10 @@ TcpSocket::TcpSocket(const char *host, int port,
       throw core::socket_error(_("Failed to connect to host"), err);
   }
 
-  // Take proper ownership of the socket
+  // 正式接管这个 socket 的所有权
   setFd(sock);
 
-  // Disable Nagle's algorithm, to reduce latency
+  // 关掉 Nagle 算法，降低延迟
   enableNagles(false);
 }
 
@@ -590,13 +590,13 @@ TcpListener::TcpListener(const struct sockaddr *listenaddr,
 #endif /* defined(IPV6_V6ONLY) */
 
 #ifdef FD_CLOEXEC
-  // - By default, close the socket on exec()
+  // - 默认情况下，exec() 时关掉 socket
   fcntl(sock, F_SETFD, FD_CLOEXEC);
 #endif
 
-  // SO_REUSEADDR is broken on Windows. It allows binding to a port
-  // that already has a listening socket on it. SO_EXCLUSIVEADDRUSE
-  // might do what we want, but requires investigation.
+  // Windows 上 SO_REUSEADDR 是坏的。它允许绑定到一个
+  // 已经有监听 socket 的端口上。SO_EXCLUSIVEADDRUSE
+  // 也许能做到我们想要的，但要先研究一下。
 #ifndef WIN32
   if (setsockopt(sock, SOL_SOCKET, SO_REUSEADDR,
                  (char *)&one, sizeof(one)) < 0) {
@@ -633,7 +633,7 @@ std::list<std::string> TcpListener::getMyAddresses() {
   hints.ai_addr = nullptr;
   hints.ai_next = nullptr;
 
-  // Windows doesn't like NULL for service, so specify something
+  // Windows 不接受 service 传 NULL，所以随便指定一个
   if ((getaddrinfo(nullptr, "1", &hints, &ai)) != 0)
     return result;
 
@@ -761,10 +761,10 @@ void network::createTcpListeners(std::list<SocketListener*> *listeners,
       new_listeners.push_back(new TcpListener(current->ai_addr,
                                               current->ai_addrlen));
     } catch (core::socket_error& e) {
-      // Ignore this if it is due to lack of address family support on
-      // the interface or on the system
+      // 如果是因为接口或系统不支持这个地址族，就忽略
+      // 
       if (e.err != EADDRNOTAVAIL && e.err != EAFNOSUPPORT) {
-        // Otherwise, report the error
+        // 否则就报错
         while (!new_listeners.empty()) {
           delete new_listeners.back();
           new_listeners.pop_back();
@@ -834,7 +834,7 @@ patternMatchIP(const TcpFilter::Pattern& pattern, vnc_sockaddr_t *sa) {
     return true;
 
   case AF_UNSPEC:
-    // Any address matches
+    // 任意地址都匹配
     return true;
 
   default:
@@ -888,7 +888,7 @@ TcpFilter::Pattern TcpFilter::parsePattern(const char* p) {
     throw std::runtime_error(_("Invalid filter specified"));
 
   if (parts.empty() || parts[0].empty()) {
-    // Match any address
+    // 匹配任意地址
     memset (&pattern.address, 0, sizeof (pattern.address));
     pattern.address.u.sa.sa_family = AF_UNSPEC;
     pattern.prefixlen = 0;
@@ -900,7 +900,7 @@ TcpFilter::Pattern TcpFilter::parsePattern(const char* p) {
     hints.ai_family = AF_UNSPEC;
     hints.ai_flags = AI_NUMERICHOST;
 
-    // Take out brackets, if present
+    // 去掉方括号（如果有）
     // 注意：parts 是按 '/' 拆分出的段列表，parts.size() 是段数，
     // 不是 parts[0] 的字符长度。用错会导致 ']' 永远删不掉。
     if (parts[0][0] == '[') {
@@ -949,7 +949,7 @@ TcpFilter::Pattern TcpFilter::parsePattern(const char* p) {
       core::format(_("Invalid prefix length for filter: %u"),
                    pattern.prefixlen));
 
-  // Compute mask from address and prefix length
+  // 根据地址和前缀长度算出掩码
   memset (&pattern.mask, 0, sizeof (pattern.mask));
   switch (family) {
     unsigned long mask;
@@ -974,7 +974,7 @@ TcpFilter::Pattern TcpFilter::parsePattern(const char* p) {
     }
     break;
   case AF_UNSPEC:
-    // No mask to compute
+    // 没有掩码要算
     break;
   default:
     ; /* not reached */

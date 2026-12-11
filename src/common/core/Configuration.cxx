@@ -19,7 +19,7 @@
  * USA.
  */
 
-// -=- Configuration.cxx
+// -=- Configuration.cxx - 配置参数体系实现
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
@@ -46,7 +46,7 @@ using namespace core;
 static LogWriter vlog("Config");
 
 
-// -=- The Global Configuration object
+// -=- 全局 Configuration 对象
 Configuration* Configuration::global_ = nullptr;
 
 Configuration* Configuration::global() {
@@ -55,7 +55,7 @@ Configuration* Configuration::global() {
   return global_;
 }
 
-// -=- Configuration implementation
+// -=- Configuration 实现
 
 bool Configuration::set(const char* paramName, const char* val,
                         bool immutable)
@@ -157,13 +157,13 @@ int Configuration::handleArg(int argc, char* argv[], int index)
   }
 
   if ((param.length() > 0) && (param[0] == '-')) {
-    // allow gnu-style --<option>
+    // 允许 GNU 风格的 --<选项>
     if ((param.length() > 1) && (param[1] == '-'))
       param = param.substr(2);
     else
       param = param.substr(1);
   } else {
-    // All command line arguments need either an initial '-', or an '='
+    // 所有命令行参数要么以 '-' 开头，要么带 '='
     if (!equal)
       return 0;
   }
@@ -175,10 +175,10 @@ int Configuration::handleArg(int argc, char* argv[], int index)
   if (!current)
     return 0;
 
-  // We need to resolve an ambiguity for booleans
+  // 布尔参数有歧义，需要特殊处理
   if (dynamic_cast<BoolParameter*>(current) != nullptr) {
     if (index+1 < argc) {
-      // FIXME: Should not duplicate the list of values here
+      // TODO: 这里不应该重复一份取值列表
       if ((strcasecmp(argv[index+1], "0") == 0) ||
           (strcasecmp(argv[index+1], "1") == 0) ||
           (strcasecmp(argv[index+1], "on") == 0) ||
@@ -202,7 +202,7 @@ int Configuration::handleArg(int argc, char* argv[], int index)
 }
 
 
-// -=- Parameter
+// -=- 参数基类
 
 Parameter::Parameter(const char* name_, const char* desc_)
   : immutable(false), name(name_), description(desc_)
@@ -211,9 +211,9 @@ Parameter::Parameter(const char* name_, const char* desc_)
 
   conf = Configuration::global();
 
-  // Check and warn for conflicts
+  // 检查冲突并给出警告
   for (Parameter* param: conf->params) {
-    // FIXME: This generally runs before any loggers are set up
+    // FIXME：这一步一般跑在任何 logger 初始化之前
     if (strcasecmp(param->getName(), name.c_str()) == 0)
       fprintf(stderr, "Error: Multiple parameters named %s\n",
               name.c_str());
@@ -256,7 +256,7 @@ Parameter::setImmutable() {
   immutable = true;
 }
 
-// -=- AliasParameter
+// -=- 别名参数
 
 AliasParameter::AliasParameter(const char* name_, Parameter* param_)
   : Parameter(name_,
@@ -289,7 +289,7 @@ AliasParameter::setImmutable() {
 }
 
 
-// -=- BoolParameter
+// -=- 布尔参数
 
 BoolParameter::BoolParameter(const char* name_, const char* desc_, bool v)
 : Parameter(name_, desc_), value(v), def_value(v) {
@@ -336,7 +336,7 @@ BoolParameter::operator bool() const {
   return value;
 }
 
-// -=- IntParameter
+// -=- 整数参数
 
 IntParameter::IntParameter(const char* name_, const char* desc_, int v,
                            int minValue_, int maxValue_)
@@ -390,7 +390,7 @@ IntParameter::operator int() const {
   return value;
 }
 
-// -=- StringParameter
+// -=- 字符串参数
 
 StringParameter::StringParameter(const char* name_, const char* desc_,
                                  const char* v)
@@ -423,7 +423,7 @@ StringParameter::operator const char *() const {
   return value.c_str();
 }
 
-// -=- EnumParameter
+// -=- 枚举参数
 
 EnumParameter::EnumParameter(const char* name_, const char* desc_,
                              const std::set<const char*>& enums_,
@@ -499,7 +499,7 @@ bool EnumParameter::operator!=(const std::string& other) const
   return *this != other.c_str();
 }
 
-// -=- BinaryParameter
+// -=- 二进制参数
 
 BinaryParameter::BinaryParameter(const char* name_, const char* desc_,
 				 const uint8_t* v, size_t l)
@@ -557,7 +557,7 @@ std::vector<uint8_t> BinaryParameter::getData() const {
   return out;
 }
 
-// -=- ListParameter template
+// -=- ListParameter 模板
 
 template<typename ValueType>
 ListParameter<ValueType>::ListParameter(const char* name_,
@@ -576,7 +576,7 @@ bool ListParameter<ValueType>::setParam(const char* v)
   if (immutable)
     return true;
 
-  // setParam({}) ends up as setParam(nullptr)
+  // setParam({}) 最后会走到 setParam(nullptr)
   if (v != nullptr)
     entries = split(v, ',');
 
@@ -586,7 +586,7 @@ bool ListParameter<ValueType>::setParam(const char* v)
     entry.erase(0, entry.find_first_not_of(" \f\n\r\t\v"));
     entry.erase(entry.find_last_not_of(" \f\n\r\t\v")+1);
 
-    // Special case, entire v was just whitespace
+    // 特殊情况，整个 v 全是空白
     if (entry.empty() && (entries.size() == 1))
       break;
 
@@ -627,8 +627,8 @@ std::string ListParameter<ValueType>::getDefaultStr() const
   std::string result;
 
   for (ValueType entry : def_value) {
-    // FIXME: Might want to add a space here as well for readability,
-    //        but this would sacrifice backward compatibility
+    // FIXME：为了好读，这里也许该加个空格，
+    // 但那样会牺牲向后兼容
     if (!result.empty())
       result += ',';
     result += encodeEntry(entry);
@@ -643,8 +643,8 @@ std::string ListParameter<ValueType>::getValueStr() const
   std::string result;
 
   for (ValueType entry : value) {
-    // FIXME: Might want to add a space here as well for readability,
-    //        but this would sacrifice backward compatibility
+    // FIXME：为了好读，这里也许该加个空格，
+    // 但那样会牺牲向后兼容
     if (!result.empty())
       result += ',';
     result += encodeEntry(entry);
@@ -677,7 +677,7 @@ ValueType ListParameter<ValueType>::normaliseEntry(const ValueType& entry) const
   return entry;
 }
 
-// -=- IntListParameter
+// -=- 整数列表参数
 
 template class core::ListParameter<int>;
 
@@ -727,7 +727,7 @@ bool IntListParameter::validateEntry(const int& entry) const
   return (entry >= minValue) && (entry <= maxValue);
 }
 
-// -=- StringListParameter
+// -=- 字符串列表参数
 
 template class core::ListParameter<std::string>;
 
@@ -767,7 +767,7 @@ std::string StringListParameter::encodeEntry(const std::string& entry) const
   return entry;
 }
 
-// -=- EnumListEntry
+// -=- 枚举列表项
 
 EnumListEntry::EnumListEntry(const std::string& v)
   : value(v)
@@ -799,7 +799,7 @@ bool EnumListEntry::operator!=(const std::string& other) const
   return *this != other.c_str();
 }
 
-// -=- EnumListParameter
+// -=- 枚举列表参数
 
 EnumListParameter::EnumListParameter(const char* name_,
                                      const char* desc_,

@@ -16,7 +16,7 @@
  * USA.
  */
 
-// -=- LogWriter.h - The Log writer class.
+// -=- LogWriter.h - 日志写入类。
 
 #ifndef __CORE_LOG_WRITER_H__
 #define __CORE_LOG_WRITER_H__
@@ -26,9 +26,8 @@
 #include <core/Configuration.h>
 #include <core/Logger.h>
 
-// Each log writer instance has a unique textual name,
-// and is attached to a particular Log instance and
-// is assigned a particular log level.
+// 每个日志写入器实例都有自己唯一的文本名，
+// 挂到某个 Log 实例上，并会被分配一个特定的日志级别。
 
 #define DEF_LOGFUNCTION(name, level) \
   inline void v##name(const char* fmt, va_list ap) \
@@ -79,11 +78,11 @@ namespace core {
     DEF_LOGFUNCTION(info, LEVEL_INFO)
     DEF_LOGFUNCTION(debug, LEVEL_DEBUG)
 
-    // -=- DIAGNOSTIC & HELPER ROUTINES
+    // -=- 诊断与辅助例程
 
     static void listLogWriters(int width=79);
 
-    // -=- CLASS FIELDS & FUNCTIONS
+    // -=- 类字段与函数
 
     static LogWriter* log_writers;
 
@@ -103,8 +102,8 @@ namespace core {
     LogParameter();
     using StringListParameter::setParam;
     bool setParam(const char* v) override;
-    // We explicitly don't inherit setParam(std::list) as we want to
-    // force callers to use the above method to parse the values
+    // 我们故意不继承 setParam(std::list)，因为我们要强制调用方
+    // 用上面那个方法来解析这些值
   };
   extern LogParameter logParams;
 

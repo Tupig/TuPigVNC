@@ -65,7 +65,7 @@ Region& Region::operator=(const Region& r)
 
 void Region::clear()
 {
-  // pixman_region_clear() isn't available on some older systems
+  // 有些老系统上没有 pixman_region_clear()
   pixman_region_fini(rgn);
   pixman_region_init(rgn);
 }

@@ -16,7 +16,7 @@
  * USA.
  */
 
-// -=- Socket.h - abstract base-class for any kind of network stream/socket
+// -=- Socket.h - 各种网络流/socket 的抽象基类
 
 #ifndef __NETWORK_SOCKET_H__
 #define __NETWORK_SOCKET_H__
@@ -52,11 +52,11 @@ namespace network {
 
     void cork(bool enable);
 
-    // information about the remote end of the socket
+    // socket 远端的信息
     virtual const char* getPeerAddress() = 0; // a string e.g. "192.168.0.1"
     virtual const char* getPeerEndpoint() = 0; // <address>::<port>
 
-    // Was there a "?" in the ConnectionFilter used to accept this Socket?
+    // 接受这个 Socket 时，ConnectionFilter 里是不是有「?」
     void setRequiresQuery();
     bool requiresQuery() const;
 
@@ -83,17 +83,17 @@ namespace network {
     SocketListener(int fd);
     virtual ~SocketListener();
 
-    // shutdown() stops the socket from accepting further connections
+    // shutdown() 让 socket 不再接受新连接
     void shutdown();
 
-    // accept() returns a new Socket object if there is a connection
-    // attempt in progress AND if the connection passes the filter
-    // if one is installed.  Otherwise, returns 0.
+    // accept() 如果有连接正在进来、且连接通过了过滤器
+    // （如果装了过滤器），就返回一个新的 Socket 对象。
+    // 否则返回 0。
     Socket* accept();
 
     virtual int getMyPort() = 0;
 
-    // setFilter() applies the specified filter to all new connections
+    // setFilter() 把指定的过滤器应用到所有新连接上
     void setFilter(ConnectionFilter* f) {filter = f;}
     int getFd() {return fd;}
 
@@ -102,8 +102,7 @@ namespace network {
 
     void listen(int fd);
 
-    // createSocket() should create a new socket of the correct class
-    // for the given file descriptor
+    // createSocket() 应该为给定的文件描述符创建正确类型的新 socket
     virtual Socket* createSocket(int fd) = 0;
 
   protected:

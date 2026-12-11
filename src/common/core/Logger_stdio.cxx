@@ -16,7 +16,7 @@
  * USA.
  */
 
-// -=- Logger_stdio.cxx - Logger instances for stderr and stdout
+// -=- Logger_stdio.cxx - 给 stderr 和 stdout 用的 Logger 实例
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>

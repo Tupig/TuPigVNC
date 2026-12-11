@@ -16,7 +16,7 @@
  * USA.
  */
 
-// -=- Logger_syslog - log to syslog
+// -=- Logger_syslog - 写日志到 syslog
 
 #ifndef __CORE_LOGGER_SYSLOG_H__
 #define __CORE_LOGGER_SYSLOG_H__

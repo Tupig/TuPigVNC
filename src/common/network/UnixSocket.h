@@ -17,14 +17,14 @@
  * USA.
  */
 
-// -=- UnixSocket.h - base-class for UNIX stream sockets.
-//     This header also defines the UnixListener class, used
-//     to listen for incoming socket connections over UNIX
+// -=- UnixSocket.h - UNIX 流 socket 的基类。
+// 这个头文件还定义了 UnixListener 类，用来
+// 监听 UNIX 上进来的 socket 连接
 //
-//     NB: Any file descriptors created by the UnixSocket or
-//     UnixListener classes are close-on-exec if the OS supports
-//     it.  UnixSockets initialised with a caller-supplied fd
-//     are NOT set to close-on-exec.
+// 注意：UnixSocket 和 UnixListener 类创建的
+// 文件描述符，在操作系统支持的情况下都是
+// close-on-exec 的。但用调用方传入的 fd
+// 初始化的 UnixSocket 不是 close-on-exec。
 
 #ifndef __NETWORK_UNIX_SOCKET_H__
 #define __NETWORK_UNIX_SOCKET_H__

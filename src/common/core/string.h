@@ -18,7 +18,7 @@
  */
 
 //
-// string.h - string utility functions
+// string.h - 字符串工具函数
 //
 
 #ifndef __CORE_STRING_H__
@@ -31,29 +31,29 @@
 
 namespace core {
 
-  // Formats according to printf(), with a dynamic allocation
+  // 按 printf() 的格式拼接，动态分配内存
   std::string format(const char *fmt, ...)
       __attribute__((__format__ (__printf__, 1, 2)));
   std::string vformat(const char *fmt, va_list ap)
       __attribute__((__format__ (__printf__, 1, 0)));
 
-  // Splits a string with the specified delimiter
+  // 按指定分隔符切分字符串
   std::vector<std::string> split(const char* src,
                                  const char delimiter);
 
-  // Conversion to and from a hex string
+  // 十六进制字符串的互转
 
   void binToHex(const uint8_t* in, size_t inlen, char* out, size_t outlen);
   std::string binToHex(const uint8_t* in, size_t inlen);
   bool hexToBin(const char* in, size_t inlen, uint8_t* out, size_t outlen);
   std::vector<uint8_t> hexToBin(const char* in, size_t inlen);
 
-  // Makes sure line endings are in a certain format
+  // 把换行符统一成指定格式
 
   std::string convertLF(const char* src, size_t bytes = (size_t)-1);
   std::string convertCRLF(const char* src, size_t bytes = (size_t)-1);
 
-  // Convertions between various Unicode formats
+  // 各种 Unicode 编码之间的互转
 
   size_t ucs4ToUTF8(unsigned src, char dst[5]);
   size_t utf8ToUCS4(const char* src, size_t max, unsigned* dst);
@@ -73,8 +73,8 @@ namespace core {
   bool isValidUTF16(const wchar_t* wstr, size_t units = (size_t)-1);
   bool isValidAscii(const char* str, size_t bytes = (size_t)-1);
 
-  // Convert a value to a string using the correct prefix to reduce
-  // the length of the string
+  // 把值转成字符串，用正确的前缀让字符串短一点
+  // 
 
   std::string siPrefix(long long value, const char *unit,
                        int precision=6);

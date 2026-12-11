@@ -16,7 +16,7 @@
  * USA.
  */
 
-// -=- Logger_stdio - standard output logger instances
+// -=- Logger_stdio - 标准输出 logger 实例
 
 #ifndef __CORE_LOGGER_STDIO_H__
 #define __CORE_LOGGER_STDIO_H__

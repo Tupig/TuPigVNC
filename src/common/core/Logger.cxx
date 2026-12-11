@@ -16,7 +16,7 @@
  * USA.
  */
 
-// -=- Logger.cxx - support for the Logger and LogWriter classes
+// -=- Logger.cxx - Logger 和 LogWriter 类的支持代码
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
@@ -40,16 +40,14 @@ Logger::Logger(const char* name)
 }
 
 Logger::~Logger() {
-  // *** Should remove this logger here!
+  // *** 这个 logger 这里应该去掉！
 }
 
 void Logger::write(int level, const char *logname, const char* format,
                    va_list ap)
 {
-  // - Format the supplied data, and pass it to the
-  //   actual log_message function
-  //   The log level is included as a hint for loggers capable of representing
-  //   different log levels in some way.
+  // 先把传进来的数据格式化好，再交给真正的 log_message 函数。
+  // 日志级别也会一起传过去，供那些能按级别做不同展示的 logger 参考。
   char buf1[4096];
   vsnprintf(buf1, sizeof(buf1)-1, format, ap);
   buf1[sizeof(buf1)-1] = 0;

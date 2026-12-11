@@ -18,7 +18,7 @@
  */
 
 //
-// time.h - time helper functions
+// time.h - 时间辅助函数
 //
 
 #ifndef __CORE_TIME_H__
@@ -30,28 +30,28 @@ struct timeval;
 
 namespace core {
 
-  // secsToMillis() turns seconds into milliseconds, capping the value so it
-  //   can't wrap round and become -ve
+  // secsToMillis() 把秒换成毫秒，并且会截断，避免
+  //   回绕之后变成负数
   inline int secsToMillis(int secs) {
     return (secs < 0 || secs > (INT_MAX/1000) ? INT_MAX : secs * 1000);
   }
 
-  // Returns time elapsed between two moments in milliseconds.
+  // 返回两个时间点之间过去了多少毫秒。
   unsigned msBetween(const struct timeval *first,
                      const struct timeval *second);
 
-  // Returns time elapsed since given moment in milliseconds.
+  // 返回从指定时间点到现在过去了多少毫秒。
   unsigned msSince(const struct timeval *then);
 
-  // Returns time until the given moment in milliseconds.
+  // 返回距离指定时间点还有多少毫秒。
   unsigned msUntil(const struct timeval *then);
 
-  // Returns true if first happened before seconds
+  // 如果 first 发生在 second 之前就返回 true
   bool isBefore(const struct timeval *first,
                 const struct timeval *second);
 
-  // Returns a new timeval a specified number of milliseconds later than
-  // the given timeval
+  // 返回一个新的 timeval，比给定的时间点晚
+  // 指定毫秒数
   struct timeval addMillis(struct timeval inTime, int millis);
 }
 

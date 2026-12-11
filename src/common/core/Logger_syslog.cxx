@@ -16,7 +16,7 @@
  * USA.
  */
 
-// -=- Logger_syslog.cxx - Logger instance for a syslog
+// -=- Logger_syslog.cxx - 写 syslog 的 Logger 实例
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
@@ -45,7 +45,7 @@ Logger_Syslog::~Logger_Syslog()
 
 void Logger_Syslog::write(int level, const char *logname, const char *message)
 {
-  // Convert our priority level into syslog level
+  // 把我们的优先级换算成 syslog 的级别
   int priority;
   if (level >= LogWriter::LEVEL_DEBUG) {
     priority = LOG_DEBUG;

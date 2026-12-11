@@ -16,7 +16,7 @@
  * USA.
  */
 
-// core::Rect and core::Point structures
+// core::Rect 和 core::Point 结构体
 
 #ifndef __CORE_RECT_INCLUDED__
 #define __CORE_RECT_INCLUDED__
@@ -27,12 +27,10 @@ namespace core {
 
   // core::Point
   //
-  // Represents a point in 2D space, by X and Y coordinates.
-  // Can also be used to represent a delta, or offset, between
-  // two Points.
-  // Functions are provided to allow Points to be compared for
-  // equality and translated by a supplied offset.
-  // Functions are also provided to negate offset Points.
+  // 表示二维空间里的一个点，用 X、Y 坐标描述。
+  // 也可以用来表示两个 Point 之间的差（偏移）。
+  // 提供了比较两个 Point 是否相等、以及按偏移量平移的函数。
+  // 另外还有对偏移量取反的函数。
 
   struct Point {
     Point() : x(0), y(0) {}
@@ -53,14 +51,10 @@ namespace core {
 
   // core::Rect
   //
-  // Represents a rectangular region defined by its top-left (tl)
-  // and bottom-right (br) Points.
-  // Rects may be compared for equality, checked to determine whether
-  // or not they are empty, cleared (made empty), or intersected with
-  // one another.  The bounding rectangle of two existing Rects
-  // may be calculated, as may the area of a Rect.
-  // Rects may also be translated, in the same way as Points, by
-  // an offset specified in a Point structure.
+  // 表示一块矩形区域，用左上角（tl）和右下角（br）两个点定义。
+  // 可以比较两个矩形是否相等，判断是否为空，清空，以及求交集。
+  // 能算出两个已有矩形的包围矩形，也能算出一个矩形的面积。
+  // 还支持像 Point 那样按偏移量平移。
 
   struct Rect {
     Rect() {}

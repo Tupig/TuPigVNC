@@ -51,7 +51,7 @@ using namespace network;
 
 static core::LogWriter vlog("Socket");
 
-// -=- Socket initialisation
+// -=- Socket 初始化
 static bool socketsInitialised = false;
 void network::initSockets() {
   if (socketsInitialised)
@@ -150,7 +150,7 @@ void Socket::cork(bool enable)
   outstream->cork(enable);
 }
 
-// Was there a "?" in the ConnectionFilter used to accept this Socket?
+// 接受这个 Socket 时，ConnectionFilter 里是不是有「?」
 void Socket::setRequiresQuery()
 {
   queryConnection = true;
@@ -164,7 +164,7 @@ bool Socket::requiresQuery() const
 void Socket::setFd(int fd)
 {
 #ifndef WIN32
-  // - By default, close the socket on exec()
+  // - 默认情况下，exec() 时关掉 socket
   fcntl(fd, F_SETFD, FD_CLOEXEC);
 #endif
 
@@ -205,12 +205,12 @@ void SocketListener::shutdown()
 Socket* SocketListener::accept() {
   int new_sock = -1;
 
-  // Accept an incoming connection
+  // 接受一个进来的连接
   if ((new_sock = ::accept(fd, nullptr, nullptr)) < 0)
     throw core::socket_error(_("Failed to accept new connection"),
                              errorNumber);
 
-  // Create the socket object & check connection is allowed
+  // 创建 socket 对象，并检查这个连接是否被允许
   Socket* s = createSocket(new_sock);
   if (filter && !filter->verifyConnection(s)) {
     delete s;
@@ -222,7 +222,7 @@ Socket* SocketListener::accept() {
 
 void SocketListener::listen(int sock)
 {
-  // - Set it to be a listening socket
+  // - 把它设成监听 socket
   if (::listen(sock, 5) < 0) {
     int e = errorNumber;
     closesocket(sock);

@@ -176,7 +176,7 @@ namespace core {
     const char* in;
     size_t in_len;
 
-    // Compute output size
+    // 算出输出长度
     sz = 0;
     in = src;
     in_len = bytes;
@@ -195,10 +195,10 @@ namespace core {
       in_len--;
     }
 
-    // Reserve space
+    // 预分配空间
     out.reserve(sz);
 
-    // And convert
+    // 开始转换
     in = src;
     in_len = bytes;
     while ((in_len > 0) && (*in != '\0')) {
@@ -226,7 +226,7 @@ namespace core {
     const char* in;
     size_t in_len;
 
-    // Compute output size
+    // 算出输出长度
     sz = 0;
     in = src;
     in_len = bytes;
@@ -245,10 +245,10 @@ namespace core {
       in_len--;
     }
 
-    // Reserve space
+    // 预分配空间
     out.reserve(sz);
 
-    // And convert
+    // 开始转换
     in = src;
     in_len = bytes;
     while ((in_len > 0) && (*in != '\0')) {
@@ -324,7 +324,7 @@ namespace core {
       *dst = *src & 0x07;
       count = 3;
     } else {
-      // Invalid sequence, consume all continuation characters
+      // 非法序列，把后续的延续字节全部吃掉
       src++;
       max--;
       while ((max-- > 0) && ((*src++ & 0xc0) == 0x80))
@@ -338,7 +338,7 @@ namespace core {
     while (count--) {
       consumed++;
 
-      // Invalid or truncated sequence?
+      // 非法或被截断的序列？
       if ((max == 0) || ((*src & 0xc0) != 0x80)) {
         *dst = 0xfffd;
         return consumed;
@@ -351,7 +351,7 @@ namespace core {
       max--;
     }
 
-    // UTF-16 surrogate code point?
+    // 是 UTF-16 代理区码点吗？
     if ((*dst >= 0xd800) && (*dst < 0xe000))
       *dst = 0xfffd;
 
@@ -388,7 +388,7 @@ namespace core {
     if (*src & 0x0400) {
       size_t consumed;
 
-      // Invalid sequence, consume all continuation characters
+      // 非法序列，把后续的延续字节全部吃掉
       consumed = 0;
       while ((max > 0) && (*src & 0x0400)) {
         src++;
@@ -402,7 +402,7 @@ namespace core {
     *dst = *src++;
     max--;
 
-    // Invalid or truncated sequence?
+    // 非法或被截断的序列？
     if ((max == 0) || ((*src & 0xfc00) != 0xdc00)) {
       *dst = 0xfffd;
       return 1;
@@ -421,7 +421,7 @@ namespace core {
     const char* in;
     size_t in_len;
 
-    // Compute output size
+    // 算出输出长度
     sz = 0;
     in = src;
     in_len = bytes;
@@ -432,10 +432,10 @@ namespace core {
       in_len--;
     }
 
-    // Reserve space
+    // 预分配空间
     out.reserve(sz);
 
-    // And convert
+    // 开始转换
     in = src;
     in_len = bytes;
     while ((in_len > 0) && (*in != '\0')) {
@@ -456,7 +456,7 @@ namespace core {
     const char* in;
     size_t in_len;
 
-    // Compute output size
+    // 算出输出长度
     sz = 0;
     in = src;
     in_len = bytes;
@@ -470,10 +470,10 @@ namespace core {
       sz++;
     }
 
-    // Reserve space
+    // 预分配空间
     out.reserve(sz);
 
-    // And convert
+    // 开始转换
     in = src;
     in_len = bytes;
     while ((in_len > 0) && (*in != '\0')) {
@@ -501,7 +501,7 @@ namespace core {
     const wchar_t* in;
     size_t in_len;
 
-    // Compute output size
+    // 算出输出长度
     sz = 0;
     in = src;
     in_len = units;
@@ -517,10 +517,10 @@ namespace core {
       sz += ucs4ToUTF8(ucs, buf);
     }
 
-    // Reserve space
+    // 预分配空间
     out.reserve(sz);
 
-    // And convert
+    // 开始转换
     in = src;
     in_len = units;
     while ((in_len > 0) && (*in != '\0')) {
@@ -547,7 +547,7 @@ namespace core {
     const char* in;
     size_t in_len;
 
-    // Compute output size
+    // 算出输出长度
     sz = 0;
     in = src;
     in_len = bytes;
@@ -563,10 +563,10 @@ namespace core {
       sz += ucs4ToUTF16(ucs, buf);
     }
 
-    // Reserve space
+    // 预分配空间
     out.reserve(sz);
 
-    // And convert
+    // 开始转换
     in = src;
     in_len = bytes;
     while ((in_len > 0) && (*in != '\0')) {
@@ -593,7 +593,7 @@ namespace core {
     const char* in;
     size_t in_len;
 
-    // Compute output size
+    // 算出输出长度
     sz = 0;
     in = src;
     in_len = bytes;
@@ -607,10 +607,10 @@ namespace core {
       sz++;
     }
 
-    // Reserve space
+    // 预分配空间
     out.reserve(sz);
 
-    // And convert
+    // 开始转换
     in = src;
     in_len = bytes;
     while (in_len > 0 && *in != '\0') {

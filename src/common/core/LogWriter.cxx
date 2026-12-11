@@ -16,7 +16,7 @@
  * USA.
  */
 
-// -=- LogWriter.cxx - client-side logging interface
+// -=- LogWriter.cxx - 客户端日志接口
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
@@ -40,7 +40,7 @@ LogWriter::LogWriter(const char* name)
 }
 
 LogWriter::~LogWriter() {
-  // *** Should remove this logger here!
+  // *** 这个 logger 这里应该去掉！
 }
 
 void LogWriter::setLog(Logger *logger) {
@@ -53,7 +53,7 @@ void LogWriter::setLevel(int level) {
 
 void
 LogWriter::listLogWriters(int /*width*/) {
-  // *** make this respect width...
+  // *** 宽度这里还得处理……
   LogWriter* current = log_writers;
   fprintf(stderr, "  ");
   while (current) {

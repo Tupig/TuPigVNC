@@ -17,7 +17,7 @@
  * USA.
  */
 
-// -=- Timer.cxx
+// -=- Timer.cxx - 定时器
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
@@ -47,7 +47,7 @@ int Timer::checkTimeouts() {
   if (pending.empty())
     return -1;
 
-  // Convoluted logic to handle changes to the list as we iterate
+  // 一边遍历一边改列表，逻辑有点绕
 
   gettimeofday(&start, nullptr);
   for (Timer* timer : pending) {
@@ -57,11 +57,11 @@ int Timer::checkTimeouts() {
   }
 
   for (Timer* timer : ready) {
-    // Still alive?
+    // 还活着吗？
     if (std::find(pending.begin(), pending.end(), timer) == pending.end())
       continue;
 
-    // Changed timeout?
+    // 超时时间变了吗？
     if (!timer->isBefore(start))
       continue;
 
@@ -85,10 +85,10 @@ int Timer::getNextTimeout() {
 
   if (toWait > pending.front()->timeoutMs) {
     if (toWait - pending.front()->timeoutMs < 1000) {
-      // We're getting a weird jitter from gettimeofday()
+      // gettimeofday() 抖得有点怪
       return toWait;
     }
-    // Time has jumped backwards!
+    // 时间往回跳了！
     pending.front()->dueTime = now;
     toWait = 0;
   }
@@ -134,8 +134,7 @@ void Timer::repeat(int timeoutMs_) {
 
   dueTime = addMillis(lastDueTime, timeoutMs);
   if (isBefore(now)) {
-    // Time has jumped forwards, or we're not getting enough
-    // CPU time for the timers
+    // 时间往前跳了，要么就是定时器拿不到足够的 CPU 时间
     dueTime = now;
   }
 

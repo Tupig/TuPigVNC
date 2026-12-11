@@ -16,7 +16,7 @@
  * USA.
  */
 
-// -=- Logger.h - The Logger class.
+// -=- Logger.h - Logger 类。
 
 #ifndef __CORE_LOGGER_H__
 #define __CORE_LOGGER_H__
@@ -24,35 +24,34 @@
 #include <stdarg.h>
 #include <stdio.h>
 
-// Each log writer instance has a unique textual name,
-// and is attached to a particular Logger instance and
-// is assigned a particular log level.
+// 每个日志写入器实例都有自己唯一的文本名，
+// 挂到某个 Logger 实例上，并会被分配一个特定的日志级别。
 
 namespace core {
 
   class Logger {
   public:
 
-    // -=- Create / Destroy a logger
+    // -=- 创建 / 销毁 logger
 
     Logger(const char* name);
     virtual ~Logger();
 
-    // -=- Get the name of a logger
+    // -=- 取 logger 的名字
 
     const char *getName() {return m_name;}
 
-    // -=- Write data to a log
+    // -=- 向日志写数据
 
     virtual void write(int level, const char *logname, const char *text) = 0;
     void write(int level, const char *logname, const char* format, va_list ap)
         __attribute__((__format__ (__printf__, 4, 0)));
 
-    // -=- Register a logger
+    // -=- 注册 logger
 
     void registerLogger();
 
-    // -=- CLASS FIELDS & FUNCTIONS
+    // -=- 类字段与函数
 
     static Logger* loggers;
 

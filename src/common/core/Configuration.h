@@ -17,29 +17,24 @@
  * USA.
  */
 
-// -=- Configuration.h
+// -=- Configuration.h - 配置参数体系
 //
-// This header defines a set of classes used to represent configuration
-// parameters of different types.  Instances of the different parameter
-// types are associated with instances of the Configuration class, and
-// are each given a unique name.  The Configuration class provides a
-// generic API through which parameters may be located by name and their
-// value set, thus removing the need to write platform-specific code.
-// Simply defining a new parameter and associating it with a Configuration
-// will allow it to be configured by the user.
+// 这个头文件定义了一组类，用来表示不同类型的配置参数。每种参数
+// 类型的实例都挂到某个 Configuration 实例上，各自有一个唯一的名字。
+// Configuration 类提供一套通用 API：按名字找到参数、设置它的值，
+// 这样就不用为每个平台写专门的代码。只要定义一个新参数并挂到
+// Configuration 上，用户就能配置它了。
 //
-// If no Configuration is specified when creating a Parameter, then the
-// global Configuration will be assumed.
+// 创建 Parameter 时如果没指定 Configuration，就默认用全局的那个。
 //
-// Configurations can be "chained" into groups.  Each group has a root
-// Configuration, a pointer to which should be passed to the constructors
-// of the other group members.  set() and get() operations called on the
-// root will iterate through all of the group's members.
+// Configuration 可以「串」成组。每个组有一个根 Configuration，构造
+// 组里其他成员时要把这个根的指针传进去。在根上调用 set() 和 get()
+// 会遍历组里所有成员。
 //
-// NB: On platforms that support Threading, locking is performed to protect
-//     complex parameter types from concurrent access (e.g. strings).
-// NB: NO LOCKING is performed when linking Configurations to groups
-//     or when adding Parameters to Configurations.
+// 注意：支持多线程的平台上会加锁，保护复杂参数类型（比如字符串）
+//     不被并发访问。
+// 注意：把 Configuration 串成组、或者往 Configuration 里加 Parameter
+//     时，不加锁。
 
 #ifndef __CORE_CONFIGURATION_H__
 #define __CORE_CONFIGURATION_H__
@@ -56,47 +51,46 @@ namespace core {
 
   class Parameter;
 
-  // -=- Configuration
-  //     Class used to access parameters.
+  // -=- Configuration（配置）
+  //     用来访问参数的类。
 
   class Configuration {
   public:
-    // - Create a new Configuration object
+    // - 新建一个 Configuration 对象
     Configuration() {}
 
-    // - Set named parameter to value
+    // - 把指定名字的参数设成给定值
     bool set(const char* param, const char* value, bool immutable=false);
 
-    // - Get named parameter
+    // - 取指定名字的参数
     Parameter* get(const char* param);
 
-    // - List the parameters of this Configuration group
+    // - 列出这个 Configuration 组里的所有参数
     void list(int width=79, int nameWidth=10);
 
-    // - Remove a parameter from this Configuration group
+    // - 从这个 Configuration 组里删掉一个参数
     bool remove(const char* param);
 
     // - handleArg
-    //   Parse a command line argument into a parameter, returning how
-    //   many arguments were consumed
+    // 把一个命令行参数解析进参数对象，返回用掉了
+    // 几个参数
     int handleArg(int argc, char* argv[], int index);
 
 
-    // - Iterate over all parameters
+    // - 遍历所有参数
     std::list<Parameter*>::iterator begin() { return params.begin(); }
     std::list<Parameter*>::iterator end() { return params.end(); }
 
-    // - Returns the number of parameters
+    // - 返回参数个数
     int size() { return params.size(); }
 
-    // - Get the Global Configuration object
-    //   NB: This call does NOT lock the Configuration system.
-    //       ALWAYS ensure that if you have ANY global Parameters,
-    //       then they are defined as global objects, to ensure that
-    //       global() is called when only the main thread is running.
+    // - 取全局 Configuration 对象
+    //   注意：这个调用不给 Configuration 系统加锁。
+    //        只要有全局参数，就一定要把它们定义成全局对象，
+    //        保证 global() 是在只有主线程在跑的时候被调用。
     static Configuration* global();
 
-    // - Container for process-wide Global parameters
+    // - 存放进程级全局参数的容器
     static bool setParam(const char* param, const char* value, bool immutable=false) {
       return global()->set(param, value, immutable);
     }
@@ -114,16 +108,15 @@ namespace core {
   private:
     friend class Parameter;
 
-    // - List of Parameters
+    // - 参数列表
     std::list<Parameter*> params;
 
-    // The process-wide, Global Configuration object
+    // 进程级全局 Configuration 对象
     static Configuration* global_;
   };
 
-  // -=- Parameter
-  //     Configuration parameter base-class.
-
+  // -=- Parameter（参数）
+  //     配置参数的基类。
   class Parameter {
   protected:
     Parameter(const char* name_, const char* desc_);
@@ -218,9 +211,9 @@ namespace core {
     bool operator==(const std::string& other) const;
     bool operator!=(const char* other) const;
     bool operator!=(const std::string& other) const;
-    // operator const char*() omitted on purpose to force usage of above
-    // comparison operators
-  protected:
+
+    // 故意不提供 operator const char*()，逼调用方用上面的
+    // 比较运算符
     std::string value;
     std::string def_value;
     std::set<std::string> enums;
@@ -315,8 +308,8 @@ namespace core {
     bool operator==(const std::string& other) const;
     bool operator!=(const char* other) const;
     bool operator!=(const std::string& other) const;
-    // operator const char*() omitted on purpose to force usage of above
-    // comparison operators
+    // 故意不提供 operator const char*()，逼调用方用上面的
+    // 比较运算符
   protected:
     std::string value;
   };

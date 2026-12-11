@@ -40,7 +40,7 @@ using namespace network;
 
 static core::LogWriter vlog("UnixSocket");
 
-// -=- UnixSocket
+// -=- UnixSocket（UNIX 流 socket）
 
 UnixSocket::UnixSocket(int sock) : Socket(sock)
 {
@@ -56,12 +56,12 @@ UnixSocket::UnixSocket(const char *path)
     throw core::socket_error(_("UNIX socket path is too long"),
                              ENAMETOOLONG);
 
-  // - Create a socket
+  // - 创建 socket
   sock = socket(AF_UNIX, SOCK_STREAM, 0);
   if (sock == -1)
     throw core::socket_error(_("Failed to create socket"), errno);
 
-  // - Attempt to connect
+  // - 尝试连接
   memset(&addr, 0, sizeof(addr));
   addr.sun_family = AF_UNIX;
   strcpy(addr.sun_path, path);
@@ -82,8 +82,8 @@ const char* UnixSocket::getPeerAddress() {
   static struct sockaddr_un addr;
   socklen_t salen;
 
-  // AF_UNIX only has a single address (the server side).
-  // Unfortunately we don't know which end we are, so we'll have to
+  // AF_UNIX 只有一个地址（服务端那一侧）。
+  // 可惜我们不知道自己是哪一端，只好
   // test a bit.
 
   salen = sizeof(addr);
@@ -104,7 +104,7 @@ const char* UnixSocket::getPeerAddress() {
   if (salen > offsetof(struct sockaddr_un, sun_path))
     return addr.sun_path;
 
-  // socketpair() will create unnamed sockets
+  // socketpair() 会创建没有名字的 socket
 
   return _("(unnamed UNIX socket)");
 }
@@ -123,14 +123,14 @@ UnixListener::UnixListener(const char *path, int mode)
     throw core::socket_error(_("UNIX socket path is too long"),
                              ENAMETOOLONG);
 
-  // - Create a socket
+  // - 创建 socket
   if ((fd = socket(AF_UNIX, SOCK_STREAM, 0)) < 0)
     throw core::socket_error(_("Failed to create socket"), errno);
 
-  // - Delete existing socket (ignore result)
+  // - 删掉已有的 socket 文件（忽略结果）
   unlink(path);
 
-  // - Attempt to bind to the requested path
+  // - 尝试绑定到请求的路径
   memset(&addr, 0, sizeof(addr));
   addr.sun_family = AF_UNIX;
   strcpy(addr.sun_path, path);
@@ -143,7 +143,7 @@ UnixListener::UnixListener(const char *path, int mode)
     throw core::socket_error(_("Failed to set socket address"), err);
   }
 
-  // - Set socket mode
+  // - 设置 socket 模式
   if (chmod(path, mode) < 0) {
     err = errno;
     close(fd);

@@ -16,14 +16,14 @@
  * USA.
  */
 
-// -=- TcpSocket.h - base-class for TCP stream sockets.
-//     This header also defines the TcpListener class, used
-//     to listen for incoming socket connections over TCP
+// -=- TcpSocket.h - TCP 流 socket 的基类。
+// 这个头文件还定义了 TcpListener 类，用来
+// 监听 TCP 上进来的 socket 连接
 //
-//     NB: Any file descriptors created by the TcpSocket or
-//     TcpListener classes are close-on-exec if the OS supports
-//     it.  TcpSockets initialised with a caller-supplied fd
-//     are NOT set to close-on-exec.
+// 注意：TcpSocket 和 TcpListener 类创建的
+// 文件描述符，在操作系统支持的情况下都是
+// close-on-exec 的。但用调用方传入的 fd
+// 初始化的 TcpSocket 不是 close-on-exec。
 
 #ifndef __NETWORK_TCP_SOCKET_H__
 #define __NETWORK_TCP_SOCKET_H__
@@ -42,12 +42,12 @@
 #include <list>
 #include <string>
 
-/* Tunnelling support. */
+/* 隧道支持。 */
 #define TUNNEL_PORT_OFFSET 5500
 
 namespace network {
 
-  /* Tunnelling support. */
+  /* 隧道支持。 */
   int findFreeTcpPort (void);
 
   void getHostAndPort(const char* hi, std::string* host,

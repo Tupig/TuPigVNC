@@ -17,7 +17,7 @@
  * USA.
  */
 
-// Region class wrapper around pixman's region operations
+// Region 类，包在 pixman 的 region 操作外面
 
 #ifndef __CORE_REGION_INCLUDED__
 #define __CORE_REGION_INCLUDED__
@@ -35,9 +35,9 @@ namespace core {
 
   class Region {
   public:
-    // Create an empty region
+    // 创建一个空区域
     Region();
-    // Create a rectangular region
+    // 创建一个矩形区域
     Region(const Rect& r);
 
     Region(const Region& r);
@@ -45,7 +45,7 @@ namespace core {
 
     ~Region();
 
-    // the following methods alter the region in place:
+    // 下面这些方法会就地修改区域：
 
     void clear();
     void reset(const Rect& r);
@@ -55,7 +55,7 @@ namespace core {
     void assign_union(const Region& r);
     void assign_subtract(const Region& r);
 
-    // the following three operations return a new region:
+    // 下面这三个操作会返回一个新区域：
 
     Region intersect(const Region& r) const
       __attribute__ ((warn_unused_result));
