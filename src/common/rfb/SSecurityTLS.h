@@ -32,8 +32,8 @@
 
 #include <gnutls/gnutls.h>
 
-/* In GnuTLS 3.6.0 DH parameter generation was deprecated. RFC7919 is used instead.
- * GnuTLS before 3.6.0 doesn't know about RFC7919 so we will have to import it.
+// GnuTLS 3.6.0 里 DH 参数生成被废弃了，改用 RFC7919。
+// 3.6.0 之前的 GnuTLS 不认识 RFC7919，所以得我们自己导入。
  */
 #if GNUTLS_VERSION_NUMBER < 0x030600
 #define SSECURITYTLS__USE_DEPRECATED_DH

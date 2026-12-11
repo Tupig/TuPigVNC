@@ -17,11 +17,10 @@
  */
 
 //
-// Blacklist.h - Handling of black-listed entities.
-// Just keeps a table mapping strings to timing information, including
-// how many times the entry has been black-listed and when to next
-// put it on probation (e.g. allow a connection in from the host, and
-// re-blacklist it if that fails). 
+// Blacklist.h - 处理被拉黑的实体。
+// 就是维护一张表，把字符串映射到时间信息，包括这个条目被拉黑过
+// 多少次，以及下次什么时候该给它「缓刑」（比如允许这台主机连进来，
+// 失败了就重新拉黑）。
 //
 
 #ifndef __RFB_BLACKLIST_H__
@@ -37,25 +36,22 @@ namespace rfb {
   //
   // -=- Blacklist handler
   //
-  // Parameters include a threshold after which to blacklist the named
-  // host, and a timeout after which to re-consider them.
+// 参数包括一个阈值和一个超时。超过阈值就把该主机拉黑，
+// 超时之后重新考虑它。
   //
-  // Threshold means that isBlackmarked can be called that number of times
-  // before it will return true.
+// 阈值的意思是：isBlackmarked 被调这么多次之后才开始返回 true。
   //
-  // Timeout means that after that many seconds, the next call to isBlackmarked
-  // will return false.  At the same time, the timeout is doubled, so that the
-  // next calls will fail, until the timeout expires again or clearBlackmark is
-  // called.
+// 超时的意思是：过了这么多秒之后，下一次 isBlackmarked 会返回 false。
+// 同时超时时间翻倍，所以后面几次调用还会失败，直到超时再次到期，
+// 或者 clearBlackmark 被调用。
   //
-  // When clearBlackMark is called, the corresponding entry is completely
-  // removed, causing the next isBlackmarked call to return false.
+// 调 clearBlackMark 时，对应条目会被彻底删掉，于是下一次
+// isBlackmarked 调用就返回 false。
 
-  // KNOWN BUG:  Client can keep making rejected requests, thus increasing
-  // their timeout.  If client does this for 30 years, timeout may wrap round
-  // to a very small value again.
+// 已知 bug：客户端可以一直发被拒的请求，把超时越推越长。要是这么
+// 干上 30 年，超时可能会绕回来变成一个很小的值。
 
-  // THIS CLASS IS NOT THREAD-SAFE!
+// 这个类**不是**线程安全的！
 
   class Blacklist {
   public:

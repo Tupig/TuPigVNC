@@ -31,7 +31,7 @@ namespace rfb {
   public:
     SecurityServer(void) : Security(secTypes) {}
 
-    /* Create server side SSecurity class instance */
+// 创建服务端侧的 SSecurity 类实例
     SSecurity* GetSSecurity(SConnection* sc, uint32_t secType);
 
     static core::EnumListParameter secTypes;

@@ -71,7 +71,7 @@ bool CSecurityVeNCrypt::processMsg()
   rdr::InStream* is = cc->getInStream();
   rdr::OutStream* os = cc->getOutStream();
 
-  /* get major, minor versions, send what we can support (or 0.0 for can't support it) */
+    // 取主版本号和次版本号，发我们支持的（不支持就发 0.0）
   if (!haveRecvdMajorVersion) {
     if (!is->hasData(1))
       return false;
@@ -88,12 +88,12 @@ bool CSecurityVeNCrypt::processMsg()
     haveRecvdMinorVersion = true;
   }
 
-  /* major version in upper 8 bits and minor version in lower 8 bits */
+    // 主版本号在高 8 位，次版本号在低 8 位
   uint16_t Version = (((uint16_t) majorVersion) << 8) |
                       ((uint16_t) minorVersion);
   
   if (!haveSentVersion) {
-    /* Currently we don't support former VeNCrypt 0.1 */
+    // 目前不支持早期的 VeNCrypt 0.1
     if (Version >= 0x0002) {
       majorVersion = 0;
       minorVersion = 2;
@@ -101,7 +101,7 @@ bool CSecurityVeNCrypt::processMsg()
       os->writeU8(minorVersion);
       os->flush();
     } else {
-      /* Send 0.0 to indicate no support */
+    // 发 0.0 表示不支持
       majorVersion = 0;
       minorVersion = 0;
       os->writeU8(0);
@@ -114,7 +114,7 @@ bool CSecurityVeNCrypt::processMsg()
      haveSentVersion = true;
   }
 
-  /* Check that the server is OK */
+    // 检查服务端没问题
   if (!haveAgreedVersion) {
     if (!is->hasData(1))
       return false;
@@ -126,7 +126,7 @@ bool CSecurityVeNCrypt::processMsg()
     haveAgreedVersion = true;
   }
   
-  /* get a number of types */
+    // 取类型数量
   if (!haveNumberOfTypes) {
     if (!is->hasData(1))
       return false;
@@ -142,7 +142,7 @@ bool CSecurityVeNCrypt::processMsg()
   }
 
   if (haveNumberOfTypes) {
-    /* read in the types possible */
+    // 读入可能的类型
     if (!haveListOfTypes) {
       if (!is->hasData(4 * nAvailableTypes))
         return false;
@@ -157,7 +157,7 @@ bool CSecurityVeNCrypt::processMsg()
       haveListOfTypes = true;
     }
 
-    /* make a choice and send it to the server, meanwhile set up the stack */
+    // 挑一个发给服务端，同时把栈搭好
     if (!haveChosenType) {
       chosenType = secTypeInvalid;
       uint8_t i;
@@ -165,7 +165,7 @@ bool CSecurityVeNCrypt::processMsg()
 
       secTypes = security->GetEnabledExtSecTypes();
 
-      /* Honor server's security type order */
+    // 尊重服务端的安全类型顺序
       for (i = 0; i < nAvailableTypes; i++) {
         if (std::find(secTypes.begin(), secTypes.end(),
                       availableTypes[i]) != secTypes.end()) {
@@ -174,7 +174,7 @@ bool CSecurityVeNCrypt::processMsg()
         }
       }
 
-      /* Set up the stack according to the chosen type: */
+    // 按选定的类型把栈搭好：
       if (chosenType == secTypeInvalid || chosenType == secTypeVeNCrypt)
         throw protocol_error(_("No valid VeNCrypt sub-type"));
 
@@ -183,7 +183,7 @@ bool CSecurityVeNCrypt::processMsg()
 
       csecurity = security->GetCSecurity(cc, chosenType);
 
-      /* send chosen type to server */
+    // 把选定的类型发给服务端
       os->writeU32(chosenType);
       os->flush();
 

@@ -54,8 +54,7 @@ DecodeManager::DecodeManager(CConnection *conn_) :
     cpuCount = 1;
   } else {
     vlog.info(_("Detected %d CPU core(s)"), (int)cpuCount);
-    // No point creating more threads than this, they'll just end up
-    // wasting CPU fighting for locks
+// 线程开得比这个还多没意义，只是白白浪费 CPU 抢锁
     if (cpuCount > 4)
       cpuCount = 4;
   }
@@ -63,8 +62,8 @@ DecodeManager::DecodeManager(CConnection *conn_) :
   vlog.info(_("Creating %d decoder thread(s)"), (int)cpuCount);
 
   while (cpuCount--) {
-    // Twice as many possible entries in the queue as there
-    // are worker threads to make sure they don't stall
+// 队列的容量开成工作线程数的两倍，
+// 免得它们卡住
     freeBuffers.push_back(new rdr::MemOutStream());
     freeBuffers.push_back(new rdr::MemOutStream());
 
@@ -118,15 +117,14 @@ bool DecodeManager::decodeRect(const core::Rect& r, int encoding,
 
     decoder = decoders[encoding];
 
-    // Wait for an available memory buffer
+    // 等一个可用的内存缓冲
     std::unique_lock<std::mutex> lock(queueMutex);
 
-    // FIXME: Should we return and let other things run here?
+    // FIXME: 是不是该先返回，让别的事情跑起来？
     while (freeBuffers.empty())
       producerCond.wait(lock);
 
-    // Don't pop the buffer as we don't know if we'll finish filling it
-    // in a single round
+    // 先别把这个缓冲取走，因为不确定一轮能不能填完
     bufferStream = freeBuffers.front();
     bufferStream->clear();
 
@@ -149,10 +147,10 @@ bool DecodeManager::decodeRect(const core::Rect& r, int encoding,
     assert(partialEntry->pb == pb);
   }
 
-  // First check if any thread has encountered a problem
+    // 先看看有没有线程出了岔子
   throwThreadException();
 
-  // Read the rect
+    // 读这个矩形
   if (!partialEntry->decoder->readRect(
         partialEntry->rect, conn->getInStream(), conn->server,
         partialEntry->bufferStream))
@@ -169,19 +167,17 @@ bool DecodeManager::decodeRect(const core::Rect& r, int encoding,
   equiv = 12 + r.area() * (conn->server.pf().bpp/8);
   stats[encoding].equivalent += equiv;
 
-  // Then try to put it on the queue
+    // 然后试着放进队列
 
   std::unique_lock<std::mutex> lock(queueMutex);
 
-  // The workers add buffers to the end so it's safe to assume
-  // the front is still the same buffer
+    // 工作线程是往队尾加的，所以可以放心假定队头还是同一个缓冲
   freeBuffers.pop_front();
 
   workQueue.push_back(partialEntry);
   partialEntry = nullptr;
 
-  // We only put a single entry on the queue so waking a single
-  // thread is sufficient
+    // 只往队列里放了一条，所以唤醒一个线程就够了
   consumerCond.notify_one();
 
   lock.unlock();
@@ -214,7 +210,7 @@ void DecodeManager::logStats()
   pixels = bytes = equivalent = 0;
 
   for (i = 0;i < (sizeof(stats)/sizeof(stats[0]));i++) {
-    // Did this class do anything at all?
+    // 这个类到底干活了吗？
     if (stats[i].rects == 0)
       continue;
 
@@ -307,7 +303,7 @@ void DecodeManager::DecodeThread::stop()
 
   stopRequested = true;
 
-  // We can't wake just this thread, so wake everyone
+    // 没法只唤醒这一个线程，那就全叫醒
   manager->consumerCond.notify_all();
 }
 
@@ -318,20 +314,20 @@ void DecodeManager::DecodeThread::worker()
   while (!stopRequested) {
     DecodeManager::QueueEntry *entry;
 
-    // Look for an available entry in the work queue
+    // 在任务队列里找一个空位
     entry = findEntry();
     if (entry == nullptr) {
-      // Wait and try again
+    // 等着再试一次
       manager->consumerCond.wait(lock);
       continue;
     }
 
-    // This is ours now
+    // 这个归我们了
     entry->active = true;
 
     lock.unlock();
 
-    // Do the actual decoding
+    // 干正事：解码
     try {
       entry->decoder->decodeRect(entry->rect, entry->bufferStream->data(),
                                  entry->bufferStream->length(),
@@ -344,15 +340,15 @@ void DecodeManager::DecodeThread::worker()
 
     lock.lock();
 
-    // Remove the entry from the queue and give back the memory buffer
+    // 把这一条从队列里摘掉，把内存缓冲还回去
     manager->freeBuffers.push_back(entry->bufferStream);
     manager->workQueue.remove(entry);
     delete entry;
 
-    // Wake the main thread in case it is waiting for a memory buffer
+    // 唤醒主线程，它可能正在等内存缓冲
     manager->producerCond.notify_one();
-    // This rect might have been blocking multiple other rects, so
-    // wake up every worker thread
+    // 这个矩形之前可能一直卡着别的矩形，所以把
+    // 所有工作线程都叫醒
     if (manager->workQueue.size() > 1)
       manager->consumerCond.notify_all();
   }
@@ -369,12 +365,11 @@ DecodeManager::QueueEntry* DecodeManager::DecodeThread::findEntry()
     return manager->workQueue.front();
 
   for (DecodeManager::QueueEntry* entry : manager->workQueue) {
-    // Another thread working on this?
+    // 另一个线程正在弄这块？
     if (entry->active)
       goto next;
 
-    // If this is an ordered decoder then make sure this is the first
-    // rectangle in the queue for that decoder
+    // 如果是有序解码器，得保证这是队列里那个解码器的第一个矩形
     if (entry->decoder->flags & DecoderOrdered) {
       for (DecodeManager::QueueEntry* entry2 : manager->workQueue) {
         if (entry2 == entry)
@@ -384,8 +379,7 @@ DecodeManager::QueueEntry* DecodeManager::DecodeThread::findEntry()
       }
     }
 
-    // For a partially ordered decoder we must ask the decoder for each
-    // pair of rectangles.
+    // 部分有序的解码器，必须对每一对矩形都问一遍
     if (entry->decoder->flags & DecoderPartiallyOrdered) {
       for (DecodeManager::QueueEntry* entry2 : manager->workQueue) {
         if (entry2 == entry)
@@ -403,7 +397,7 @@ DecodeManager::QueueEntry* DecodeManager::DecodeThread::findEntry()
       }
     }
 
-    // Check overlap with earlier rectangles
+    // 检查和前面的矩形有没有重叠
     if (!lockedRegion.intersect(entry->affectedRegion).is_empty())
       goto next;
 

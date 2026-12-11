@@ -15,11 +15,9 @@
  * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307,
  * USA.
  */
-// SSecurityVncAuth - legacy VNC authentication protocol.
-// The getPasswd call can be overridden if you wish to store
-// the VncAuth password in an implementation-specific place.
-// Otherwise, the password is read from a BinaryParameter
-// called Password.
+// SSecurityVncAuth - 老的 VNC 认证协议。
+// 想的话可以覆写 getPasswd 调用，把 VncAuth 密码存在自己实现相关的
+// 地方。否则密码是从一个叫 Password 的 BinaryParameter 里读的。
 
 #ifndef __RFB_SSECURITYVNCAUTH_H__
 #define __RFB_SSECURITYVNCAUTH_H__
@@ -35,8 +33,8 @@ namespace rfb {
 
   class VncAuthPasswdGetter {
   public:
-    // getVncAuthPasswd() fills buffer of given password and readOnlyPassword.
-    // If there was no read only password in the file, readOnlyPassword buffer is null.
+  // getVncAuthPasswd() 把给定的密码和 readOnlyPassword 填进缓冲。
+  // 文件里没有只读密码的话，readOnlyPassword 缓冲是 null。
     virtual void getVncAuthPasswd(std::string *password, std::string *readOnlyPassword)=0;
 
     virtual ~VncAuthPasswdGetter() { }

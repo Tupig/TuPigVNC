@@ -18,8 +18,7 @@
 
 // -=- ServerCore.cxx
 
-// This header will define the Server interface, from which ServerMT and
-// ServerST will be derived.
+// 这个头文件定义 Server 接口，ServerMT 和 ServerST 都从它派生。
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>

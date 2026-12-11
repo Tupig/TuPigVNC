@@ -50,18 +50,17 @@ using namespace rfb;
 
 static core::LogWriter vlog("EncodeManager");
 
-// Split each rectangle into smaller ones no larger than this area,
-// and no wider than this width.
+// 把每个矩形切成更小的块，每块面积不超过这个值，
+// 宽度也不超过这个值。
 static const int SubRectMaxArea = 65536;
 static const int SubRectMaxWidth = 2048;
 
-// The size in pixels of either side of each block tested when looking
-// for solid blocks.
+// 找纯色块时，每块测试区域的边长（像素）。
 static const int SolidSearchBlock = 16;
-// Don't bother with blocks smaller than this
+// 比这还小的块就别折腾了
 static const int SolidBlockMinArea = 2048;
 
-// How long we consider a region recently changed (in ms)
+// 多久之内算「刚变过」（毫秒）
 static const int RecentChangeTimeout = 50;
 
 namespace rfb {
@@ -212,7 +211,7 @@ void EncodeManager::logStats()
   }
 
   for (i = 0;i < stats.size();i++) {
-    // Did this class do anything at all?
+    // 这个类到底干活了吗？
     for (j = 0;j < stats[i].size();j++) {
       if (stats[i][j].rects != 0)
         break;
@@ -282,7 +281,7 @@ bool EncodeManager::needsLosslessRefresh(const core::Region& req)
 
 int EncodeManager::getNextLosslessRefresh(const core::Region& req)
 {
-  // Do we have something we can send right away?
+  // 有能立刻发出去的东西吗？
   if (!pendingRefreshRegion.intersect(req).is_empty())
     return 0;
 
@@ -328,12 +327,11 @@ void EncodeManager::writeLosslessRefresh(const core::Region& req,
 void EncodeManager::handleTimeout(core::Timer* t)
 {
   if (t == &recentChangeTimer) {
-    // Any lossy region that wasn't recently updated can
-    // now be scheduled for a refresh
+  // 最近没更新过的有损区域，现在可以安排刷新了
     pendingRefreshRegion.assign_union(lossyRegion.subtract(recentlyChangedRegion));
     recentlyChangedRegion.clear();
 
-    // Will there be more to do? (i.e. do we need another round)
+  // 后面还有活吗？（也就是要不要再来一轮）
     if (!lossyRegion.subtract(pendingRefreshRegion).is_empty())
       t->repeat();
   }
@@ -359,8 +357,8 @@ void EncodeManager::doUpdate(bool allowLossy, const
       changed.assign_union(copied);
 
     /*
-     * We need to render the cursor seperately as it has its own
-     * magical pixel buffer, so split it out from the changed region.
+  // 光标得单独渲染，因为它有自己的魔法像素缓冲，所以把它
+  // 从「已变更」区域里拆出来。
      */
     if (renderedCursor != nullptr) {
       cursorRegion = changed.intersect(renderedCursor->getEffectiveRect());
@@ -383,8 +381,7 @@ void EncodeManager::doUpdate(bool allowLossy, const
       writeCopyRects(copied, copyDelta);
 
     /*
-     * We start by searching for solid rects, which are then removed
-     * from the changed region.
+  // 先找纯色矩形，找到后从「已变更」区域里剔除。
      */
     if (conn->client.supportsEncoding(pseudoEncodingLastRect))
       writeSolidRects(&changed, pb);
@@ -407,19 +404,19 @@ void EncodeManager::prepareEncoders(bool allowLossy)
   solid = bitmap = bitmapRLE = encoderRaw;
   indexed = indexedRLE = fullColour = encoderRaw;
 
-  // Try to respect the client's wishes
+  // 尽量照顾客户端的偏好
   preferred = conn->getPreferredEncoding();
   switch (preferred) {
   case encodingRRE:
-    // Horrible for anything high frequency and/or lots of colours
+  // 高频、颜色多的画面用这个惨不忍睹
     bitmapRLE = indexedRLE = encoderRRE;
     break;
   case encodingHextile:
-    // Slightly less horrible
+  // 稍微好一点
     bitmapRLE = indexedRLE = fullColour = encoderHextile;
     break;
   case encodingTight:
-    // Prefer the plain JPEG encoder as it compresses better
+  // 优先用普通 JPEG 编码器，它压得更好
     if (encoders[encoderJPEG]->isSupported())
       fullColour = encoderJPEG;
     else if (encoders[encoderTightJPEG]->isSupported())
@@ -439,7 +436,7 @@ void EncodeManager::prepareEncoders(bool allowLossy)
     break;
   }
 
-  // JPEG is the only encoder that can reduce things to grayscale
+  // JPEG 是唯一能把画面压成灰度的编码器
   if ((conn->client.subsampling == subsampleGray) && allowLossy) {
     if (encoders[encoderJPEG]->isSupported()) {
       solid = bitmap = bitmapRLE = encoderJPEG;
@@ -450,7 +447,7 @@ void EncodeManager::prepareEncoders(bool allowLossy)
     }
   }
 
-  // Can't use lossy encoders for lossless refresh
+  // 无损刷新不能用有损编码器
   if (!allowLossy) {
     if ((fullColour != encoderRaw) &&
         (encoders[fullColour]->flags & EncoderLossy) &&
@@ -474,7 +471,7 @@ void EncodeManager::prepareEncoders(bool allowLossy)
       bitmapRLE = encoderRaw;
   }
 
-  // Any encoders still unassigned?
+  // 还有没分配出去的编码器吗？
 
   if (fullColour == encoderRaw) {
     if (encoders[encoderJPEG]->isSupported() &&
@@ -555,10 +552,10 @@ core::Region EncodeManager::getLosslessRefresh(const core::Region& req,
   core::Region refresh;
   size_t area;
 
-  // We make a conservative guess at the compression ratio at 2:1
+  // 保守估个 2:1 的压缩比
   maxUpdateSize *= 2;
 
-  // We will measure pixels, not bytes (assume 32 bpp)
+  // 我们量的是像素，不是字节（按 32 位深算）
   maxUpdateSize /= 4;
 
   area = 0;
@@ -567,16 +564,14 @@ core::Region EncodeManager::getLosslessRefresh(const core::Region& req,
     size_t idx;
     core::Rect rect;
 
-    // Grab a random rect so we don't keep damaging and restoring the
-    // same rect over and over
+  // 随便挑个矩形，免得反复损坏和恢复同一块区域
     idx = rand() % rects.size();
 
     rect = rects[idx];
 
-    // Add rects until we exceed the threshold, then include as much as
-    // possible of the final rect
+  // 一块块加，直到超过阈值，然后把最后一块尽量塞满
     if ((area + rect.area()) > maxUpdateSize) {
-      // Use the narrowest axis to avoid getting to thin rects
+  // 用最窄的那条轴，免得切出太细的矩形
       if (rect.width() > rect.height()) {
         int width = (maxUpdateSize - area) / rect.height();
         if (width < 1)
@@ -615,7 +610,7 @@ int EncodeManager::computeNumRects(const core::Region& changed)
     w = rect->width();
     h = rect->height();
 
-    // No split necessary?
+  // 不用切？
     if (((w*h) < SubRectMaxArea) && (w < SubRectMaxWidth)) {
       numRects += 1;
       continue;
@@ -628,7 +623,7 @@ int EncodeManager::computeNumRects(const core::Region& changed)
 
     sh = SubRectMaxArea / sw;
 
-    // ceil(w/sw) * ceil(h/sh)
+  // ceil(w/sw) * ceil(h/sh)
     numRects += (((w - 1)/sw) + 1) * (((h - 1)/sh) + 1);
   }
 
@@ -660,8 +655,8 @@ Encoder* EncodeManager::startRect(const core::Rect& rect, int type)
   else
     lossyRegion.assign_subtract(rect);
 
-  // This was either a rect getting refreshed, or a rect that just got
-  // new content. Either way we should not try to refresh it anymore.
+  // 这块要么是在刷新的矩形，要么是刚灌了新内容的矩形。
+  // 不管哪种，都不该再试着刷新它了。
   pendingRefreshRegion.assign_subtract(rect);
 
   return encoder;
@@ -710,8 +705,7 @@ void EncodeManager::writeCopyRects(const core::Region& copied,
   lossyCopy.assign_intersect(copied);
   lossyRegion.assign_union(lossyCopy);
 
-  // Stop any pending refresh as a copy is enough that we consider
-  // this region to be recently changed
+  // 停掉挂起的刷新——一次拷贝就够我们认定这块区域刚变过了
   pendingRefreshRegion.assign_subtract(copied);
 }
 
@@ -733,7 +727,7 @@ void EncodeManager::findSolidRect(const core::Rect& rect,
   core::Rect sr;
   int dx, dy, dw, dh;
 
-  // We start by finding a solid 16x16 block
+  // 先找一块 16x16 的纯色块
   for (dy = rect.tl.y; dy < rect.br.y; dy += SolidSearchBlock) {
 
     dh = SolidSearchBlock;
@@ -741,7 +735,7 @@ void EncodeManager::findSolidRect(const core::Rect& rect,
       dh = rect.br.y - dy;
 
     for (dx = rect.tl.x; dx < rect.br.x; dx += SolidSearchBlock) {
-      // We define it like this to guarantee alignment
+  // 这样定义是为了保证对齐
       uint32_t _buffer;
       uint8_t* colourValue = (uint8_t*)&_buffer;
 
@@ -757,33 +751,31 @@ void EncodeManager::findSolidRect(const core::Rect& rect,
 
         Encoder *encoder;
 
-        // We then try extending the area by adding more blocks
-        // in both directions and pick the combination that gives
-        // the largest area.
+        // 然后往两个方向都加块，试着把区域撑大，
+        // 挑面积最大的那个组合。
         sr.setXYWH(dx, dy, rect.br.x - dx, rect.br.y - dy);
         extendSolidAreaByBlock(sr, colourValue, pb, &erb);
 
-        // Did we end up getting the entire rectangle?
+        // 最后是不是把整个矩形都拿下了？
         if (erb == rect)
           erp = erb;
         else {
-          // Don't bother with sending tiny rectangles
+          // 太小的矩形就别费劲发了
           if (erb.area() < SolidBlockMinArea)
             continue;
 
-          // Extend the area again, but this time one pixel
-          // row/column at a time.
+          // 再把区域撑一次，不过这次一次只扩一个像素的
+          // 行/列。
           extendSolidAreaByPixel(rect, erb, colourValue, pb, &erp);
         }
 
-        // FIXME: This should ideally be done whilst scanning to avoid
-        //        scanning the same area twice.
+        // FIXME: 最好在扫描的时候就做掉，免得同一片区域扫两遍。
         if (erp.width() > SubRectMaxWidth)
           erp.br.x = erp.tl.x + SubRectMaxWidth;
         if (erp.area() > SubRectMaxArea)
           erp.br.y = erp.tl.y + SubRectMaxArea/erp.width();
 
-        // Send solid-color rectangle.
+        // 发纯色矩形。
         encoder = startRect(erp, encoderSolid);
         if (encoder->flags & EncoderUseNativePF) {
           encoder->writeSolidRect(erp.width(), erp.height(),
@@ -802,11 +794,11 @@ void EncodeManager::findSolidRect(const core::Rect& rect,
 
         changed->assign_subtract(erp);
 
-        // Search remaining areas by recursion
-        // FIXME: Is this the best way to divide things up?
+        // 剩下的区域递归地搜
+        // FIXME: 这么切最合适吗？
 
-        // Left? (Note that we've already searched a SolidSearchBlock
-        //        pixels high strip here)
+        // 左边？（注意这里已经搜过一条 SolidSearchBlock
+        //        像素高的带子了）
         if ((erp.tl.x != rect.tl.x) && (erp.height() > SolidSearchBlock)) {
           sr.setXYWH(rect.tl.x, erp.tl.y + SolidSearchBlock,
                      erp.tl.x - rect.tl.x, erp.height() - SolidSearchBlock);
@@ -845,7 +837,7 @@ void EncodeManager::writeRects(const core::Region& changed,
     w = rect->width();
     h = rect->height();
 
-    // No split necessary?
+    // 不用切？
     if (((w*h) < SubRectMaxArea) && (w < SubRectMaxWidth)) {
       writeSubRect(*rect, pb);
       continue;
@@ -887,11 +879,9 @@ void EncodeManager::writeSubRect(const core::Rect& rect,
   bool useRLE;
   EncoderType type;
 
-  // FIXME: This is roughly the algorithm previously used by the Tight
-  //        encoder. It seems a bit backwards though, that higher
-  //        compression setting means spending less effort in building
-  //        a palette. It might be that they figured the increase in
-  //        zlib setting compensated for the loss.
+  // FIXME: 这大致就是 Tight 编码器以前用的算法。不过看着有点
+  //        反着来：压缩级别越高，反而在调色板上花的力气越少。
+  //        可能他们觉得 zlib 那边的提升能补回来吧。
   if (conn->client.compressLevel == -1)
     divisor = 2 * 8;
   else
@@ -901,7 +891,7 @@ void EncodeManager::writeSubRect(const core::Rect& rect,
 
   maxColours = rect.area()/divisor;
 
-  // Special exception inherited from the Tight encoder
+  // 从 Tight 编码器继承下来的特殊例外
   if ((activeEncoders[encoderFullColour] == encoderTightJPEG) ||
       (activeEncoders[encoderFullColour] == encoderJPEG)) {
     if ((conn->client.compressLevel != -1) && (conn->client.compressLevel < 2))
@@ -925,9 +915,8 @@ void EncodeManager::writeSubRect(const core::Rect& rect,
   if (!analyseRect(ppb, &info, maxColours))
     info.palette.clear();
 
-  // Different encoders might have different RLE overhead, but
-  // here we do a guess at RLE being the better choice if reduces
-  // the pixel count by 50%.
+  // 不同编码器的 RLE 开销不一样，这里就猜一下：
+  // 只要能把像素数压掉 50%，RLE 就更划算。
   useRLE = info.rleRuns <= (rect.area() * 2);
 
   switch (info.palette.size()) {
@@ -997,17 +986,15 @@ void EncodeManager::extendSolidAreaByBlock(const core::Rect& r,
 
   w_prev = r.width();
 
-  // We search width first, back off when we hit a different colour,
-  // and restart with a larger height. We keep track of the
-  // width/height combination that gives us the largest area.
+  // 先搜宽度，撞到不同颜色就往回退，然后把高度加大重来。
+  // 边搜边记下面积最大的那个宽高组合。
   for (dy = r.tl.y; dy < r.br.y; dy += SolidSearchBlock) {
 
     dh = SolidSearchBlock;
     if (dy + dh > r.br.y)
       dh = r.br.y - dy;
 
-    // We test one block here outside the x loop in order to break
-    // the y loop right away.
+  // 这里在 x 循环外面先测一块，好让 y 循环能立刻跳出。
     dw = SolidSearchBlock;
     if (dw > w_prev)
       dw = w_prev;
@@ -1051,7 +1038,7 @@ void EncodeManager::extendSolidAreaByPixel(const core::Rect& r,
   int cx, cy;
   core::Rect tr;
 
-  // Try to extend the area upwards.
+  // 试着往上扩
   for (cy = sr.tl.y - 1; cy >= r.tl.y; cy--) {
     tr.setXYWH(sr.tl.x, cy, sr.width(), 1);
     if (!checkSolidTile(tr, colourValue, pb))
@@ -1059,7 +1046,7 @@ void EncodeManager::extendSolidAreaByPixel(const core::Rect& r,
   }
   er->tl.y = cy + 1;
 
-  // ... downwards.
+  // ……往下
   for (cy = sr.br.y; cy < r.br.y; cy++) {
     tr.setXYWH(sr.tl.x, cy, sr.width(), 1);
     if (!checkSolidTile(tr, colourValue, pb))
@@ -1067,7 +1054,7 @@ void EncodeManager::extendSolidAreaByPixel(const core::Rect& r,
   }
   er->br.y = cy;
 
-  // ... to the left.
+  // ……往左
   for (cx = sr.tl.x - 1; cx >= r.tl.x; cx--) {
     tr.setXYWH(cx, er->tl.y, 1, er->height());
     if (!checkSolidTile(tr, colourValue, pb))
@@ -1075,7 +1062,7 @@ void EncodeManager::extendSolidAreaByPixel(const core::Rect& r,
   }
   er->tl.x = cx + 1;
 
-  // ... to the right.
+  // ……往右
   for (cx = sr.br.x; cx < r.br.x; cx++) {
     tr.setXYWH(cx, er->tl.y, 1, er->height());
     if (!checkSolidTile(tr, colourValue, pb))
@@ -1091,7 +1078,7 @@ PixelBuffer* EncodeManager::preparePixelBuffer(const core::Rect& rect,
   const uint8_t* buffer;
   int stride;
 
-  // Do wo need to convert the data?
+  // 数据需要转换吗？
   if (convert && conn->client.pf() != pb->getPF()) {
     convertedPixelBuffer.setPF(conn->client.pf());
     convertedPixelBuffer.setSize(rect.width(), rect.height());
@@ -1104,8 +1091,8 @@ PixelBuffer* EncodeManager::preparePixelBuffer(const core::Rect& rect,
     return &convertedPixelBuffer;
   }
 
-  // Otherwise we still need to shift the coordinates. We have our own
-  // abusive subclass of FullFramePixelBuffer for this.
+  // 否则坐标还是得平移。我们自己写了个乱来的
+  // FullFramePixelBuffer 子类专门干这个。
 
   buffer = pb->getBuffer(rect, &stride);
 
@@ -1145,7 +1132,7 @@ void EncodeManager::OffsetPixelBuffer::update(const PixelFormat& pf,
                                               int stride_)
 {
   format = pf;
-  // Forced cast. We never write anything though, so it should be safe.
+  // 强制转换。不过我们从没写过东西，所以应该安全。
   setBuffer(width, height, (uint8_t*)data_, stride_);
 }
 
@@ -1191,7 +1178,7 @@ inline bool EncodeManager::analyseRect(int width, int height,
 
   pad = stride - width;
 
-  // For efficiency, we only update the palette on changes in colour
+  // 为了效率，只在颜色变化时更新调色板
   colour = buffer[0];
   count = 0;
   while (height--) {
@@ -1203,7 +1190,7 @@ inline bool EncodeManager::analyseRect(int width, int height,
         if (info->palette.size() > maxColours)
           return false;
 
-        // FIXME: This doesn't account for switching lines
+  // FIXME: 这里没考虑换行的情况
         info->rleRuns++;
 
         colour = *buffer;
@@ -1215,7 +1202,7 @@ inline bool EncodeManager::analyseRect(int width, int height,
     buffer += pad;
   }
 
-  // Make sure the final pixels also get counted
+  // 确保最后的像素也被算进去
   if (!info->palette.insert(colour, count))
     return false;
   if (info->palette.size() > maxColours)

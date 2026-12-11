@@ -43,23 +43,22 @@ struct JPEGConfiguration {
     int subsampling;
 };
 
-// NOTE:  The JPEG quality and subsampling levels below were obtained
-// experimentally by the VirtualGL project.  They represent the approximate
-// average compression ratios listed below, as measured across the set of
-// every 10th frame in the SPECviewperf 9 benchmark suite.
+// 注意：下面这些 JPEG 质量等级和子采样等级是 VirtualGL 项目
+// 实测验出来的。它们大致对应下面列的压缩比，是在
+// SPECviewperf 9 基准套件里「每第 10 帧」的样本上测出来的。
 //
-// 9 = JPEG quality 100, no subsampling (ratio ~= 10:1)
-//     [this should be lossless, except for round-off error]
-// 8 = JPEG quality 92,  no subsampling (ratio ~= 20:1)
-//     [this should be perceptually lossless, based on current research]
-// 7 = JPEG quality 86,  no subsampling (ratio ~= 25:1)
-// 6 = JPEG quality 79,  no subsampling (ratio ~= 30:1)
-// 5 = JPEG quality 77,  4:2:2 subsampling (ratio ~= 40:1)
-// 4 = JPEG quality 62,  4:2:2 subsampling (ratio ~= 50:1)
-// 3 = JPEG quality 42,  4:2:2 subsampling (ratio ~= 60:1)
-// 2 = JPEG quality 41,  4:2:0 subsampling (ratio ~= 70:1)
-// 1 = JPEG quality 29,  4:2:0 subsampling (ratio ~= 80:1)
-// 0 = JPEG quality 15,  4:2:0 subsampling (ratio ~= 100:1)
+// 9 = JPEG 质量 100，无子采样（压缩比约 10:1）
+//     [除了舍入误差，这应该算无损]
+// 8 = JPEG 质量 92， 无子采样（压缩比约 20:1）
+//     [按目前的研究，这算视觉无损]
+// 7 = JPEG 质量 86， 无子采样（压缩比约 25:1）
+// 6 = JPEG 质量 79， 无子采样（压缩比约 30:1）
+// 5 = JPEG 质量 77， 4:2:2 子采样（压缩比约 40:1）
+// 4 = JPEG 质量 62， 4:2:2 子采样（压缩比约 50:1）
+// 3 = JPEG 质量 42， 4:2:2 子采样（压缩比约 60:1）
+// 2 = JPEG 质量 41， 4:2:0 子采样（压缩比约 70:1）
+// 1 = JPEG 质量 29， 4:2:0 子采样（压缩比约 80:1）
+// 0 = JPEG 质量 15， 4:2:0 子采样（压缩比约 100:1）
 
 static const struct JPEGConfiguration conf[10] = {
   {  15, subsample4X }, // 0
@@ -75,7 +74,7 @@ static const struct JPEGConfiguration conf[10] = {
 };
 
 //
-// Special formats that libjpeg can have optimised code paths for
+// libjpeg 能为这些特殊格式走优化过的代码路径
 //
 
 static const PixelFormat pfRGBX(32, 24, false, true, 255, 255, 255, 0, 8, 16);
@@ -84,7 +83,7 @@ static const PixelFormat pfXRGB(32, 24, false, true, 255, 255, 255, 8, 16, 24);
 static const PixelFormat pfXBGR(32, 24, false, true, 255, 255, 255, 24, 16, 8);
 
 //
-// Error manager implementation for the JPEG library
+// JPEG 库的错误管理器实现
 //
 
 struct JPEG_ERROR_MGR {
@@ -111,7 +110,7 @@ JpegOutputMessage(j_common_ptr cinfo)
 }
 
 //
-// Destination manager implementation for the JPEG library.
+// JPEG 库的目标管理器实现。
 //
 
 struct JPEG_DEST_MGR {
@@ -166,7 +165,7 @@ JpegCompressor::JpegCompressor(int bufferLen) :
   err->pub.output_message = JpegOutputMessage;
 
   if(setjmp(err->jmpBuffer)) {
-    // this will execute if libjpeg has an error
+    // libjpeg 出错时会跳到这里
     throw std::runtime_error(err->lastError);
   }
 
@@ -183,7 +182,7 @@ JpegCompressor::JpegCompressor(int bufferLen) :
 JpegCompressor::~JpegCompressor(void)
 {
   if(setjmp(err->jmpBuffer)) {
-    // this will execute if libjpeg has an error
+    // libjpeg 出错时会跳到这里
     return;
   }
 
@@ -231,14 +230,14 @@ void JpegCompressor::compress(const uint8_t *buf, volatile int stride,
     subsampling = subsampleUndefined;
   }
 
-  // Fine settings trump level
+  // 精细设置压过等级设置
   if (fineQuality != -1)
     quality = fineQuality;
   if (fineSubsampling != subsampleUndefined)
     subsampling = fineSubsampling;
 
   if(setjmp(err->jmpBuffer)) {
-    // this will execute if libjpeg has an error
+    // libjpeg 出错时会跳到这里
     jpeg_abort_compress(cinfo);
     if (srcBufIsTemp && srcBuf) delete[] srcBuf;
     if (rowPointer) delete[] rowPointer;
@@ -251,8 +250,8 @@ void JpegCompressor::compress(const uint8_t *buf, volatile int stride,
   pixelsize = 3;
 
 #ifdef JCS_EXTENSIONS
-  // Try to have libjpeg output directly to our native format
-  // libjpeg can only handle some "standard" formats
+  // 尽量让 libjpeg 直接输出成我们的原始格式
+  // libjpeg 只支持几种「标准」格式
   if (pfRGBX == pf)
     cinfo->in_color_space = JCS_EXT_RGBX;
   else if (pfBGRX == pf)
@@ -293,7 +292,7 @@ void JpegCompressor::compress(const uint8_t *buf, volatile int stride,
   switch (subsampling) {
   case subsample16X:
   case subsample8X:
-    // FIXME (fall through)
+    // FIXME（故意穿透到下一个 case）
   case subsample4X:
     cinfo->comp_info[0].h_samp_factor = 2;
     cinfo->comp_info[0].v_samp_factor = 2;

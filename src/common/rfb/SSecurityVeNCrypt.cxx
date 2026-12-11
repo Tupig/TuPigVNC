@@ -71,9 +71,9 @@ bool SSecurityVeNCrypt::processMsg()
   rdr::OutStream* os = sc->getOutStream();
   uint8_t i;
 
-  /* VeNCrypt initialization */
+// VeNCrypt 初始化
 
-  /* Send the highest version we can support */
+  // 发我们能支持的最高版本
   if (!haveSentVersion) {
     os->writeU8(0);
     os->writeU8(2);
@@ -81,7 +81,7 @@ bool SSecurityVeNCrypt::processMsg()
     os->flush();
   }
 
-  /* Receive back highest version that client can support (up to and including ours) */
+  // 接收客户端能支持的最高版本（上限是我们自己的）
   if (!haveRecvdMajorVersion) {
     if (!is->hasData(1))
       return false;
@@ -97,7 +97,7 @@ bool SSecurityVeNCrypt::processMsg()
     minorVersion = is->readU8();
     haveRecvdMinorVersion = true;
 
-    /* WORD value with major version in upper 8 bits and minor version in lower 8 bits */
+  // 一个 WORD 值，主版本号在高 8 位，次版本号在低 8 位
     uint16_t Version = (((uint16_t)majorVersion) << 8) | ((uint16_t)minorVersion);
 
     switch (Version) {
@@ -121,8 +121,8 @@ bool SSecurityVeNCrypt::processMsg()
   }
 
   /*
-   * send number of supported VeNCrypt authentication types (uint8_t)
-   * followed by authentication types (uint32_t:s)
+  // 发支持的 VeNCrypt 认证类型数量（uint8_t），
+  // 后面跟着各个认证类型（uint32_t）
    */
   if (!haveSentTypes) {
     std::list<uint32_t> listSubTypes;
@@ -149,7 +149,7 @@ bool SSecurityVeNCrypt::processMsg()
         _("There are no VeNCrypt sub-types to send to the client"));
   }
 
-  /* get type back from client (must be one of the ones we sent) */
+  // 从客户端收回类型（必须是我们发过去的其中之一）
   if (!haveChosenType) {
     if (!is->hasData(4))
       return false;
@@ -169,14 +169,14 @@ bool SSecurityVeNCrypt::processMsg()
     vlog.info(_("Client requests security type %s (%d)"),
               secTypeName(chosenType), chosenType);
 
-    /* Set up the stack according to the chosen type */
+  // 按选定的类型把栈搭好
     if (chosenType == secTypeInvalid || chosenType == secTypeVeNCrypt)
       throw protocol_error(_("No valid VeNCrypt sub-type"));
 
     ssecurity = security->GetSSecurity(sc, chosenType);
   }
 
-  /* continue processing the messages */
+  // 继续处理消息
   return ssecurity->processMsg();
 }
 

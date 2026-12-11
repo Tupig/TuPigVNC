@@ -18,17 +18,14 @@
  * USA.
  */
 //
-// PixelFormat - structure to represent a pixel format.  Also has useful
-// methods for reading & writing to streams, etc. Conversion to and from
-// other formats are also handled by this class. We have three different
-// representations that we refer to:
+// PixelFormat——表示像素格式的结构体。里面还有一些跟流读写有关的
+// 实用方法。跟其他格式之间的转换也由这个类负责。我们说的表示形式
+// 有三种：
 //
-// a) Pixels - Unsigned native integers in the format specified by this
-//             PixelFormat object.
-// b) Buffer - Same thing as pixels, but in the appropriate byte stream
-//             format. This involves endian conversion and padding.
-// c) RGB - A byte stream of 8 bit red, green and blue elements, in that
-//          order.
+// a) Pixels - 按本 PixelFormat 对象指定的格式，用无符号原生整数表示。
+// b) Buffer - 跟 Pixels 一样，但按合适的字节流格式排。这里会涉及
+//             字节序转换和填充。
+// c) RGB - 按红、绿、蓝顺序排列的 8 位字节流。
 //
 
 #ifndef __RFB_PIXELFORMAT_H__
@@ -48,9 +45,8 @@ namespace rfb {
                 int rm, int gm, int bm, int rs, int gs, int bs);
     PixelFormat();
 
-    // Checks if the formats have identical buffer representation.
-    // They might still have different pixel representation, endianness
-    // or true colour state.
+    // 检查两个格式的缓冲表示是否完全一致。
+    // 它们的像素表示、字节序或真彩色状态可能还是不一样。
     bool operator==(const PixelFormat& other) const;
     bool operator!=(const PixelFormat& other) const;
 
@@ -94,7 +90,7 @@ namespace rfb {
     bool isSane(void);
 
   private:
-    // Templated, optimised methods
+    // 模板化的优化方法
     template<class T>
     void directBufferFromBufferFrom888(T* dst, const PixelFormat &srcPF,
                                        const uint8_t* src, int w, int h,
@@ -108,8 +104,8 @@ namespace rfb {
     int bpp;
     int depth;
 
-    // This only tracks if the client thinks it is in colour map mode.
-    // In practice we are always in true colour mode.
+    // 这个只记客户端是不是认为自己处于调色板模式。
+    // 实际上我们永远是真彩色模式。
     bool trueColour;
 
   protected:
@@ -122,7 +118,7 @@ namespace rfb {
     int blueShift;
 
   protected:
-    /* Pre-computed values to keep algorithms simple */
+    /* 预先算好的值，好让算法简单点 */
     int redBits, greenBits, blueBits;
     int maxBits, minBits;
     bool endianMismatch;
@@ -134,7 +130,7 @@ namespace rfb {
     friend class Init;
     static Init _init;
 
-    /* Only for testing this class */
+    /* 仅供测试这个类使用 */
     friend void makePixel(const rfb::PixelFormat &, uint8_t *);
     friend void verifyPixel(const rfb::PixelFormat &,
                             const rfb::PixelFormat &,

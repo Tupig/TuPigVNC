@@ -18,8 +18,7 @@
 
 // -=- ServerCore.h
 
-// This header will define the Server interface, from which ServerMT and
-// ServerST will be derived.
+// 这个头文件定义 Server 接口，ServerMT 和 ServerST 都从它派生。
 
 #ifndef __RFB_SERVER_CORE_H__
 #define __RFB_SERVER_CORE_H__

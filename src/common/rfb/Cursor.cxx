@@ -83,7 +83,7 @@ static unsigned short srgb_to_lin(unsigned char srgb)
   return ipow((unsigned)srgb * 65535 / 255, pow223);
 }
 
-// Floyd-Steinberg dithering
+  // Floyd-Steinberg 抖动
 static void dither(int width, int height, int32_t* data)
 {
   for (int y = 0; y < height; y++) {
@@ -129,7 +129,7 @@ static void dither(int width, int height, int32_t* data)
 
 std::vector<uint8_t> Cursor::getBitmap() const
 {
-  // First step is converting to luminance
+  // 第一步是转成亮度
   std::vector<int32_t> luminance(static_cast<size_t>(width())*height());
   int32_t *lum_ptr = luminance.data();
   const uint8_t *data_ptr = data;
@@ -137,7 +137,7 @@ std::vector<uint8_t> Cursor::getBitmap() const
     for (int x = 0; x < width(); x++) {
       int32_t lum;
 
-      // Use BT.709 coefficients for grayscale
+  // 灰度用 BT.709 的系数
       lum = 0;
       lum += (uint32_t)srgb_to_lin(data_ptr[0]) * 6947;  // 0.2126
       lum += (uint32_t)srgb_to_lin(data_ptr[1]) * 23436; // 0.7152
@@ -149,10 +149,10 @@ std::vector<uint8_t> Cursor::getBitmap() const
     }
   }
 
-  // Then diterhing
+  // 然后抖动
   dither(width(), height(), luminance.data());
 
-  // Then conversion to a bit mask
+  // 再转成位掩码
   std::vector<uint8_t> source(((static_cast<size_t>(width())+7)/8*height()));
   memset(source.data(), 0, source.size());
   int maskBytesPerRow = (width() + 7) / 8;
@@ -174,7 +174,7 @@ std::vector<uint8_t> Cursor::getBitmap() const
 
 std::vector<uint8_t> Cursor::getMask() const
 {
-  // First step is converting to integer array
+  // 第一步是转成整型数组
   std::vector<int32_t> alpha(static_cast<size_t>(width())*height());
   int32_t *alpha_ptr = alpha.data();
   const uint8_t *data_ptr = data;
@@ -185,10 +185,10 @@ std::vector<uint8_t> Cursor::getMask() const
     }
   }
 
-  // Then diterhing
+  // 然后抖动
   dither(width(), height(), alpha.data());
 
-  // Then conversion to a bit mask
+  // 再转成位掩码
   std::vector<uint8_t> mask(((static_cast<size_t>(width())+7)/8*height()));
   memset(mask.data(), 0, mask.size());
   int maskBytesPerRow = (width() + 7) / 8;
@@ -208,11 +208,10 @@ std::vector<uint8_t> Cursor::getMask() const
   return mask;
 }
 
-// crop() determines the "busy" rectangle for the cursor - the minimum bounding
-// rectangle containing actual pixels.  This isn't the most efficient algorithm
-// but it's short.  For sanity, we make sure that the busy rectangle always
-// includes the hotspot (the hotspot is unsigned on the wire so otherwise it
-// would cause problems if it was above or left of the actual pixels)
+// crop() 算出光标的「忙碌」矩形——也就是把真正有像素的地方
+// 框住的最小矩形。这算法不是最高效的，但胜在短。保险起见，
+// 我们保证忙碌矩形总是包含热点（热点在协议上是无符号的，
+// 所以万一它跑到实际像素的上方或左侧就会出问题）。
 
 void Cursor::crop()
 {
@@ -235,7 +234,7 @@ void Cursor::crop()
 
   if (width() == busy.width() && height() == busy.height()) return;
 
-  // Copy the pixel data
+  // 拷贝像素数据
   int newDataLen = busy.area() * 4;
   uint8_t* newData = new uint8_t[newDataLen];
   data_ptr = newData;
@@ -244,7 +243,7 @@ void Cursor::crop()
     data_ptr += busy.width()*4;
   }
 
-  // Set the size and data to the new, cropped cursor.
+  // 把尺寸和数据设成裁剪后的新光标。
   width_ = busy.width();
   height_ = busy.height();
   hotspot_ = hotspot_.subtract(busy.tl);
@@ -292,8 +291,7 @@ void RenderedCursor::update(PixelBuffer* framebuffer,
   buffer.setPF(format);
   buffer.setSize(clippedRect.width(), clippedRect.height());
 
-  // Bail out early to avoid pestering the framebuffer with
-  // bogus coordinates
+  // 早点退出去，别拿乱七八糟的坐标去烦帧缓冲
   if (clippedRect.area() == 0)
     return;
 
@@ -317,7 +315,7 @@ void RenderedCursor::update(PixelBuffer* framebuffer,
       } else {
         buffer.getImage(bg, {x, y, x+1, y+1});
         format.rgbFromBuffer(rgb, bg, 1);
-        // FIXME: Gamma aware blending
+  // FIXME: 混合时考虑 gamma
         for (int i = 0;i < 3;i++) {
           rgb[i] = (unsigned)rgb[i]*(255-fg[3])/255 +
                    (unsigned)fg[i]*fg[3]/255;

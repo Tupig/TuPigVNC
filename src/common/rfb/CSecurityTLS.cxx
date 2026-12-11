@@ -186,7 +186,7 @@ void CSecurityTLS::setParam()
 
   int ret;
 
-  // Custom priority string specified?
+  // 指定了自定义的优先级字符串？
   if (strcmp(Security::GnuTLSPriority, "") != 0) {
     std::string prio;
     const char *err;
@@ -220,8 +220,7 @@ void CSecurityTLS::setParam()
 #else
     std::string prio;
 
-    // We don't know what the system default priority is, so we guess
-    // it's what upstream GnuTLS has
+  // 不知道系统的默认优先级是什么，就猜成上游 GnuTLS 的
     prio = "NORMAL";
     prio += ":";
     prio += kx_anon_priority;
@@ -269,8 +268,8 @@ void CSecurityTLS::setParam()
     if (ret != GNUTLS_E_SUCCESS)
       throw rdr::tls_error("gnutls_credentials_set()", ret);
 
-    // Only DNS hostnames are allowed, and some servers will reject the
-    // connection if we provide anything else (e.g. an IPv6 address)
+  // 只允许 DNS 主机名，给别的东西（比如 IPv6 地址）
+  // 有些服务端会直接拒绝连接
     hostname = client->getServerName();
     len = strlen(hostname);
     valid = true;
@@ -319,7 +318,7 @@ void CSecurityTLS::checkSession()
                          err);
   }
 
-  /* Everything green? */
+  // 全绿了？
   if (status == 0)
     return;
 
@@ -331,7 +330,7 @@ void CSecurityTLS::checkSession()
   }
 
   try {
-    /* Process only server's certificate, not issuer's certificate */
+  // 只处理服务端自己的证书，不处理签发者的
     if (!cc->verifyCertificate(status, cert_list[0].data,
                               cert_list[0].size)) {
       gnutls_alert_send(session, GNUTLS_AL_FATAL,

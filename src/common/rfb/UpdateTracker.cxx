@@ -18,7 +18,7 @@
 
 // -=- rfbUpdateTracker.cpp
 //
-// Tracks updated regions and a region-copy event, too
+// 跟踪更新过的区域，还有一个区域拷贝事件
 //
 
 #ifdef HAVE_CONFIG_H
@@ -44,23 +44,23 @@ void ClippingUpdateTracker::add_changed(const core::Region& region)
 void ClippingUpdateTracker::add_copied(const core::Region& dest,
                                        const core::Point& delta)
 {
-  // Clip the destination to the display area
+  // 把目标裁剪到显示区域内
   core::Region clipdest = dest.intersect(clipRect);
   if (clipdest.is_empty())  return;
 
-  // Clip the source to the screen
+  // 把源裁剪到屏幕内
   core::Region tmp = clipdest;
   tmp.translate(delta.negate());
   tmp.assign_intersect(clipRect);
   if (!tmp.is_empty()) {
-    // Translate the source back to a destination region
+  // 把源平移回目标区域的坐标系
     tmp.translate(delta);
 
-    // Pass the copy region to the child tracker
+  // 把拷贝区域传给子跟踪器
     ut->add_copied(tmp, delta);
   }
 
-  // And add any bits that we had to remove to the changed region
+  // 把刚才不得不裁掉的那些位加进「已变更」区域
   tmp = clipdest.subtract(tmp);
   if (!tmp.is_empty())
     ut->add_changed(tmp);
@@ -82,28 +82,26 @@ void SimpleUpdateTracker::add_changed(const core::Region& region)
 void SimpleUpdateTracker::add_copied(const core::Region& dest,
                                      const core::Point& delta)
 {
-  // Is there anything to do?
+  // 有活干吗？
   if (dest.is_empty()) return;
 
-  // Calculate whether any of this copy can be treated as a continuation
-  // of an earlier one
+  // 算一下这次拷贝能不能当成上一次的延续
   core::Region src = dest;
   src.translate(delta.negate());
   core::Region overlap = src.intersect(copied);
 
   if (overlap.is_empty()) {
-    // There is no overlap
+  // 没有重叠
 
     core::Rect newbr = dest.get_bounding_rect();
     core::Rect oldbr = copied.get_bounding_rect();
     if (oldbr.area() > newbr.area()) {
-      // Old copyrect is (probably) bigger - use it
+  // 旧的 copyrect 大概更大，用它
       changed.assign_union(dest);
     } else {
-      // New copyrect is probably bigger
-      // Use the new one
-      // But be careful not to copy stuff that still needs
-      // to be updated.
+  // 新的 copyrect 大概更大
+  // 用新的
+  // 但注意别把还需要更新的东西拷过去
       core::Region invalid_src = src.intersect(changed);
       invalid_src.translate(delta);
       changed.assign_union(invalid_src);

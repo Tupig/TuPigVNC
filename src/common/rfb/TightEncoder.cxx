@@ -41,13 +41,12 @@ struct TightConf {
 };
 
 //
-// Compression level stuff. The following array contains zlib
-// settings for each of 10 compression levels (0..9).
+// 压缩等级相关。下面这个数组存了 10 个压缩等级（0..9）各自
+// 对应的 zlib 设置。
 //
-// NOTE: The parameters used in this encoder are the result of painstaking
-// research by The VirtualGL project using RFB session captures from a variety
-// of both 2D and 3D applications.  See http://www.VirtualGL.org for the full
-// reports.
+// 注意：这个编码器用的参数，是 VirtualGL 项目拿各种 2D 和 3D 应用
+// 的 RFB 会话抓包，辛辛苦苦研究出来的。完整报告见
+// http://www.VirtualGL.org。
 
 static const TightConf conf[10] = {
   { 0, 0, 0 }, // 0
@@ -159,7 +158,7 @@ void TightEncoder::writeIndexedRect(const PixelBuffer* pb, const Palette& palett
                      pb->getPF(), palette);
     break;
   default:
-    // It's more efficient to just do raw pixels
+    // 直接发原始像素更省事
     writeFullColourRect(pb);
   }
 }
@@ -179,7 +178,7 @@ void TightEncoder::writeFullColourRect(const PixelBuffer* pb)
 
   os->writeU8(streamId << 4);
 
-  // Set up compression
+  // 设置压缩
   if ((pb->getPF().bpp != 32) || !pb->getPF().is888())
     length = pb->getRect().area() * pb->getPF().bpp/8;
   else
@@ -187,7 +186,7 @@ void TightEncoder::writeFullColourRect(const PixelBuffer* pb)
 
   zos = getZlibOutStream(streamId, rawZlibLevel, length);
 
-  // And then just dump all the raw pixels
+  // 然后把原始像素一股脑塞进去
   buffer = pb->getBuffer(pb->getRect(), &stride);
   h = pb->height();
 
@@ -196,7 +195,7 @@ void TightEncoder::writeFullColourRect(const PixelBuffer* pb)
     buffer += stride * pb->getPF().bpp/8;
   }
 
-  // Finish the zlib stream
+  // 收尾 zlib 流
   flushZlibOutStream(zos);
 }
 
@@ -245,8 +244,7 @@ void TightEncoder::writeCompact(rdr::OutStream* os, uint32_t value)
 
 rdr::OutStream* TightEncoder::getZlibOutStream(int streamId, int level, size_t length)
 {
-  // Minimum amount of data to be compressed. This value should not be
-  // changed, doing so will break compatibility with existing clients.
+  // 需要压缩的最小数据量。这个值不能改，改了就跟现有客户端不兼容。
   if (length < 12)
     return conn->getOutStream();
 
@@ -301,18 +299,18 @@ void TightEncoder::writeMonoRect(int width, int height,
   os->writeU8((streamId | tightExplicitFilter) << 4);
   os->writeU8(tightFilterPalette);
 
-  // Write the palette
+  // 写调色板
   pal[0] = (T)palette.getColour(0);
   pal[1] = (T)palette.getColour(1);
 
   os->writeU8(1);
   writePixels((uint8_t*)pal, pf, 2, os);
 
-  // Set up compression
+  // 设置压缩
   length = (width + 7)/8 * height;
   zos = getZlibOutStream(streamId, monoZlibLevel, length);
 
-  // Encode the data
+  // 编码数据
   T bg;
   unsigned int value, mask;
   int pad, aligned_width;
@@ -359,7 +357,7 @@ void TightEncoder::writeMonoRect(int width, int height,
     buffer += pad;
   }
 
-  // Finish the zlib stream
+  // 收尾 zlib 流
   flushZlibOutStream(zos);
 }
 
@@ -388,17 +386,17 @@ void TightEncoder::writeIndexedRect(int width, int height,
   os->writeU8((streamId | tightExplicitFilter) << 4);
   os->writeU8(tightFilterPalette);
 
-  // Write the palette
+  // 写调色板
   for (int i = 0; i < palette.size(); i++)
     pal[i] = (T)palette.getColour(i);
 
   os->writeU8(palette.size() - 1);
   writePixels((uint8_t*)pal, pf, palette.size(), os);
 
-  // Set up compression
+  // 设置压缩
   zos = getZlibOutStream(streamId, idxZlibLevel, static_cast<size_t>(width) * height);
 
-  // Encode the data
+  // 编码数据
   pad = stride - width;
 
   prevColour = *buffer;
@@ -417,6 +415,6 @@ void TightEncoder::writeIndexedRect(int width, int height,
     buffer += pad;
   }
 
-  // Finish the zlib stream
+  // 收尾 zlib 流
   flushZlibOutStream(zos);
 }

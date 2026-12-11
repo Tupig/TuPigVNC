@@ -16,29 +16,21 @@
  * USA.
  */
 //
-// SSecurity - class on the server side for handling security handshaking.  A
-// derived class for a particular security type overrides the processMsg()
-// method.
-
-// processMsg() is called first when the security type has been decided
-// on, and will keep being called whenever there is data to read from
-// the client.  It should return false when it needs more data, or true
-// when the connection has been successfully authenticated.  In the
-// event of authentication failure an auth_error should be thrown - this
-// will result in a "failed" security result being sent to the client
-// with the str() from the exception being sent as the reason.  Any
-// other type of failure should be indicated by some other kind of
-// exception which will cause the connection to be aborted.
+// SSecurity——服务端处理安全握手的类。某个具体安全类型的派生类
+// 覆写 processMsg() 等方法。
+// 安全类型定下来之后第一次调 processMsg()，之后只要客户端有数据
+// 可读就一直调。需要更多数据时返回 false，认证成功时返回 true。
+// 认证失败应该抛 auth_error——这会给客户端发一条「失败」的安全结果，
+// 原因用异常里的 str()。其他类型的失败应该抛别的异常，那会导致
+// 连接被中断。
 //
-// processMsg() must never block (or at least must never block until the client
-// has been authenticated) - this is to prevent denial of service attacks.
-// Note that the first time processMsg() is called, there is no guarantee that
-// there is any data to read from the SConnection's InStream, but subsequent
-// calls guarantee there is at least one byte which can be read without
+// processMsg() 绝不能阻塞（至少绝不能阻塞到客户端认证完）——
+// 这是为了防止拒绝服务攻击。注意：第一次调 processMsg() 时，
+// 不保证 SConnection 的 InStream 上有数据可读；但之后的调用保证
+// 至少有一个字节可以无阻塞地读出来。
 // blocking.
 //
-// getType() should return the secType value corresponding to the SSecurity
-// implementation.
+// getType() 应该返回这个 SSecurity 实现对应的 secType 值。
 //
 
 #ifndef __RFB_SSECURITY_H__

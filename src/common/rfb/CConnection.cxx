@@ -59,9 +59,9 @@ using namespace rfb;
 
 static core::LogWriter vlog("CConnection");
 
-// The audio format we ask every server for. Nothing in the viewer
-// varies it, and asking for whatever a sound system happens to prefer
-// would only move a resampling step from one end to the other.
+// 我们跟每个服务端都要求的音频格式。查看器里没有任何地方会改它，
+// 而「要声音系统碰巧偏好的那个格式」只是把重采样这一步从这头挪到
+// 那头而已。
 static const uint8_t audioSampleFormat = qemuAudioFormatS16;
 static const uint8_t audioChannels = 2;
 static const uint32_t audioFrequency = 48000;
@@ -129,14 +129,14 @@ void CConnection::setFramebuffer(ModifiablePixelBuffer* fb)
 
     const uint8_t black[4] = { 0, 0, 0, 0 };
 
-    // Copy still valid area
+  // 拷贝还有效的区域
 
     rect = fb->getRect();
     rect = rect.intersect(framebuffer->getRect());
     data = framebuffer->getBuffer(framebuffer->getRect(), &stride);
     fb->imageRect(rect, data, stride);
 
-    // Black out any new areas
+  // 把新出现的区域涂黑
 
     if (fb->width() > framebuffer->width()) {
       rect.setXYWH(framebuffer->width(), 0,
@@ -245,7 +245,7 @@ bool CConnection::processVersionMsg()
   vlog.info(_("Server supports RFB protocol version %d.%d"),
             server.majorVersion, server.minorVersion);
 
-  // The only official RFB protocol versions are currently 3.3, 3.7 and 3.8
+// 目前官方 RFB 协议版本只有 3.3、3.7 和 3.8
   if (server.beforeVersion(3,3)) {
     vlog.error(_("Server gave unsupported RFB protocol version %d.%d"),
                server.majorVersion, server.minorVersion);
@@ -284,7 +284,7 @@ bool CConnection::processSecurityTypesMsg()
 
   if (server.isVersion(3,3)) {
 
-    // legacy 3.3 server may only offer "vnc authentication" or "none"
+  // 老的 3.3 服务端可能只提供「vnc 认证」或者「无认证」
 
     if (!is->hasData(4))
       return false;
@@ -328,8 +328,8 @@ bool CConnection::processSecurityTypesMsg()
                  secTypeName(serverSecType), serverSecType);
 
       /*
-       * Use the first type sent by server which matches client's type.
-       * It means server's order specifies priority.
+  // 用服务端发来的、第一个和客户端类型匹配的类型。
+  // 也就是说，服务端发的顺序就代表优先级。
        */
       if (secType == secTypeInvalid) {
         if (std::find(secTypes.begin(), secTypes.end(),
@@ -338,7 +338,7 @@ bool CConnection::processSecurityTypesMsg()
       }
     }
 
-    // Inform the server of our decision
+  // 把我们的决定告诉服务端
     if (secType != secTypeInvalid) {
       os->writeU8(secType);
       os->flush();
@@ -449,7 +449,7 @@ void CConnection::close()
   state_ = RFBSTATE_CLOSING;
 
   /*
-   * We're already shutting down, so just log any pending decoder
+  // 已经在关了，那就把挂起的解码器错误只记日志
    * problems
    */
   try {
@@ -534,8 +534,8 @@ void CConnection::fence(uint32_t flags, unsigned len, const uint8_t data[])
   server.supportsFence = true;
 
   if (flags & fenceFlagRequest) {
-    // FIXME: We handle everything synchronously, and we assume anything
-    //        using us also does so, which means we automatically handle
+  // FIXME: 我们是同步处理一切的，并且假定用我们的代码也这样，
+  //        所以「等待格式切换」这种事天然就被处理掉了
     //        these flags
     flags = flags & (fenceFlagBlockBefore | fenceFlagBlockAfter);
 
@@ -548,13 +548,14 @@ void CConnection::endOfContinuousUpdates()
 {
   server.supportsContinuousUpdates = true;
 
-  // We've gotten the marker for a format change, so make the pending
+  // 收到了格式切换的标记，那就把挂起的那个切换标记为
+  // 正在进行
   // one active
   if (pendingPFChange) {
     server.setPF(pendingPF);
     pendingPFChange = false;
 
-    // We might have another change pending
+  // 可能还有另一个切换挂着
     if (formatChange)
       requestNewUpdate();
   }
@@ -591,13 +592,12 @@ void CConnection::serverInit(int width, int height,
   assert(framebuffer->width() == server.width());
   assert(framebuffer->height() == server.height());
 
-  // We want to make sure we call SetEncodings at least once
+  // 得保证 SetEncodings 至少调过一次
   encodingChange = true;
 
   requestNewUpdate();
 
-  // This initial update request is a bit of a corner case, so we need
-  // to help out setting the correct format here.
+  // 这个初始更新请求是个边角情况，所以这儿得帮忙把格式设对
   if (pendingPFChange) {
     server.setPF(pendingPF);
     pendingPFChange = false;
@@ -608,7 +608,7 @@ bool CConnection::readAndDecodeRect(const core::Rect& r, int encoding,
                                     const PixelFormat& pf,
                                     ModifiablePixelBuffer* pb)
 {
-  // We might have pending frames using the existing pixel format
+  // 可能还有帧在用旧的像素格式
   // 必须在换格式**之前** flush：挂起的帧用的是旧格式。
   decoder.flush();
 
@@ -637,7 +637,7 @@ void CConnection::framebufferUpdateStart()
 {
   assert(framebuffer != nullptr);
 
-  // Note: This might not be true if continuous updates are supported
+  // 注意：支持持续更新的话，这可能就不成立了
   pendingUpdate = false;
 
   requestNewUpdate();
@@ -647,8 +647,8 @@ void CConnection::framebufferUpdateEnd()
 {
   decoder.flush();
 
-  // A format change has been scheduled and we are now past the update
-  // with the old format. Time to active the new one.
+  // 格式切换已经排好，现在我们用旧格式的那个更新也过去了。
+  // 该启用新的了。
   if (pendingPFChange && !continuousUpdates) {
     server.setPF(pendingPF);
     pendingPFChange = false;
@@ -666,9 +666,8 @@ void CConnection::framebufferUpdateEnd()
     firstUpdate = false;
   }
 
-  // The server tells us it can send audio by sending us a rectangle
-  // with that pseudo encoding, so this is the earliest point at which
-  // we can safely ask for it
+  // 服务端发一个带那个伪编码的矩形，就是在告诉我们它能发音频，
+  // 所以这是最早能安全开口要它的时机
   if (server.supportsQEMUAudio && supportsAudio && !audioRequested)
     requestAudio();
 }
@@ -677,8 +676,8 @@ void CConnection::requestAudio()
 {
   assert(!audioRequested);
 
-  // Only ask once, whatever the answer. A server that offered audio
-  // and then had it declined will not offer it again.
+  // 不管答不答应，只问一次。一个「本来能发音频、结果被拒了」的
+  // 服务端不会再提第二次。
   audioRequested = true;
 
   vlog.info(_("Requesting audio (format %d, %d channels, %d Hz)"),
@@ -692,7 +691,7 @@ void CConnection::requestAudio()
 
 void CConnection::audioBegin()
 {
-  // A server that never got a request for audio has no business
+  // 从来没被要过音频的服务端没理由发这个
   // sending any
   if (!server.supportsQEMUAudio)
     throw protocol_error(_("Unexpected audio message"));
@@ -833,7 +832,7 @@ void CConnection::clipboardProvide(uint32_t flags,
     return;
   }
 
-  // FIXME: This conversion magic should be in CMsgReader
+  // FIXME: 这段转换魔法应该挪到 CMsgReader 里
   if (!core::isValidUTF8((const char*)data[0], lengths[0])) {
     vlog.error(_("Invalid UTF-8 sequence in clipboard"));
     return;
@@ -843,7 +842,7 @@ void CConnection::clipboardProvide(uint32_t flags,
   vlog.debug("clipboardProvide: 收到远端剪贴板 %llu 字节",
              (unsigned long long)lengths[0]);
 
-  // FIXME: Should probably verify that this data was actually requested
+  // FIXME: 大概该校验一下这份数据是不是真的被请求过
   handleClipboardData(serverClipboard.c_str());
 }
 
@@ -906,7 +905,7 @@ void CConnection::announceClipboard(bool available)
   hasLocalClipboard = available;
   unsolicitedClipboardAttempt = false;
 
-  // Attempt an unsolicited transfer?
+  // 想试试没被要求的传输？
   if (available &&
       (server.clipboardSize(rfb::clipboardUTF8) > 0) &&
       (server.clipboardFlags() & rfb::clipboardProvide)) {
@@ -928,7 +927,7 @@ void CConnection::announceClipboard(bool available)
 void CConnection::sendClipboardData(const char* data)
 {
   if (server.clipboardFlags() & rfb::clipboardProvide) {
-    // FIXME: This conversion magic should be in CMsgWriter
+  // FIXME: 这段转换魔法应该挪到 CMsgWriter 里
     std::string filtered(core::convertCRLF(data));
     size_t sizes[1] = { filtered.size() + 1 };
     const uint8_t* datas[1] = { (const uint8_t*)filtered.c_str() };
@@ -952,9 +951,8 @@ void CConnection::sendClipboardData(const char* data)
 void CConnection::sendKeyPress(int systemKeyCode,
                                uint32_t keyCode, uint32_t keySym)
 {
-  // For the first few years, there wasn't a good consensus on what the
-  // Windows keys should be mapped to for X11. So we need to help out a
-  // bit and map all variants to the same key...
+  // 早些年，Windows 的键该映射到 X11 的哪个键，一直没个好共识。
+  // 所以我们得帮点忙，把所有变体都映射到同一个键……
   switch (keySym) {
   case XK_Hyper_L:
     keySym = XK_Super_L;
@@ -962,19 +960,18 @@ void CConnection::sendKeyPress(int systemKeyCode,
   case XK_Hyper_R:
     keySym = XK_Super_R;
     break;
-  // There has been several variants for Shift-Tab over the years.
-  // RFB states that we should always send a normal tab.
+  // Shift-Tab 这些年来有好几个变体。
+  // RFB 规定我们必须始终发普通的 tab。
   case XK_ISO_Left_Tab:
     keySym = XK_Tab;
     break;
   }
 
 #ifdef __APPLE__
-  // Alt on OS X behaves more like AltGr on other systems, and to get
-  // sane behaviour we should translate things in that manner for the
-  // remote VNC server. However that means we lose the ability to use
-  // Alt as a shortcut modifier. Do what RealVNC does and hijack the
-  // left command key as an Alt replacement.
+  // OS X 上的 Alt 行为更像其他系统上的 AltGr，为了让行为正常，
+  // 我们应该按那种方式翻译再发给远端 VNC 服务端。但这样一来就
+  // 没法把 Alt 当快捷键修饰键用了。照 RealVNC 的做法，劫持左边
+  // 的 command 键当 Alt 的替代。
   switch (keySym) {
   case XK_Super_L:
     keySym = XK_Alt_L;
@@ -991,10 +988,9 @@ void CConnection::sendKeyPress(int systemKeyCode,
   }
 #endif
 
-  // Because of the way keyboards work, we cannot expect to have the same
-  // symbol on release as when pressed. This breaks the VNC protocol however,
-  // so we need to keep track of what keysym a key _code_ generated on press
-  // and send the same on release.
+  // 键盘这东西的机制决定了，我们没法保证松开时拿到的符号和按下
+  // 时一样。但这破坏了 VNC 协议，所以得记牢每个键_码_按下时生成了
+  // 哪个 keysym，松开时发同一个。
   downKeys[systemKeyCode].keyCode = keyCode;
   downKeys[systemKeyCode].keySym = keySym;
 
@@ -1010,8 +1006,7 @@ void CConnection::sendKeyRelease(int systemKeyCode)
 
   iter = downKeys.find(systemKeyCode);
   if (iter == downKeys.end()) {
-    // These occur somewhat frequently so let's not spam them unless
-    // logging is turned up.
+  // 这种消息出现得挺频繁，所以除非把日志级别调高，就别刷屏了
     vlog.debug("Unexpected release of key code %d", systemKeyCode);
     return;
   }
@@ -1042,8 +1037,8 @@ void CConnection::refreshFramebuffer()
 {
   forceNonincremental = true;
 
-  // Without continuous updates we have to make sure we only have a
-  // single update in flight, so we'll have to wait to do the refresh
+  // 没有持续更新的话，得保证同时只有一个更新在飞，所以刷新
+  // 得等着
   if (continuousUpdates)
     requestNewUpdate();
 }
@@ -1103,13 +1098,10 @@ int CConnection::getQualityLevel()
 void CConnection::setPF(const PixelFormat& pf)
 {
   if (server.beforeVersion(3, 8)) {
-    // Xvnc from TightVNC 1.2.9 sends out FramebufferUpdates with
-    // cursors "asynchronously". If this happens in the middle of a
-    // pixel format change, the server will encode the cursor with
-    // the old format, but the client will try to decode it
-    // according to the new format. This will lead to a
-    // crash. Therefore, we do not allow automatic format change for
-    // old servers.
+  // TightVNC 1.2.9 的 Xvnc 会「异步」地发带光标的
+  // FramebufferUpdate。如果这正好撞上像素格式切换，服务端会用
+  // 旧格式编码光标，而客户端却按新格式去解，结果就是崩溃。
+  // 所以对老服务端我们不允许自动切格式。
     return;
   }
 
@@ -1125,20 +1117,17 @@ bool CConnection::isSecure() const
   return csecurity ? csecurity->isSecure() : false;
 }
 
-// requestNewUpdate() requests an update from the server, having set the
-// format and encoding appropriately.
+// requestNewUpdate() 在把格式和编码都设好之后，向服务端请求一次更新。
 void CConnection::requestNewUpdate()
 {
   if (formatChange && !pendingPFChange) {
-    /* Catch incorrect requestNewUpdate calls */
+  // 拦一下错误的 requestNewUpdate 调用
     assert(!pendingUpdate || continuousUpdates);
 
-    // We have to make sure we switch the internal format at a safe
-    // time. For continuous updates we temporarily disable updates and
-    // look for a EndOfContinuousUpdates message to see when to switch.
-    // For classical updates we just got a new update right before this
-    // function was called, so we need to make sure we finish that
-    // update before we can switch.
+  // 得保证在一个安全的时机切内部格式。用持续更新的话，我们临时
+  // 关掉更新，等一条 EndOfContinuousUpdates 消息来确认什么时候切。
+  // 用经典更新的话，这个函数被调之前刚收到一个更新，所以得先把它
+  // 处理完才能切。
 
     pendingPFChange = true;
     pendingPF = nextPF;
@@ -1172,8 +1161,7 @@ void CConnection::requestNewUpdate()
   forceNonincremental = false;
 }
 
-// Ask for encodings based on which decoders are supported.  Assumes higher
-// encoding numbers are more desirable.
+// 按支持的解码器来请求编码。假定编码号越大越值得要。
 
 void CConnection::updateEncodings()
 {
@@ -1224,7 +1212,7 @@ void CConnection::updateEncodings()
 
   if (compressLevel >= 0 && compressLevel <= 9)
       encodings.push_back(pseudoEncodingCompressLevel0 + compressLevel);
-  // Tight JPEG is enabled by setting a quality level
+// Tight JPEG 通过设置质量等级来启用
   if (!noJpeg) {
     if (qualityLevel >= 0 && qualityLevel <= 9)
       encodings.push_back(pseudoEncodingQualityLevel0 + qualityLevel);

@@ -17,35 +17,29 @@
  * USA.
  */
 
-// -=- Single-Threaded VNC server implementation
+// -=- 单线程 VNC 服务端实现
 
 
-// Note about how sockets get closed:
+// 关于套接字是怎么关掉的：
 //
-// Closing sockets to clients is non-trivial because the code which calls
-// VNCServerST must explicitly know about all the sockets (so that it can block
-// on them appropriately).  However, VNCServerST may want to close clients for
-// a number of reasons, and from a variety of entry points.  The simplest is
-// when processSocketEvent() is called for a client, and the remote end has
-// closed its socket.  A more complex reason is when processSocketEvent() is
-// called for a client which has just sent a ClientInit with the shared flag
-// set to false - in this case we want to close all other clients.  Yet another
-// reason for disconnecting clients is when the desktop size has changed as a
-// result of a call to setPixelBuffer().
+// 给客户端关套接字这事不简单，因为调用 VNCServerST 的代码必须明确
+// 知道所有套接字（这样它才能正确地阻塞等待）。但 VNCServerST 可能
+// 出于各种原因、从各种入口点想关掉客户端。最简单的场景是：对某个
+// 客户端调了 processSocketEvent()，而远端已经把套接字关了。更复杂的
+// 场景是：刚发来 ClientInit、shared 标志为 false 的客户端触发了
+// processSocketEvent()——这时我们要把所有其他客户端都关掉。还有一个
+// 断客户端的原因：调用 setPixelBuffer() 之后桌面尺寸变了。
 //
-// The responsibility for creating and deleting sockets is entirely with the
-// calling code.  When VNCServerST wants to close a connection to a client it
-// calls the VNCSConnectionST's close() method which calls shutdown() on the
-// socket.  Eventually the calling code will notice that the socket has been
-// shut down and call removeSocket() so that we can delete the
-// VNCSConnectionST.  Note that the socket must not be deleted by the calling
-// code until after removeSocket() has been called.
+// 套接字的创建和删除完全由调用方负责。VNCServerST 想关掉与某个
+// 客户端的连接时，会调 VNCSConnectionST 的 close()，后者再对套接字
+// 调 shutdown()。最终调用方会察觉到套接字已关闭，然后调
+// removeSocket()，这样我们才能删掉 VNCSConnectionST。注意：在
+// removeSocket() 被调用之前，调用方绝不能删除套接字。
 //
-// One minor complication is that we don't allocate a VNCSConnectionST object
-// for a blacklisted host (since we want to minimise the resources used for
-// dealing with such a connection).  In order to properly implement the
-// getSockets function, we must maintain a separate closingSockets list,
-// otherwise blacklisted connections might be "forgotten".
+// 一个小麻烦是：被拉黑的主机我们不会为它分配 VNCSConnectionST 对象
+// （因为想尽量少占资源来处理这种连接）。为了正确实现
+// getSockets 函数，我们必须单独维护一个 closingSockets 列表，
+// 否则被拉黑的连接可能会被「忘掉」。
 
 
 #ifdef HAVE_CONFIG_H
@@ -73,8 +67,7 @@
 #include <rfb/VNCSConnectionST.h>
 #include <rfb/ledStates.h>
 
-// Limit the number of unauthenticated clients to mitigate the effects
-// of a denial-of-service attack
+// 限制未认证客户端的数量，以减轻拒绝服务攻击的影响
 static const size_t MAX_UNAUTH_CLIENTS = 40;
 
 using namespace rfb;
@@ -83,10 +76,10 @@ static core::LogWriter slog("VNCServerST");
 static core::LogWriter connectionsLog("Connections");
 
 //
-// -=- VNCServerST Implementation
+// -=- VNCServerST 实现
 //
 
-// -=- Constructors/Destructor
+// -=- 构造函数/析构函数
 
 VNCServerST::VNCServerST(const char* name_, SDesktop* desktop_)
   : desktop(desktop_), desktopStarted(false),
@@ -103,7 +96,7 @@ VNCServerST::VNCServerST(const char* name_, SDesktop* desktop_)
 
   desktop_->init(this);
 
-  // FIXME: Do we really want to kick off these right away?
+  // FIXME: 这些真的要在这里立刻启动吗？
   if (rfb::Server::maxIdleTime)
     idleTimer.start(core::secsToMillis(rfb::Server::maxIdleTime));
   if (rfb::Server::maxDisconnectionTime)
@@ -114,13 +107,13 @@ VNCServerST::~VNCServerST()
 {
   slog.debug("Shutting down server %s", name.c_str());
 
-  // Close any active clients, with appropriate logging & cleanup
+  // 关闭所有活跃客户端，做好日志和清理
   closeClients(_("Server shutting down"));
 
-  // Stop trying to render things
+  // 停止渲染
   stopFrameClock();
 
-  // Delete all the clients, and their sockets, and any closing sockets
+  // 删除所有客户端及其套接字，还有正在关闭的套接字
   while (!clients.empty()) {
     VNCSConnectionST* client;
     client = clients.front();
@@ -128,7 +121,7 @@ VNCServerST::~VNCServerST()
     delete client;
   }
 
-  // Stop the desktop object if active, *only* after deleting all clients!
+  // 停掉桌面对象（如果还活着的话），*务必*放在删完所有客户端之后！
   stopDesktop();
 
   if (comparer)
@@ -139,19 +132,19 @@ VNCServerST::~VNCServerST()
 }
 
 
-// VNCServer methods
+// VNCServer 方法
 
 bool VNCServerST::addSocket(network::Socket* sock, bool outgoing, AccessRights accessRights)
 {
-  // - Check the connection isn't black-marked
-  // *** do this in getSecurity instead?
+  // - 检查这个连接是否已被拉黑
+  // 是不是该放到 getSecurity 里做？
   const char *address = sock->getPeerAddress();
   if (blacklist.isBlackmarked(address)) {
     connectionsLog.error(_("Blacklisted: %s"), address);
     try {
       rdr::OutStream& os = sock->outStream();
 
-      // Shortest possible way to tell a client it is not welcome
+      // 用最短的方式告诉客户端它不受欢迎
       os.writeBytes((const uint8_t*)"RFB 003.003\n", 12);
       os.writeU32(0);
       const char* reason = _("Too many security failures");
@@ -163,8 +156,7 @@ bool VNCServerST::addSocket(network::Socket* sock, bool outgoing, AccessRights a
     return false;
   }
 
-  // Limit the number of unauthenticated connections to mitigate the
-  // effects of a denial-of-service attack
+  // 限制未认证连接的数量，以减轻拒绝服务攻击的影响
   if (clients.size() >= MAX_UNAUTH_CLIENTS) {
     size_t unauth;
 
@@ -196,13 +188,13 @@ bool VNCServerST::addSocket(network::Socket* sock, bool outgoing, AccessRights a
 }
 
 void VNCServerST::removeSocket(network::Socket* sock) {
-  // - If the socket has resources allocated to it, delete them
+  // - 如果套接字身上挂着资源，先删掉
   std::list<VNCSConnectionST*>::iterator ci;
   for (ci = clients.begin(); ci != clients.end(); ci++) {
     if ((*ci)->getSock() == sock) {
-      // - Remove any references to it
+      // - 移除所有指向它的引用
       if (pointerClient == *ci) {
-        // Release the mouse buttons the client have pressed
+        // 释放客户端按下的鼠标键
         desktop->pointerEvent(cursorPos, 0);
         pointerClient = nullptr;
       }
@@ -212,21 +204,21 @@ void VNCServerST::removeSocket(network::Socket* sock) {
 
       std::string peer((*ci)->getPeerEndpoint());
 
-      // - Delete the per-Socket resources
+      // - 删除每个套接字自己的资源
       delete *ci;
 
       clients.remove(*ci);
 
       connectionsLog.info(_("Closed: %s"), peer.c_str());
 
-      // - Check that the desktop object is still required
+      // - 检查桌面对象是不是还需要
       if (authClientCount() == 0)
         stopDesktop();
 
       if (comparer)
         comparer->logStats();
 
-      // Adjust the exit timers
+      // 调整退出定时器
       if (authClientCount() == 0) {
         connectTimer.stop();
         if (rfb::Server::maxDisconnectionTime)
@@ -242,7 +234,7 @@ void VNCServerST::removeSocket(network::Socket* sock) {
 
 void VNCServerST::processSocketReadEvent(network::Socket* sock)
 {
-  // - Find the appropriate VNCSConnectionST and process the event
+  // - 找到对应的 VNCSConnectionST 并处理该事件
   std::list<VNCSConnectionST*>::iterator ci;
   for (ci = clients.begin(); ci != clients.end(); ci++) {
     if ((*ci)->getSock() == sock) {
@@ -255,7 +247,7 @@ void VNCServerST::processSocketReadEvent(network::Socket* sock)
 
 void VNCServerST::processSocketWriteEvent(network::Socket* sock)
 {
-  // - Find the appropriate VNCSConnectionST and process the event
+  // - 找到对应的 VNCSConnectionST 并处理该事件
   std::list<VNCSConnectionST*>::iterator ci;
   for (ci = clients.begin(); ci != clients.end(); ci++) {
     if ((*ci)->getSock() == sock) {
@@ -279,7 +271,7 @@ void VNCServerST::unblockUpdates()
 
   blockCounter--;
 
-  // Restart the frame clock in case we have updates
+  // 如果有更新，重启帧时钟
   if (blockCounter == 0)
     startFrameClock();
 }
@@ -320,20 +312,20 @@ void VNCServerST::setPixelBuffer(PixelBuffer* pb_, const ScreenSet& layout)
 
   screenLayout = layout;
 
-  // Assume the framebuffer contents wasn't saved and reset everything
-  // that tracks its contents
+  // 假定帧缓冲内容没有被保存，把所有跟踪其内容的东西
+  // 全部重置
   comparer = new ComparingUpdateTracker(pb);
   renderedCursorInvalid = true;
   add_changed(pb->getRect());
 
-  // The desktop is considered ready after the pixelbuffer is set
+  // 像素缓冲设好之后，桌面才算就绪
   checkDesktopReady();
 
   std::list<VNCSConnectionST*>::iterator ci;
   for (ci = clients.begin(); ci != clients.end(); ++ci) {
     (*ci)->pixelBufferChange();
-    // Since the new pixel buffer means an ExtendedDesktopSize needs to
-    // be sent anyway, we don't need to call screenLayoutChange.
+    // 既然新的像素缓冲意味着反正都要发一次 ExtendedDesktopSize，
+    // 那就没必要再调 screenLayoutChange 了。
   }
 }
 
@@ -346,7 +338,7 @@ void VNCServerST::setPixelBuffer(PixelBuffer* pb_)
     return;
   }
 
-  // Check that the screen layout is still valid
+  // 检查屏幕布局是否仍然有效
   if (!layout.validate(pb_->width(), pb_->height())) {
     core::Rect fbRect;
     ScreenSet::iterator iter, iter_next;
@@ -367,7 +359,7 @@ void VNCServerST::setPixelBuffer(PixelBuffer* pb_)
     }
   }
 
-  // Make sure that we have at least one screen
+  // 确保至少有一块屏幕
   if (layout.num_screens() == 0)
     layout.add_screen(Screen(0, 0, 0, pb_->width(), pb_->height(), 0));
 
@@ -449,19 +441,19 @@ void VNCServerST::desktopReady()
       throw std::logic_error("desktopReady: Null PixelBuffer when desktop is ready");
 
   desktopStarted = true;
-  // The tracker might have accumulated changes whilst we were
-  // stopped, so flush those out
+  // 我们停着的时候跟踪器可能攒了一堆变更，
+  // 这里把它们冲掉
   assert(comparer != nullptr);
   if (!comparer->is_empty())
     writeUpdate();
-  // If the frame clock is running, then it will be running slowly,
-  // so give it a kick to run at normal speed right away
+  // 如果帧时钟正在跑，那它一定跑得很慢，
+  // 踢它一脚让它立刻回到正常速度
   if (frameTimer.isStarted()) {
     stopFrameClock();
     startFrameClock();
   }
 
-  // Now that the desktop is ready, client connections can continue
+  // 桌面就绪了，客户端连接可以继续往下走
   for (VNCSConnectionST* client : clients)
     client->desktopReadyOrClose();
 }
@@ -544,7 +536,7 @@ void VNCServerST::setLEDState(unsigned int state)
     (*ci)->setLEDStateOrClose(state);
 }
 
-// Event handlers
+// 事件处理
 
 void VNCServerST::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
 {
@@ -554,7 +546,7 @@ void VNCServerST::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
   if (rfb::Server::maxIdleTime)
     idleTimer.start(core::secsToMillis(rfb::Server::maxIdleTime));
 
-  // Remap the key if required
+  // 需要的话重映射按键
   if (keyRemapper) {
     uint32_t newkey;
     newkey = keyRemapper->remapKey(keysym);
@@ -580,9 +572,9 @@ void VNCServerST::pointerEvent(VNCSConnectionST* client,
   if (rfb::Server::maxIdleTime)
     idleTimer.start(core::secsToMillis(rfb::Server::maxIdleTime));
 
-  // Let one client own the cursor whilst buttons are pressed in order
-  // to provide a bit more sane user experience. But limit the time to
-  // prevent locking out all others when e.g. the network is down.
+  // 有按键按着的时候，只让一个客户端占着光标，这样用户体验
+  // 能正常一点。但要限时，免得比如网络断了的时候把别人全锁在
+  // 外面。
   if ((pointerClient != nullptr) && (pointerClient != client) &&
       ((now - pointerClientTime) < 10))
     return;
@@ -642,32 +634,31 @@ unsigned int VNCServerST::setDesktopSize(VNCSConnectionST* requester,
     return resultProhibited;
   }
 
-  // We can't handle a framebuffer larger than this, so don't let a
-  // client set one (see PixelBuffer.cxx)
+  // 再大的帧缓冲我们就处理不了了，所以不让客户端设这么大
+  // （见 PixelBuffer.cxx）
   if ((fb_width > 16384) || (fb_height > 16384)) {
     slog.error(_("Rejecting too large resize request"));
     return resultProhibited;
   }
 
-  // Don't bother the desktop with an invalid configuration
+  // 配置不合法就别去烦桌面对象了
   if (!layout.validate(fb_width, fb_height)) {
     slog.error(_("Invalid screen layout requested by client"));
     return resultInvalid;
   }
 
-  // FIXME: the desktop will call back to VNCServerST and an extra set
-  // of ExtendedDesktopSize messages will be sent. This is okay
-  // protocol-wise, but unnecessary.
+  // FIXME: 桌面对象会回调 VNCServerST，会多发出一组
+  // ExtendedDesktopSize 消息。协议上没毛病，但纯属多余。
   result = desktop->setScreenLayout(fb_width, fb_height, layout);
   if (result != resultSuccess)
     return result;
 
-  // Sanity check
+  // 兜底检查
   if (screenLayout != layout)
     throw std::runtime_error(
       _("Desktop configured a different screen layout than requested"));
 
-  // Notify other clients
+  // 通知其他客户端
   for (ci = clients.begin(); ci != clients.end(); ++ci) {
     if ((*ci) == requester)
       continue;
@@ -677,14 +668,14 @@ unsigned int VNCServerST::setDesktopSize(VNCSConnectionST* requester,
   return resultSuccess;
 }
 
-// Other public methods
+// 其他公开方法
 
 void VNCServerST::approveConnection(SConnection* conn, bool accept,
                                     const char* reason)
 {
   VNCSConnectionST* client;
 
-  // Might be a stale pointer
+  // 可能是个野指针
   if (std::find(clients.begin(), clients.end(), conn) == clients.end())
     return;
 
@@ -725,19 +716,19 @@ void VNCServerST::handleTimeout(core::Timer* t)
   if (t == &frameTimer) {
     int timeout;
 
-    // We keep running until we go a full interval without any updates,
-    // or there are no active clients anymore
+    // 只要一整轮都没有任何更新，或者没有活跃客户端了，我们就
+    // 停下来
     if (!desktopStarted ||
         ((comparer != nullptr) && comparer->is_empty())) {
-      // Unless something waits for us to advance the frame count
+      // 除非有人在等我们把帧计数往前推
       if (queuedMsc < msc)
         return;
     }
 
-    // If this is the first iteration then we need to adjust the timeout
+    // 第一轮得调一下超时时间
     timeout = 1000/rfb::Server::frameRate;
 
-    // If there are no clients, then slow down the clock
+    // 没有客户端就把时钟放慢
     if (!desktopStarted)
       timeout = 1000;
 
@@ -763,14 +754,13 @@ void VNCServerST::handleTimeout(core::Timer* t)
 
 void VNCServerST::queryConnection(VNCSConnectionST* client)
 {
-  // - Authentication succeeded - clear from blacklist
+  // - 认证通过——从黑名单里清掉
   blacklist.clearBlackmark(client->getSock()->getPeerAddress());
 
-  // - Prepare the desktop for that the client will start requiring
-  // resources after this
+  // - 为客户端做准备：这之后它就要开始占资源了
   startDesktop();
 
-  // - Special case to provide a more useful error message
+  // - 特殊处理，好给出更有用的报错
   if (rfb::Server::neverShared &&
       !rfb::Server::disconnectClients &&
       authClientCount() > 0) {
@@ -779,14 +769,14 @@ void VNCServerST::queryConnection(VNCSConnectionST* client)
     return;
   }
 
-  // - Are we configured to do queries?
+  // - 我们配置成要做查询吗？
   if (!rfb::Server::queryConnect &&
       !client->getSock()->requiresQuery()) {
     approveConnection(client, true, nullptr);
     return;
   }
 
-  // - Does the client have the right to bypass the query?
+  // - 客户端有权限跳过查询吗？
   if (client->accessCheck(AccessNoQuery))
   {
     approveConnection(client, true, nullptr);
@@ -798,7 +788,7 @@ void VNCServerST::queryConnection(VNCSConnectionST* client)
 
 void VNCServerST::clientReady(VNCSConnectionST* client, bool shared)
 {
-  // Adjust the exit timers
+  // 调整退出定时器
   if (rfb::Server::maxConnectionTime && !connectTimer.isStarted())
     connectTimer.start(core::secsToMillis(rfb::Server::maxConnectionTime));
   disconnectTimer.stop();
@@ -806,11 +796,11 @@ void VNCServerST::clientReady(VNCSConnectionST* client, bool shared)
   if (!shared) {
     if (rfb::Server::disconnectClients &&
         client->accessCheck(AccessNonShared)) {
-      // - Close all the other connected clients
+      // - 关掉所有其他已连接的客户端
       slog.debug("Non-shared connection - closing clients");
       closeClients(_("Non-shared connection requested"), client->getSock());
     } else {
-      // - Refuse this connection if there are existing clients, in addition to
+      // - 除了这个之外已经有客户端了，就拒绝这个连接
       // this one
       if (authClientCount() > 1) {
         client->close(_("Server is already in use"));
@@ -820,7 +810,7 @@ void VNCServerST::clientReady(VNCSConnectionST* client, bool shared)
   }
 }
 
-// -=- Internal methods
+// -=- 内部方法
 
 void VNCServerST::startDesktop()
 {
@@ -828,7 +818,7 @@ void VNCServerST::startDesktop()
     slog.debug("Starting desktop");
     desktopStarting = true;
     desktop->start();
-    // We might have already been in a ready state
+    // 可能我们早就已经处于就绪状态了
     checkDesktopReady();
   }
 }
@@ -868,23 +858,21 @@ void VNCServerST::startFrameClock()
   if (blockCounter > 0)
     return;
 
-  // Anyone actually interested in frames?
+  // 真有人关心帧吗？
   if (!desktopStarted ||
       ((comparer != nullptr) && comparer->is_empty())) {
     if (queuedMsc < msc)
       return;
   }
 
-  // Run the frame clock very slowly if there are no clients to actually
-  // send updates to
+  // 没有客户端真正需要发更新的话，就把帧时钟跑得很慢
   if (!desktopStarted) {
     frameTimer.start(1000);
     return;
   }
 
-  // The first iteration will be just half a frame as we get a very
-  // unstable update rate if we happen to be perfectly in sync with
-  // the application's update rate
+  // 第一轮只跑半帧，因为如果正好和应用的更新节拍同步了，
+  // 更新速率会非常不稳定
   frameTimer.start(1000/rfb::Server::frameRate/2);
 }
 
@@ -895,8 +883,8 @@ void VNCServerST::stopFrameClock()
 
 int VNCServerST::msToNextUpdate()
 {
-  // FIXME: If the application is updating slower than frameRate then
-  //        we could allow the clients more time here
+  // FIXME: 如果应用更新得比 frameRate 还慢，
+  // 这里其实可以多给客户端留点时间
 
   if (!frameTimer.isStarted())
     return 1000/rfb::Server::frameRate/2;
@@ -904,12 +892,11 @@ int VNCServerST::msToNextUpdate()
     return frameTimer.getRemainingMs();
 }
 
-// writeUpdate() is called on a regular interval in order to see what
-// updates are pending and propagates them to the update tracker for
-// each client. It uses the ComparingUpdateTracker's compare() method
-// to filter out areas of the screen which haven't actually changed. It
-// also checks the state of the (server-side) rendered cursor, if
-// necessary rendering it again with the correct background.
+// writeUpdate() 按固定间隔调用，用来看看有哪些待发更新，
+// 并把它们分发到每个客户端各自的更新跟踪器里。它会用
+// ComparingUpdateTracker 的 compare() 把屏幕上实际没变的部分
+// 过滤掉。它还会检查（服务端）渲染光标的状态，
+// 必要时用正确的背景重画一遍。
 
 void VNCServerST::writeUpdate()
 {
@@ -953,20 +940,20 @@ void VNCServerST::writeUpdate()
   }
 }
 
-// checkUpdate() is called by clients to see if it is safe to read from
-// the framebuffer at this time.
+// checkUpdate() 由客户端调用，用来确认此刻从帧缓冲读数据
+// 是否安全。
 
 core::Region VNCServerST::getPendingRegion()
 {
   UpdateInfo ui;
 
-  // Block clients as the frame buffer cannot be safely accessed
+  // 帧缓冲没法安全访问时，把客户端挡住
   if (blockCounter > 0)
     return pb->getRect();
 
   assert(comparer != nullptr);
 
-  // Block client from updating if there are pending updates
+  // 有挂起的更新时，别让客户端更新
   if (comparer->is_empty())
     return {};
 

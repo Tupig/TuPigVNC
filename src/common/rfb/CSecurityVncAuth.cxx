@@ -18,7 +18,7 @@
 //
 // CSecurityVncAuth
 //
-// XXX not thread-safe, because d3des isn't - do we need to worry about this?
+// XXX 不是线程安全的，因为 d3des 不是——这个要操心吗？
 //
 
 #ifdef HAVE_CONFIG_H
@@ -50,13 +50,13 @@ bool CSecurityVncAuth::processMsg()
   if (!is->hasData(vncAuthChallengeSize))
     return false;
 
-  // Read the challenge & obtain the user's password
+  // 读取挑战值并取到用户密码
   uint8_t challenge[vncAuthChallengeSize];
   is->readBytes(challenge, vncAuthChallengeSize);
   std::string passwd;
   cc->getUserPasswd(nullptr, &passwd);
 
-  // Calculate the correct response
+  // 算出正确的响应
   uint8_t key[8];
   for (size_t i=0; i<8; i++)
     key[i] = i<passwd.size() ? passwd[i] : 0;
@@ -64,7 +64,7 @@ bool CSecurityVncAuth::processMsg()
   for (int j = 0; j < vncAuthChallengeSize; j += 8)
     des(challenge+j, challenge+j);
 
-  // Return the response to the server
+  // 把响应发给服务端
   os->writeBytes(challenge, vncAuthChallengeSize);
   os->flush();
   return true;

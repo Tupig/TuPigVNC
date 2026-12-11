@@ -69,7 +69,7 @@ bool TightDecoder::readRect(const core::Rect& r, rdr::InStream* is,
 
     comp_ctl >>= 4;
 
-    // Quit on unsupported compression type.
+  // 不支持的压缩类型直接退出
     if (comp_ctl > tightMaxSubencoding)
       throw protocol_error(_("Bad Tight subencoding value received"));
 
@@ -86,7 +86,7 @@ bool TightDecoder::readRect(const core::Rect& r, rdr::InStream* is,
     }
   }
 
-  // "Fill" compression type.
+  // 「Fill」压缩类型
   if (readState == FILL) {
     if (server.pf().is888()) {
       if (!is->hasData(3))
@@ -101,17 +101,17 @@ bool TightDecoder::readRect(const core::Rect& r, rdr::InStream* is,
     return true;
   }
 
-  // FIXME: This check should be for all Tight types, but TuPigVNC
-  //        servers until 1.16.0 were buggy and sent larger rects for
-  //        fill type rectangles.
+  // FIXME: 这个检查本该对所有 Tight 类型都做，但 TuPigVNC
+  //        1.16.0 之前的服务端有 bug，给 fill 类型的矩形发
+  //        了更大的尺寸。
   if (r.width() > TIGHT_MAX_WIDTH)
     throw protocol_error(_("Too large Tight rectangle"));
 
-  // "JPEG" compression type.
+  // 「JPEG」压缩类型
   if (readState == JPEG) {
     uint32_t len;
 
-    // FIXME: Might be less than 3 bytes
+  // FIXME: 可能不到 3 个字节
     if (!is->hasData(3))
       return false;
 
@@ -131,9 +131,9 @@ bool TightDecoder::readRect(const core::Rect& r, rdr::InStream* is,
     return true;
   }
 
-  // "Basic" compression type.
+  // 「Basic」压缩类型
 
-  // Possible palette
+  // 可能的调色板
   if (readState == FILTER) {
     uint8_t filterId;
 
@@ -210,7 +210,7 @@ bool TightDecoder::readRect(const core::Rect& r, rdr::InStream* is,
   } else {
     uint32_t len;
 
-    // FIXME: Might be less than 3 bytes
+  // FIXME: 可能不到 3 个字节
     if (!is->hasData(3))
       return false;
 
@@ -247,7 +247,7 @@ bool TightDecoder::doRectsConflict(const core::Rect& /*rectA*/,
   comp_ctl_a = *(const uint8_t*)bufferA;
   comp_ctl_b = *(const uint8_t*)bufferB;
 
-  // Resets or use of zlib pose the same problem, so merge them
+  // 重置和使用 zlib 是同样的问题，合并处理
   if ((comp_ctl_a & 0x80) == 0x00)
     comp_ctl_a |= 1 << ((comp_ctl_a >> 4) & 0x03);
   if ((comp_ctl_b & 0x80) == 0x00)
@@ -276,7 +276,7 @@ void TightDecoder::decodeRect(const core::Rect& r, const uint8_t* buffer,
   bufptr += 1;
   buflen -= 1;
 
-  // Reset zlib streams if we are told by the server to do so.
+  // 服务端让我们重置就重置 zlib 流。
   for (int i = 0; i < 4; i++) {
     if (comp_ctl & 1) {
       zis[i].reset();
@@ -284,7 +284,7 @@ void TightDecoder::decodeRect(const core::Rect& r, const uint8_t* buffer,
     comp_ctl >>= 1;
   }
 
-  // "Fill" compression type.
+  // 「Fill」压缩类型
   if (comp_ctl == tightFill) {
     if (pf.is888()) {
       uint8_t pix[4];
@@ -300,7 +300,7 @@ void TightDecoder::decodeRect(const core::Rect& r, const uint8_t* buffer,
     return;
   }
 
-  // "JPEG" compression type.
+  // 「JPEG」压缩类型
   if (comp_ctl == tightJpeg) {
     uint32_t len;
 
@@ -315,17 +315,17 @@ void TightDecoder::decodeRect(const core::Rect& r, const uint8_t* buffer,
     bufptr += 4;
     buflen -= 4;
 
-    // We always use direct decoding with JPEG images
+  // JPEG 图像我们始终直接解码
     buf = pb->getBufferRW(r, &stride);
     jd.decompress(bufptr, len, buf, stride, r, pb->getPF());
     pb->commitBufferRW(r);
     return;
   }
 
-  // Quit on unsupported compression type.
+  // 不支持的压缩类型直接退出
   assert(comp_ctl <= tightMaxSubencoding);
 
-  // "Basic" compression type.
+  // 「Basic」压缩类型
 
   int palSize = 0;
   uint8_t palette[256 * 4];
@@ -381,7 +381,7 @@ void TightDecoder::decodeRect(const core::Rect& r, const uint8_t* buffer,
     }
   }
 
-  // Determine if the data should be decompressed or just copied.
+  // 判断数据是该解压还是直接拷
   size_t rowSize, dataSize;
   std::vector<uint8_t> netbuf;
 
@@ -416,7 +416,7 @@ void TightDecoder::decodeRect(const core::Rect& r, const uint8_t* buffer,
     rdr::MemInStream ms(bufptr, len);
     zis[streamId].setUnderlying(&ms, len);
 
-    // Allocate buffer and decompress the data
+  // 分配缓冲并解压数据
     netbuf.resize(dataSize);
 
     if (!zis[streamId].hasData(dataSize))
@@ -430,17 +430,17 @@ void TightDecoder::decodeRect(const core::Rect& r, const uint8_t* buffer,
     buflen = dataSize;
   }
 
-  // Time to decode the actual data
+  // 该解真正的数据了
   bool directDecode;
 
   uint8_t* outbuf;
   int stride;
 
   if (pb->getPF() == pf) {
-    // Decode directly into the framebuffer (fast path)
+  // 直接解进帧缓冲（快路径）
     directDecode = true;
   } else {
-    // Decode into an intermediate buffer and use pixel translation
+  // 解进中间缓冲，然后做像素转换
     directDecode = false;
   }
 
@@ -454,7 +454,7 @@ void TightDecoder::decodeRect(const core::Rect& r, const uint8_t* buffer,
   }
 
   if (palSize == 0) {
-    // Truecolor data
+  // 真彩色数据
     if (useGradient) {
       if (pf.is888())
         FilterGradient24(bufptr, pf, (uint32_t*)outbuf, stride, r);
@@ -494,7 +494,7 @@ void TightDecoder::decodeRect(const core::Rect& r, const uint8_t* buffer,
       }
     }
   } else {
-    // Indexed color
+  // 索引色
     switch (pf.bpp) {
     case 8:
       FilterPalette((const uint8_t*)palette, palSize,
@@ -549,13 +549,13 @@ TightDecoder::FilterGradient24(const uint8_t *inbuf,
 
   memset(prevRow, 0, sizeof(prevRow));
 
-  // Set up shortcut variables
+  // 准备好快捷变量
   int rectHeight = r.height();
   int rectWidth = r.width();
 
   for (y = 0; y < rectHeight; y++) {
     for (x = 0; x < rectWidth; x++) {
-      /* First pixel in a row */
+  // 一行里的第一个像素
       if (x == 0) {
         for (c = 0; c < 3; c++) {
           pix[c] = inbuf[y*rectWidth*3+c] + prevRow[c];
@@ -602,13 +602,13 @@ void TightDecoder::FilterGradient(const uint8_t* inbuf,
 
   memset(prevRow, 0, TIGHT_MAX_WIDTH*3);
 
-  // Set up shortcut variables
+  // 准备好快捷变量
   int rectHeight = r.height();
   int rectWidth = r.width();
 
   for (y = 0; y < rectHeight; y++) {
     for (x = 0; x < rectWidth; x++) {
-      /* First pixel in a row */
+  // 一行里的第一个像素
       if (x == 0) {
         pf.rgbFromBuffer(pix, &inbuf[y*rectWidth], 1);
         for (c = 0; c < 3; c++)
@@ -648,13 +648,13 @@ void TightDecoder::FilterPalette(const T* palette, int palSize,
                                  const uint8_t* inbuf, T* outbuf,
                                  int stride, const core::Rect& r)
 {
-  // Indexed color
+  // 索引色
   int x, h = r.height(), w = r.width(), b, pad = stride - w;
   T* ptr = outbuf;
   uint8_t bits;
   const uint8_t* srcPtr = inbuf;
   if (palSize <= 2) {
-    // 2-color palette
+  // 双色调色板
     while (h > 0) {
       for (x = 0; x < w / 8; x++) {
         bits = *srcPtr++;
@@ -672,7 +672,7 @@ void TightDecoder::FilterPalette(const T* palette, int palSize,
       h--;
     }
   } else {
-    // 256-color palette
+  // 256 色调色板
     while (h > 0) {
       T *endOfRow = ptr + w;
       while (ptr < endOfRow) {

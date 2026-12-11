@@ -17,7 +17,7 @@
  * USA.
  */
 //
-// SMsgWriter - class for writing RFB messages on the server side.
+// SMsgWriter——服务端写 RFB 消息用的类。
 //
 
 #ifndef __RFB_SMSGWRITER_H__
@@ -40,21 +40,20 @@ namespace rfb {
     SMsgWriter(ClientParams* client, rdr::OutStream* os);
     virtual ~SMsgWriter();
 
-    // writeServerInit() must only be called at the appropriate time in the
-    // protocol initialisation.
+    // writeServerInit() 只能在协议初始化里合适的时机调。
     void writeServerInit(uint16_t width, uint16_t height,
                          const PixelFormat& pf, const char* name);
 
-    // Methods to write normal protocol messages
+    // 写普通协议消息的方法
 
-    // writeSetColourMapEntries() writes a setColourMapEntries message, using
-    // the given colour entries.
+    // writeSetColourMapEntries() 写一条 setColourMapEntries 消息，
+    // 用给定的颜色项。
     void writeSetColourMapEntries(int firstColour, int nColours,
                                   const uint16_t red[],
                                   const uint16_t green[],
                                   const uint16_t blue[]);
 
-    // writeBell() does the obvious thing.
+    // writeBell() 就是让客户端响一声。
     void writeBell();
 
     void writeServerCutText(const char* str);
@@ -66,60 +65,55 @@ namespace rfb {
     void writeClipboardProvide(uint32_t flags, const size_t* lengths,
                                const uint8_t* const* data);
 
-    // writeFence() sends a new fence request or response to the client.
+    // writeFence() 给客户端发一条新的 fence 请求或响应。
     void writeFence(uint32_t flags, unsigned len, const uint8_t data[]);
 
-    // writeEndOfContinuousUpdates() indicates that we have left continuous
-    // updates mode.
+    // writeEndOfContinuousUpdates() 表示我们已经退出持续更新模式了。
     void writeEndOfContinuousUpdates();
 
-    // writeDesktopSize() won't actually write immediately, but will
-    // write the relevant pseudo-rectangle as part of the next update.
+    // writeDesktopSize() 不会立刻写出去，而是把相关的伪矩形
+    // 写进下一次更新里。
     void writeDesktopSize(uint16_t reason, uint16_t result=0);
 
     void writeSetDesktopName();
 
-    // Like setDesktopSize, we can't just write out a cursor message
-    // immediately. 
+    // 跟 setDesktopSize 一样，光标消息也没法立刻写出去。
     void writeCursor();
 
-    // Notifies the client that the cursor pointer was moved by the server.
+    // 通知客户端光标指针被服务端移走了。
     void writeCursorPos();
 
-    // Same for LED state message
+    // LED 状态消息也一样
     void writeLEDState();
 
-    // And QEMU keyboard event handshake
+    // 还有 QEMU 键盘事件握手
     void writeQEMUKeyEvent();
 
-    // let the client know we support extended mouse button support
+    // 让客户端知道我们支持扩展鼠标按键
     void writeExtendedMouseButtonsSupport();
 
-    // needFakeUpdate() returns true when an immediate update is needed in
-    // order to flush out pseudo-rectangles to the client.
+    // needFakeUpdate() 返回 true 表示需要立刻来一次更新，
+    // 好把伪矩形冲给客户端。
     bool needFakeUpdate();
 
-    // needNoDataUpdate() returns true when an update without any
-    // framebuffer changes need to be sent (using writeNoDataUpdate()).
-    // Commonly this is an update that modifies the size of the framebuffer
-    // or the screen layout.
+    // needNoDataUpdate() 返回 true 表示需要发一次不含帧缓冲变更的
+    // 更新（用 writeNoDataUpdate()）。常见的是那种改帧缓冲尺寸或
+    // 屏幕布局的更新。
     bool needNoDataUpdate();
 
-    // writeNoDataUpdate() write a framebuffer update containing only
-    // pseudo-rectangles.
+    // writeNoDataUpdate() 写一次只含伪矩形的帧缓冲更新。
     void writeNoDataUpdate();
 
-    // writeFramebufferUpdateStart() initiates an update which you can fill
-    // in using writeCopyRect() and encoders. Finishing the update by calling
-    // writeFramebufferUpdateEnd().
+    // writeFramebufferUpdateStart() 开一次更新，之后你可以用
+    // writeCopyRect() 和各种编码器往里填。最后调
+    // writeFramebufferUpdateEnd() 收尾。
     void writeFramebufferUpdateStart(int nRects);
     void writeFramebufferUpdateEnd();
 
-    // There is no explicit encoder for CopyRect rects.
+    // CopyRect 矩形没有专门的编码器。
     void writeCopyRect(const core::Rect& r, int srcX, int srcY);
 
-    // Encoders should call these to mark the start and stop of individual
-    // rects.
+    // 编码器该调这两个来标记每个矩形的开始和结束。
     void startRect(const core::Rect& r, int enc);
     void endRect();
 

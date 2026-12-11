@@ -76,7 +76,7 @@ void ZRLEEncoder::writeRect(const PixelBuffer* pb, const Palette& palette)
 
   rdr::OutStream* os;
 
-  // A bit of a special case
+  // 有点特殊情况
   if (palette.size() == 1) {
     Encoder::writeSolidRect(pb, palette);
     return;
@@ -252,7 +252,7 @@ void ZRLEEncoder::writePixels(const uint8_t* buffer, const PixelFormat& pf,
     return;
   }
 
-  // Batch 24-bit output instead of making a three-byte write for each pixel.
+  // 24 位输出成批处理，别每个像素都做一次三字节写
   uint8_t packed[256 * 3];
   const unsigned int skip = pixBuf[0] == 0 ? 1 : 0;
   while (count > 0) {

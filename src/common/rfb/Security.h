@@ -16,7 +16,7 @@
  * USA.
  */
 //
-// secTypes.h - constants for the various security types.
+// secTypes.h - 各种安全类型用到的常量。
 //
 
 #ifndef __RFB_SECTYPES_H__
@@ -55,7 +55,7 @@ namespace rfb {
   const uint8_t secTypeRA256      = 129;
   const uint8_t secTypeRAne256    = 130;
 
-  /* VeNCrypt subtypes */
+// VeNCrypt 子类型
   const int secTypePlain          = 256;
   const int secTypeTLSNone        = 257;
   const int secTypeTLSVnc         = 258;
@@ -64,11 +64,11 @@ namespace rfb {
   const int secTypeX509Vnc        = 261;
   const int secTypeX509Plain      = 262;
 
-  /* RSA-AES subtypes */
+// RSA-AES 子类型
   const int secTypeRA2UserPass    = 1;
   const int secTypeRA2Pass        = 2;
 
-  // result types
+// 结果类型
 
   const uint32_t secResultOK = 0;
   const uint32_t secResultFailed = 1;
@@ -77,35 +77,34 @@ namespace rfb {
   class Security {
   public:
     /*
-     * Create Security instance.
+// 创建 Security 实例。
      */
     Security();
     Security(core::EnumListParameter& secTypes);
 
     /*
-     * Note about security types.
-     *
-     * Although RFB protocol specifies security types as U8 values,
-     * we map VeNCrypt subtypes (U32) into the standard security types
-     * to simplify user configuration. With this mapping user can configure
-     * both VeNCrypt subtypes and security types with only one option.
+// 关于安全类型的说明。
+//
+// 虽然 RFB 协议规定安全类型是 U8 值，但我们把 VeNCrypt 子类型
+// （U32）映射进标准安全类型里，好让用户配置简单点。这样用户只用一个
+// 选项，就能同时配 VeNCrypt 子类型和安全类型。
      */
 
-    /* Enable/Disable certain security type */
+// 启用/禁用某个安全类型
     void EnableSecType(uint32_t secType);
     void DisableSecType(uint32_t secType) { enabledSecTypes.remove(secType); }
 
     void SetSecTypes(std::list<uint32_t> &secTypes) { enabledSecTypes = secTypes; }
 
-    /* Check if certain type is supported */
+// 检查某个类型是否受支持
     bool IsSupported(uint32_t secType);
 
-    /* Get list of enabled security types without VeNCrypt subtypes */
+// 取启用的安全类型列表（不含 VeNCrypt 子类型）
     const std::list<uint8_t> GetEnabledSecTypes(void);
-    /* Get list of enabled VeNCrypt subtypes */
+// 取启用的 VeNCrypt 子类型列表
     const std::list<uint32_t> GetEnabledExtSecTypes(void);
 
-    /* Output char* is stored in static array */
+// 输出的 char* 存在静态数组里
     char *ToString(void);
 
 #ifdef HAVE_GNUTLS

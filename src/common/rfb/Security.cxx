@@ -52,8 +52,7 @@ Security::Security(core::EnumListParameter &secTypes)
 {
   for (core::EnumListEntry type : secTypes) {
     uint32_t typeNum = secTypeNum(type.getValueStr().c_str());
-    // Should have been filtered by EnumListParameter, but let's have
-    // a safety net
+  // 这本来该被 EnumListParameter 过滤掉，但加个保险
     if (typeNum == secTypeInvalid)
       throw std::logic_error("Unknown security type");
     enabledSecTypes.push_back(typeNum);
@@ -64,11 +63,9 @@ const std::list<uint8_t> Security::GetEnabledSecTypes(void)
 {
   std::list<uint8_t> result;
 
-  /* Partial workaround for Vino's stupid behaviour. It doesn't allow
-   * the basic authentication types as part of the VeNCrypt handshake,
-   * making it impossible for a client to do opportunistic encryption.
-   * At least make it possible to connect when encryption is explicitly
-   * disabled. */
+  /* 针对 Vino 那个蠢行为的临时绕法。它不允许在 VeNCrypt 握手时
+   * 用基础认证类型，导致客户端没法做机会式加密。至少让「明确
+   * 要求加密」的时候能连上。 */
   for (uint32_t type : enabledSecTypes) {
     if (type >= 0x100) {
       result.push_back(secTypeVeNCrypt);
@@ -152,7 +149,7 @@ uint32_t rfb::secTypeNum(const char* name)
   if (strcasecmp(name, "DH") == 0)         return secTypeDH;
   if (strcasecmp(name, "MSLogonII") == 0)  return secTypeMSLogonII;
 
-  /* VeNCrypt subtypes */
+  /* VeNCrypt 子类型 */
   if (strcasecmp(name, "Plain") == 0)      return secTypePlain;
   if (strcasecmp(name, "TLSNone") == 0)    return secTypeTLSNone;
   if (strcasecmp(name, "TLSVnc") == 0)     return secTypeTLSVnc;
@@ -180,7 +177,7 @@ const char* rfb::secTypeName(uint32_t num)
   case secTypeDH:         return "DH";
   case secTypeMSLogonII:  return "MSLogonII";
 
-  /* VeNCrypt subtypes */
+  /* VeNCrypt 子类型 */
   case secTypePlain:      return "Plain";
   case secTypeTLSNone:    return "TLSNone";
   case secTypeTLSVnc:     return "TLSVnc";

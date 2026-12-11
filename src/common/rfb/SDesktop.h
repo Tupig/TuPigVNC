@@ -19,20 +19,16 @@
 
 /////////////////////////////////////////////////////////////////////////////
 
-// SDesktop is an interface implemented by back-ends, on which callbacks are
-// made by the VNCServer as appropriate for pointer and keyboard events, etc.
-// SDesktop objects are always created before the VNCServer - the SDesktop
-// will be passed a pointer to the VNCServer in the start() call.  If a more
-// implementation-specific pointer to the VNCServer is required then this
-// can be provided to the SDesktop via an implementation-specific method.
+// SDesktop 是后端实现的一个接口。VNCServer 会按需回调它，处理指针、
+// 键盘事件等等。SDesktop 对象总是在 VNCServer 之前创建——start() 调用
+// 时会把 VNCServer 的指针传进来。如果需要更具体的 VNCServer 指针，
+// 可以通过实现自己的方法传进去。
 //
-// An SDesktop usually has an associated PixelBuffer which it tells the
-// VNCServer via the VNCServer's setPixelBuffer() method.  It can do this at
-// any time, but the PixelBuffer MUST be valid by the time the call to start()
-// returns.  The PixelBuffer may be set to null again if desired when stop() is
-// called.  Note that start() and stop() are guaranteed to be called
-// alternately; there should never be two calls to start() without an
-// intervening stop() and vice-versa.
+// SDesktop 通常有一个配套的 PixelBuffer，它通过 VNCServer 的
+// setPixelBuffer() 方法告诉 VNCServer。什么时候设都行，但 start()
+// 返回时 PixelBuffer **必须**已经是有效的。想的话，调 stop() 时可以
+// 再把它设回 null。注意 start() 和 stop() 保证是交替调用的；不会出现
+// 连着两次 start() 中间没有 stop() 的情况，反过来也一样。
 //
 
 #ifndef __RFB_SDESKTOP_H__
@@ -56,72 +52,58 @@ namespace rfb {
   public:
     virtual ~SDesktop() {}
 
-    // init() is called immediately when the VNCServer gets a reference
-    // to the SDesktop, so that a reverse reference can be set up.
+    // VNCServer 拿到 SDesktop 的引用后立刻调 init()，
+    // 这样就能建立起反向引用。
     virtual void init(rfb::VNCServer* vs) = 0;
 
-    // start() is called by the server when the first client authenticates
-    // successfully, and can be used to begin any expensive tasks which are not
-    // needed when there are no clients.  A valid PixelBuffer must have been
-    // set via the VNCServer's setPixelBuffer() method by the time this call
-    // returns.
+    // 第一个客户端认证成功时，服务端调 start()。可以用它来启动那些
+    // 「没有客户端时不需要做」的费时任务。这个调用返回时，必须已经
+    // 通过 VNCServer 的 setPixelBuffer() 方法设好了有效的 PixelBuffer。
     virtual void start() {}
 
-    // stop() is called by the server when there are no longer any
-    // authenticated clients, and therefore the desktop can cease any
-    // expensive tasks.
+    // 没有已认证的客户端时，服务端调 stop()，桌面就可以停掉那些
+    // 费时任务了。
     virtual void stop() {}
 
-    // queryConnection() is called when a connection has been
-    // successfully authenticated. At some point later
-    // VNCServer::approveConnection() should be called to either accept
-    // or reject the client.
+    // 连接认证成功时调 queryConnection()。之后某个时候应该调
+    // VNCServer::approveConnection() 来表示接受还是拒绝这个客户端。
     virtual void queryConnection(rfb::SConnection* conn) = 0;
 
-    // terminate() is called by the server when it wishes to terminate
-    // itself, e.g. because it was configured to terminate when no one is
-    // using it.
+    // 服务端想自我了断时调 terminate()，比如配置成「没人用就退出」。
 
     virtual void terminate() = 0;
 
-    // setScreenLayout() requests to reconfigure the framebuffer and/or
-    // the layout of screens.
+    // setScreenLayout() 请求重新配置帧缓冲和/或屏幕布局。
     virtual unsigned int setScreenLayout(int /*fb_width*/,
                                          int /*fb_height*/,
                                          const ScreenSet& /*layout*/) {
       return resultProhibited;
     }
 
-    // frameTick() is called whenever a frame update has been processed,
-    // signalling that a good time to render new data
+    // 处理完一帧更新就调 frameTick()，表示现在适合渲染新数据
     virtual void frameTick(uint64_t msc) { (void)msc; }
 
-    // keyEvent() is called whenever a client sends an event that a
-    // key was pressed or released.
+    // 客户端发来「键被按下或松开」的事件时调 keyEvent()。
     virtual void keyEvent(uint32_t /*keysym*/, uint32_t /*keycode*/,
                           bool /*down*/) {};
 
-    // pointerEvent() is called whenever a client sends an event that
-    // the pointer moved, or a button was pressed or released.
+    // 客户端发来「指针移动」或「按键按下/松开」的事件时调
+    // pointerEvent()。
     virtual void pointerEvent(const core::Point& /*pos*/,
                               uint16_t /*buttonMask*/) {};
 
-    // handleClipboardRequest() is called whenever a client requests
-    // the server to send over its clipboard data. It will only be
-    // called after the server has first announced a clipboard change
-    // via VNCServer::announceClipboard().
+    // 客户端要求服务端把剪贴板数据发过去时调 handleClipboardRequest()。
+    // 只有服务端先通过 VNCServer::announceClipboard() 报告过剪贴板
+    // 变化，才会调它。
     virtual void handleClipboardRequest() {}
 
-    // handleClipboardAnnounce() is called to indicate a change in the
-    // clipboard on a client. Call VNCServer::requestClipboard() to
-    // access the actual data.
+    // handleClipboardAnnounce() 表示某个客户端那边的剪贴板变了。
+    // 要拿实际数据就调 VNCServer::requestClipboard()。
     virtual void handleClipboardAnnounce(bool /*available*/) {}
 
-    // handleClipboardData() is called when a client has sent over
-    // the clipboard data as a result of a previous call to
-    // VNCServer::requestClipboard(). Note that this function might
-    // never be called if the clipboard data was no longer available
-    // when the client received the request.
+    // 客户端因为之前调过 VNCServer::requestClipboard() 而把剪贴板
+    // 数据发过来时，调 handleClipboardData()。注意：如果客户端收到
+    // 请求时剪贴板数据已经没了，这个函数可能永远不会被调。
     virtual void handleClipboardData(const char* /*data*/) {}
 
   };

@@ -56,9 +56,8 @@ PixelFormat::Init::Init()
 {
   int bits;
 
-  // Shifting bits is almost perfect, but not quite. And
-  // a lookup table is still quicker when there is a large
-  // difference between the source and destination depth.
+  // 移位几乎是完美的，但也不完全是。而且当源和目标的位深差得
+  // 比较多时，查表还是更快。
 
   for (bits = 1;bits <= 8;bits++) {
     int i, maxVal;
@@ -72,8 +71,7 @@ PixelFormat::Init::Init()
     for (i = 0;i <= maxVal;i++)
       subUpTable[i] = i * 255 / maxVal;
 
-    // Duplicate the up table so that we don't have to care about
-    // the upper bits when doing a lookup
+  // 把 up 表复制一份，这样查表时就不用管高位了
     for (;i < 256;i += maxVal+1)
       memcpy(&subUpTable[i], &subUpTable[0], maxVal+1);
 
@@ -115,7 +113,7 @@ bool PixelFormat::operator==(const PixelFormat& other) const
   if (blueMax != other.blueMax)
     return false;
 
-  // Endianness requires more care to determine compatibility
+  // 字节序需要多留神才能判断兼容性
   if (bigEndian == other.bigEndian || bpp == 8) {
     if (redShift != other.redShift)
       return false;
@@ -124,7 +122,7 @@ bool PixelFormat::operator==(const PixelFormat& other) const
     if (blueShift != other.blueShift)
       return false;
   } else {
-    // Has to be the same byte for each channel
+  // 每个通道必须是同一个字节
     if (redShift/8 != (3 - other.redShift/8))
       return false;
     if (greenShift/8 != (3 - other.greenShift/8))
@@ -132,7 +130,7 @@ bool PixelFormat::operator==(const PixelFormat& other) const
     if (blueShift/8 != (3 - other.blueShift/8))
       return false;
 
-    // And the same bit offset within the byte
+  // 而且在字节内的位偏移也要一样
     if (redShift%8 != other.redShift%8)
       return false;
     if (greenShift%8 != other.greenShift%8)
@@ -140,7 +138,7 @@ bool PixelFormat::operator==(const PixelFormat& other) const
     if (blueShift%8 != other.blueShift%8)
       return false;
 
-    // And not cross a byte boundary
+  // 而且不能跨字节边界
     if (redShift/8 != (redShift + redBits - 1)/8)
       return false;
     if (greenShift/8 != (greenShift + greenBits - 1)/8)
@@ -171,9 +169,8 @@ void PixelFormat::read(rdr::InStream* is)
   blueShift = is->readU8();
   is->skip(3);
 
-  // We have no real support for colour maps. If the client
-  // wants one, then we force a 8-bit true colour format and
-  // pretend it's a colour map.
+  // 我们并不真正支持调色板。客户端要的话，就强制成 8 位真彩色，
+  // 然后假装那是调色板。
   if (!trueColour) {
     redMax = 7;
     greenMax = 7;
@@ -251,7 +248,7 @@ void PixelFormat::bufferFromRGB(uint8_t *dst, const uint8_t* src,
                                 int w, int stride, int h) const
 {
   if (is888()) {
-    // Optimised common case
+  // 常见情况，优化过
     uint8_t *r, *g, *b, *x;
 
     if (bigEndian) {
@@ -285,7 +282,7 @@ void PixelFormat::bufferFromRGB(uint8_t *dst, const uint8_t* src,
       x += dstPad;
     }
   } else {
-    // Generic code
+  // 通用代码
     int dstPad = (stride - w) * bpp/8;
     while (h--) {
       int w_ = w;
@@ -318,7 +315,7 @@ void PixelFormat::rgbFromBuffer(uint8_t* dst, const uint8_t* src,
                                 int w, int stride, int h) const
 {
   if (is888()) {
-    // Optimised common case
+  // 常见情况，优化过
     const uint8_t *r, *g, *b;
 
     if (bigEndian) {
@@ -347,7 +344,7 @@ void PixelFormat::rgbFromBuffer(uint8_t* dst, const uint8_t* src,
       b += srcPad;
     }
   } else {
-    // Generic code
+  // 通用代码
     int srcPad = (stride - w) * bpp/8;
     while (h--) {
       int w_ = w;
@@ -391,14 +388,14 @@ void PixelFormat::bufferFromBuffer(uint8_t* dst, const PixelFormat &srcPF,
                                    int dstStride, int srcStride) const
 {
   if (*this == srcPF) {
-    // Trivial case
+  // 平凡情况
     while (h--) {
       memcpy(dst, src, w * bpp/8);
       dst += dstStride * bpp/8;
       src += srcStride * srcPF.bpp/8;
     }
   } else if (is888() && srcPF.is888()) {
-    // Optimised common case A: byte shuffling (e.g. endian conversion)
+  // 常见情况 A，优化过：字节重排（比如字节序转换）
     uint8_t *d[4], *s[4];
     int dstPad, srcPad;
 
@@ -447,7 +444,7 @@ void PixelFormat::bufferFromBuffer(uint8_t* dst, const PixelFormat &srcPF,
       src += srcPad;
     }
   } else if (IS_ALIGNED(dst, bpp/8) && srcPF.is888()) {
-    // Optimised common case B: 888 source
+  // 常见情况 B，优化过：源是 888
     switch (bpp) {
     case 8:
       directBufferFromBufferFrom888((uint8_t*)dst, srcPF, src,
@@ -463,7 +460,7 @@ void PixelFormat::bufferFromBuffer(uint8_t* dst, const PixelFormat &srcPF,
       break;
     }
   } else if (IS_ALIGNED(src, srcPF.bpp/8) && is888()) {
-    // Optimised common case C: 888 destination
+  // 常见情况 C，优化过：目标是 888
     switch (srcPF.bpp) {
     case 8:
       directBufferFromBufferTo888(dst, srcPF, (uint8_t*)src,
@@ -479,7 +476,7 @@ void PixelFormat::bufferFromBuffer(uint8_t* dst, const PixelFormat &srcPF,
       break;
     }
   } else {
-    // Generic code
+  // 通用代码
     int dstPad = (dstStride - w) * bpp/8;
     int srcPad = (srcStride - w) * srcPF.bpp/8;
     while (h--) {
@@ -505,8 +502,8 @@ void PixelFormat::bufferFromBuffer(uint8_t* dst, const PixelFormat &srcPF,
 
 void PixelFormat::print(char* str, int len) const
 {
-  // Unfortunately snprintf is not widely available so we build the string up
-  // using strncat - not pretty, but should be safe against buffer overruns.
+  // 麻烦的是 snprintf 不是到处都有，所以用 strncat 拼字符串——
+  // 不好看，但应该能防住缓冲区溢出。
 
   char num[20];
   if (len < 1) return;
@@ -687,8 +684,7 @@ bool PixelFormat::isSane(void)
     return false;
 
   /*
-   * We don't allow individual channels > 8 bits in order to keep our
-   * conversions simple.
+  // 为了保持转换逻辑简单，我们不允许单个通道超过 8 位。
    */
   if (redMax >= (1 << 8))
     return false;

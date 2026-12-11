@@ -56,12 +56,12 @@ namespace rfb {
       int numPixels;
     };
 
-    // This is the raw list of colours, allocated from 0 and up
+  // 这是原始的颜色列表，从 0 开始往上分配
     PaletteListNode list[256];
-    // Hash table for quick lookup into the list above
+  // 快速查上面这个列表的哈希表
     PaletteListNode *hash[256];
-    // Occurances of each colour, where the 0:th entry is the most common.
-    // Indices also refer to this array.
+  // 每个颜色出现的次数，第 0 项是最常见的。
+  // 索引也指向这个数组。
     PaletteEntry entry[256];
   };
 }
@@ -77,7 +77,7 @@ inline bool rfb::Palette::insert(uint32_t colour, int numPixels)
   pnode = hash[hash_key];
   prev_pnode = nullptr;
 
-  // Do we already have an entry for this colour?
+  // 这个颜色已经有条目了？
   while (pnode != nullptr) {
     if (pnode->colour == colour) {
       // Yup
@@ -85,7 +85,7 @@ inline bool rfb::Palette::insert(uint32_t colour, int numPixels)
       idx = pnode->idx;
       numPixels = entry[idx].numPixels + numPixels;
 
-      // The extra pixels might mean we have to adjust the sort list
+  // 多出来的像素可能意味着得调整排序列表
       while (idx > 0) {
         if (entry[idx-1].numPixels >= numPixels)
           break;
@@ -108,23 +108,23 @@ inline bool rfb::Palette::insert(uint32_t colour, int numPixels)
     pnode = pnode->next;
   }
 
-  // Check if palette is full.
+  // 检查调色板是不是满了。
   if (numColours == 256)
     return false;
 
-  // Create a new colour entry
+  // 建一个新的颜色条目
   pnode = &list[numColours];
   pnode->next = nullptr;
   pnode->idx = 0;
   pnode->colour = colour;
 
-  // Add it to the hash table
+  // 加进哈希表
   if (prev_pnode != nullptr)
     prev_pnode->next = pnode;
   else
     hash[hash_key] = pnode;
 
-  // Move palette entries with lesser pixel counts.
+  // 把像素数更少的调色板条目往后挪。
   idx = numColours;
   while (idx > 0) {
     if (entry[idx-1].numPixels >= numPixels)
@@ -134,7 +134,7 @@ inline bool rfb::Palette::insert(uint32_t colour, int numPixels)
     idx--;
   }
 
-  // And add it into the freed slot.
+  // 然后填进空出来的位置。
   pnode->idx = idx;
   entry[idx].listNode = pnode;
   entry[idx].numPixels = numPixels;
@@ -158,7 +158,7 @@ inline unsigned char rfb::Palette::lookup(uint32_t colour) const
     pnode = pnode->next;
   }
 
-  // We are being fed a bad colour
+  // 有人喂了个坏颜色进来
   assert(false);
 
   return 0;
@@ -178,7 +178,7 @@ inline unsigned char rfb::Palette::genHash(uint32_t colour) const
 {
   unsigned char hash_key;
 
-  // djb2 hash function
+  // djb2 哈希函数
   hash_key = 5; // 5381 & 0xff
   for (int i = 0; i < 32; i += 8)
     hash_key = ((hash_key << 5) + hash_key) ^ (colour >> i);

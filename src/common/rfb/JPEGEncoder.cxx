@@ -83,8 +83,8 @@ void JPEGEncoder::writeRect(const PixelBuffer* pb,
   data = jc.data();
   len = jc.length();
 
-  // scan through the segments to look for the huffman table and the
-  // quantization table
+  // 扫一遍各个段，找霍夫曼表
+  // 和量化表
   while (true) {
     uint8_t type;
     size_t seglen;
@@ -94,7 +94,7 @@ void JPEGEncoder::writeRect(const PixelBuffer* pb,
     assert(data[0] == 0xff);
     type = data[1];
 
-    // segment without length?
+    // 没有长度的段？
     if ((type == 0x01) || ((type >= 0xd0) && (type <= 0xd9))) {
       os->writeBytes(data, 2);
       data += 2;
@@ -109,11 +109,11 @@ void JPEGEncoder::writeRect(const PixelBuffer* pb,
     assert(len >= (2 + seglen));
 
     if (type == 0xc4) {
-      // huffman table
+    // 霍夫曼表
 
       size_t totallen;
 
-      // there are multiple tables following each other
+    // 后面可能跟着好几张表
       totallen = 2 + seglen;
       while (true) {
         assert(len >= totallen + 1);
@@ -132,13 +132,13 @@ void JPEGEncoder::writeRect(const PixelBuffer* pb,
 
       if ((totallen == lastHuffmanTables.size()) &&
           (memcmp(data, lastHuffmanTables.data(), totallen) == 0)) {
-        // same table as last rect, so skip it
+    // 跟上一个矩形是同一张表，跳过
         data += totallen;
         len -= totallen;
         continue;
       }
 
-      // store this for the next rect
+    // 存起来给下一个矩形用
       lastHuffmanTables.resize(totallen);
       memcpy(lastHuffmanTables.data(), data, totallen);
 
@@ -149,11 +149,11 @@ void JPEGEncoder::writeRect(const PixelBuffer* pb,
     }
 
     if (type == 0xdb) {
-      // quantization table
+    // 量化表
 
       size_t totallen;
 
-      // there are multiple tables following each other
+    // 后面可能跟着好几张表
       totallen = 2 + seglen;
       while (true) {
         assert(len >= totallen + 1);
@@ -172,13 +172,13 @@ void JPEGEncoder::writeRect(const PixelBuffer* pb,
 
       if ((totallen == lastQuantTables.size()) &&
           (memcmp(data, lastQuantTables.data(), totallen) == 0)) {
-        // same table as last rect, so skip it
+    // 跟上一个矩形是同一张表，跳过
         data += totallen;
         len -= totallen;
         continue;
       }
 
-      // store this for the next rect
+    // 存起来给下一个矩形用
       lastQuantTables.resize(totallen);
       memcpy(lastQuantTables.data(), data, totallen);
 
@@ -189,12 +189,12 @@ void JPEGEncoder::writeRect(const PixelBuffer* pb,
     }
 
     if (type == 0xda) {
-      // start of scan, i.e. the actual image data, so we are done
+    // 扫描开始，也就是真正的图像数据，到这就完事了
       os->writeBytes(data, len);
       break;
     }
 
-    // some other segment
+    // 别的段
     os->writeBytes(data, 2 + seglen);
     data += 2 + seglen;
     len -= 2 + seglen;
@@ -205,7 +205,7 @@ void JPEGEncoder::writeSolidRect(int width, int height,
                                  const PixelFormat& pf,
                                  const uint8_t* colour)
 {
-  // FIXME: Add a shortcut in the JPEG compressor to handle this case
-  //        without having to use the default fallback which is very slow.
+  // FIXME: 在 JPEG 压缩器里加个捷径处理这种情况，别走那个
+  //        慢得要死的默认后备路径。
   Encoder::writeSolidRect(width, height, pf, colour);
 }

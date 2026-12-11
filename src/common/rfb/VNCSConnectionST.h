@@ -18,10 +18,9 @@
  */
 
 //
-// VNCSConnectionST is our derived class of SConnection for VNCServerST - there
-// is one for each connected client.  We think of VNCSConnectionST as part of
-// the VNCServerST implementation, so its methods are allowed full access to
-// members of VNCServerST.
+// VNCSConnectionST 是我们给 VNCServerST 写的 SConnection 派生类——
+// 每个连上的客户端对应一个。我们把 VNCSConnectionST 看作 VNCServerST
+// 实现的一部分，所以它的方法可以完全访问 VNCServerST 的成员。
 //
 
 #ifndef __RFB_VNCSCONNECTIONST_H__
@@ -45,33 +44,29 @@ namespace rfb {
                      AccessRights ar);
     virtual ~VNCSConnectionST();
 
-    // SConnection methods
+    // SConnection 的方法
 
     bool accessCheck(AccessRights ar) const override;
     void close(const char* reason) override;
 
-    // Methods called from VNCServerST.  None of these methods ever knowingly
-    // throw an exception.
+    // 从 VNCServerST 调过来的方法。这些方法都不会故意抛异常。
 
-    // init() must be called to initialise the protocol.  If it fails it
-    // returns false, and close() will have been called.
+    // init() 必须调一次来初始化协议。失败时返回 false，
+    // 此时 close() 已经被调过了。
     bool init();
 
-    // processSocketReadEvent() processes incoming messages from the
-    // client, invoking various callbacks as a result.  It continues to
-    // process messages until reading might block.  shutdown() will be
-    // called on the connection's Socket if an error occurs, via the
-    // close() call.
+    // processSocketReadEvent() 处理客户端发来的消息，过程中会触发各种
+    // 回调。它会一直处理到「再读可能阻塞」为止。出错时会通过 close()
+    // 对连接的 Socket 调 shutdown()。
     void processSocketReadEvent();
 
-    // processSocketWriteEvent() pushes any unwritten data on to the
-    // network.
+    // processSocketWriteEvent() 把还没写出去的数据推到网络上。
     void processSocketWriteEvent();
 
-    // Called when the underlying pixelbuffer is resized or replaced.
+    // 底层像素缓冲被改尺寸或换掉时调用。
     void pixelBufferChange();
 
-    // Wrappers to make these methods "safe" for VNCServerST.
+    // 包一层，好让这些方法对 VNCServerST 来说「安全」。
     void writeFramebufferUpdateOrClose();
     void screenLayoutChangeOrClose(uint16_t reason);
     void setCursorOrClose();
@@ -84,29 +79,24 @@ namespace rfb {
     void sendClipboardDataOrClose(const char* data);
     void desktopReadyOrClose();
 
-    // The following methods never throw exceptions
+    // 下面这些方法从不抛异常
 
-    // getComparerState() returns if this client would like the framebuffer
-    // comparer to be enabled.
+    // getComparerState() 返回这个客户端想不想开帧缓冲比较器。
     bool getComparerState();
 
-    // renderedCursorChange() is called whenever the server-side rendered
-    // cursor changes shape or position.  It ensures that the next update will
-    // clean up the old rendered cursor and if necessary draw the new rendered
-    // cursor.
+    // 服务端渲染的光标形状或位置一变就调 renderedCursorChange()。
+    // 它保证下一次更新会清掉旧的渲染光标，必要时再画出新的。
     void renderedCursorChange();
 
-    // cursorPositionChange() is called whenever the cursor has changed position by
-    // the server.  If the client supports being informed about these changes then
-    // it will arrange for the new cursor position to be sent to the client.
+    // 服务端改了光标位置就调 cursorPositionChange()。如果客户端支持
+    // 被告知这些变化，它会安排把新的光标位置发给客户端。
     void cursorPositionChange();
 
-    // needRenderedCursor() returns true if this client needs the server-side
-    // rendered cursor.  This may be because it does not support local cursor
-    // or because the current cursor position has not been set by this client.
+    // 这个客户端需要服务端渲染的光标时，needRenderedCursor() 返回 true。
+    // 原因可能是它不支持本地光标，也可能是当前光标位置不是它设的。
     bool needRenderedCursor();
 
-    // Change tracking
+    // 变更跟踪
 
     void add_changed(const core::Region& region) { updates.add_changed(region); }
     void add_copied(const core::Region& dest, const core::Point& delta) {
@@ -119,9 +109,9 @@ namespace rfb {
     using SConnection::announceClipboard;
     using SConnection::sendClipboardData;
 
-    // SConnection callbacks
+    // SConnection 回调
 
-    // These methods are invoked as callbacks from processMsg(
+    // 这些方法由 processMsg() 回调
     void authSuccess() override;
     void queryConnection() override;
     void clientReady(bool shared) override;
@@ -146,19 +136,18 @@ namespace rfb {
     void supportsContinuousUpdates() override;
     void supportsLEDState() override;
 
-    // Timer callbacks
+    // 定时器回调
     void handleTimeout(core::Timer* t) override;
 
-    // Internal methods
+    // 内部方法
 
     bool isShiftPressed();
 
-    // Congestion control
+    // 拥塞控制
     void writeRTTPing();
     bool isCongested();
 
-    // writeFramebufferUpdate() attempts to write a framebuffer update to the
-    // client.
+    // writeFramebufferUpdate() 试着给客户端发一次帧缓冲更新。
 
     void writeFramebufferUpdate();
     void writeNoDataUpdate();

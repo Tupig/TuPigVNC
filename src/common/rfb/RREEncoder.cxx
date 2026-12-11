@@ -59,8 +59,7 @@ void RREEncoder::writeRect(const PixelBuffer* pb, const Palette& palette)
     return;
   }
 
-  // We have to have our own copy of the data as we modify it as
-  // we find subrects.
+  // 得自己留一份数据，因为找子矩形时会改它。
   bufferCopy.setPF(pb->getPF());
   bufferCopy.setSize(w, h);
 
@@ -70,8 +69,8 @@ void RREEncoder::writeRect(const PixelBuffer* pb, const Palette& palette)
   if (palette.size() > 0)
     bg = palette.getColour(0);
   else {
-    // Some crazy person is using this encoder for high colour
-    // data. Just pick the first pixel as the background colour.
+  // 有个疯子拿这个编码器来编高色深数据。
+  // 那就直接拿第一个像素当背景色。
     bg = 0;
     memcpy(&bg, imageBuf, pb->getPF().bpp/8);
   }
@@ -138,7 +137,7 @@ int RREEncoder::rreEncode(T* data, int w, int h,
         continue;
       }
 
-      // Find horizontal subrect first
+  // 先找横向子矩形
       T* ptr = data+1;
       T* eol = data+w-x;
       while (ptr < eol && *ptr == *data) ptr++;
@@ -155,7 +154,7 @@ int RREEncoder::rreEncode(T* data, int w, int h,
       }
     endOfHorizSubrect:
 
-      // Find vertical subrect
+  // 再找纵向子矩形
       int vh;
       for (vh = sh; vh < h-y; vh++)
         if (data[vh*w] != *data) break;
@@ -170,7 +169,7 @@ int RREEncoder::rreEncode(T* data, int w, int h,
         }
       endOfVertSubrect:
 
-        // If vertical subrect bigger than horizontal then use that.
+  // 纵向子矩形比横向大的话就用它。
         if (sw*sh < vw*vh) {
           sw = vw;
           sh = vh;

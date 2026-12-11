@@ -17,8 +17,8 @@
  * USA.
  */
 //
-// CConnection - class on the client side representing a connection to a
-// server.  A derived class should override methods appropriately.
+// CConnection——客户端侧代表「到服务端的连接」的类。派生类按需要
+// 覆写相应方法。
 //
 
 #ifndef __RFB_CCONNECTION_H__
@@ -51,115 +51,95 @@ namespace rfb {
     CConnection();
     virtual ~CConnection();
 
-    // Settings that control the connection
+    // 控制连接的设置
 
     static core::BoolParameter noJpeg;
 
-    // Methods to initialise the connection
+    // 初始化连接用的方法
 
-    // setServerName() is used to provide a unique(ish) name for the server to
-    // which we are connected.  This might be the result of getPeerEndpoint on
-    // a TcpSocket, for example, or a host specified by DNS name & port.
-    // The serverName is used when verifying the Identity of a host (see RA2).
+    // setServerName() 给「我们连上的那个服务端」提供一个（基本）唯一
+    // 的名字。比如它可能是 TcpSocket 上 getPeerEndpoint 的结果，也可能
+    // 是 DNS 名字加端口。校验主机身份时会用到 serverName（见 RA2）。
     void setServerName(const char* name_);
 
-    // setStreams() sets the streams to be used for the connection.  These must
-    // be set before initialiseProtocol() and processMsg() are called.  The
-    // CSecurity object may call setStreams() again to provide alternative
-    // streams over which the RFB protocol is sent (i.e. encrypting/decrypting
-    // streams).  Ownership of the streams remains with the caller
-    // (i.e. SConnection will not delete them).
+    // setStreams() 设置这个连接要用的流。必须在调 initialiseProtocol()
+    // 和 processMsg() 之前设好。CSecurity 对象可能再调一次 setStreams()，
+    // 换成另一套流来跑 RFB 协议（也就是加密/解密流）。流的所有权仍在
+    // 调用方手里（即 SConnection 不会删它们）。
     void setStreams(rdr::InStream* is, rdr::OutStream* os);
 
-    // setShared sets the value of the shared flag which will be sent to the
-    // server upon initialisation.
+    // setShared 设置 shared 标志的值，初始化时会发给服务端。
     void setShared(bool s) { shared = s; }
 
-    // setFramebuffer configures the PixelBuffer that the CConnection
-    // should render all pixel data in to. Note that the CConnection
-    // takes ownership of the PixelBuffer and it must not be deleted by
-    // anyone else. Call setFramebuffer again with NULL or a different
-    // PixelBuffer to delete the previous one.
+    // setFramebuffer 配置 CConnection 把像素数据全部渲染进去的那个
+    // PixelBuffer。注意 CConnection 会接管 PixelBuffer 的所有权，
+    // 其他任何人都不许删它。再调一次 setFramebuffer 传 NULL 或别的
+    // PixelBuffer，就会把前一个删掉。
     void setFramebuffer(ModifiablePixelBuffer* fb);
 
-    // initialiseProtocol() should be called once the streams and security
-    // types are set.  Subsequently, processMsg() should be called whenever
-    // there is data to read on the InStream.
+    // 流和安全类型都设好之后，应该调一次 initialiseProtocol()。
+    // 之后只要 InStream 上有数据可读，就该调 processMsg()。
     void initialiseProtocol();
 
-    // processMsg() should be called whenever there is data available on
-    // the CConnection's current InStream. It will process at most one
-    // RFB message before returning. If there was insufficient data,
-    // then it will return false and should be called again once more
-    // data is available.
+    // 只要 CConnection 当前的 InStream 上有数据可读，就该调
+    // processMsg()。它最多处理一条 RFB 消息就返回。如果数据不够，
+    // 它会返回 false，等有更多数据时再调一次。
     bool processMsg();
 
-    // close() gracefully shuts down the connection to the server and
-    // should be called before terminating the underlying network
-    // connection
+    // close() 优雅地关掉到服务端的连接。应该在断开底层网络连接
+    // 之前调用。
     void close();
 
-    // requestClipboard() will result in a request to the server to
-    // transfer its clipboard data. A call to handleClipboardData()
-    // will be made once the data is available.
+    // requestClipboard() 会向服务端发一个请求，要它把剪贴板数据传过来。
+    // 数据准备好后会回调 handleClipboardData()。
     void requestClipboard();
 
-    // announceClipboard() informs the server of changes to the
-    // clipboard on the client. The server may later request the
-    // clipboard data via handleClipboardRequest().
+    // announceClipboard() 把客户端剪贴板的变化告诉服务端。服务端之后
+    // 可能通过 handleClipboardRequest() 来要剪贴板数据。
     void announceClipboard(bool available);
 
-    // sendClipboardData() transfers the clipboard data to the server
-    // and should be called whenever the server has requested the
-    // clipboard via handleClipboardRequest().
+    // sendClipboardData() 把剪贴板数据传给服务端。服务端通过
+    // handleClipboardRequest() 来要剪贴板时，就该调它。
     void sendClipboardData(const char* data);
 
-    // sendKeyPress()/sendKeyRelease() send keyboard events to the
-    // server
+    // sendKeyPress()/sendKeyRelease() 把键盘事件发给服务端
     void sendKeyPress(int systemKeyCode, uint32_t keyCode, uint32_t keySym);
     void sendKeyRelease(int systemKeyCode);
 
-    // releaseAllKeys() sends keyboard release events to the server for
-    // all keys that are currently pressed down by this client,
-    // avoiding keys getting stuck. This can be useful if the client
-    // loses keyboard focus or otherwise no longer gets keyboard events
-    // from the system.
+    // releaseAllKeys() 给「当前这个客户端所有按下的键」都发一遍抬起
+    // 事件，免得按键卡住。客户端丢了键盘焦点，或者从系统那儿再也
+    // 收不到键盘事件时，这个很有用。
     void releaseAllKeys();
 
-    // sendPointerEvent() sends an update of the cursor position and
-    // button state to the server
+    // sendPointerEvent() 把光标位置和按键状态的更新发给服务端
     void sendPointerEvent(const core::Point& pos, uint16_t buttonmask);
 
-    // refreshFramebuffer() forces a complete refresh of the entire
-    // framebuffer
+    // refreshFramebuffer() 强制把整个帧缓冲刷新一遍
     void refreshFramebuffer();
 
-    // requestScreenLayout() sends a request to the server to change
-    // the dimensions of the framebuffer and/or the screen layout
+    // requestScreenLayout() 向服务端发请求，要求改帧缓冲的尺寸
+    // 和/或屏幕布局
     void requestScreenLayout(int width, int height,
                              const ScreenSet& layout);
 
-    // setPreferredEncoding()/getPreferredEncoding() adjusts which
-    // encoding is listed first as a hint to the server that it is the
-    // preferred one
+    // setPreferredEncoding()/getPreferredEncoding() 调整哪个编码排在最前，
+    // 以此告诉服务端「这个是我首选」
     void setPreferredEncoding(int encoding);
     int getPreferredEncoding();
-    // setCompressLevel()/setQualityLevel() controls the encoding hints
-    // sent to the server
+    // setCompressLevel()/setQualityLevel() 控制发给服务端的编码提示
     void setCompressLevel(int level);
     int getCompressLevel();
     void setQualityLevel(int level);
     int getQualityLevel();
-    // setPF() controls the pixel format requested from the server.
-    // server.pf() will automatically be adjusted once the new format
-    // is active.
+    // setPF() 控制向服务端请求的像素格式。新格式生效后，
+    // server.pf() 会自动跟着调整。
     void setPF(const PixelFormat& pf);
 
     rdr::InStream* getInStream() { return is; }
     rdr::OutStream* getOutStream() { return os; }
 
-    // Access method used by SSecurity implementations that can verify servers'
-    // Identities, to determine the unique(ish) name of the server.
+    // 供「能校验服务端身份」的 SSecurity 实现使用的访问方法，
+    // 用来确定这个服务端（基本）唯一的名字。
     const char* getServerName() const { return serverName.c_str(); }
 
     bool isSecure() const;
@@ -179,32 +159,29 @@ namespace rfb {
 
     stateEnum state() { return state_; }
 
-    // Methods used by SSecurity classes
+    // SSecurity 类用到的方法
 
-    // getUserPasswd() gets the username and password.  This might
-    // involve a dialog, getpass(), etc.  The user buffer pointer can be
-    // null, in which case no user name will be retrieved.
+    // getUserPasswd() 取用户名和密码。中间可能弹对话框、调
+    // getpass() 之类。user 缓冲指针可以是 null，那就不取用户名。
     virtual void getUserPasswd(std::string* user,
                                std::string* password) = 0;
 
-    // verifyCertificate() is called when a certificate is received from
-    // the server. Return true if the certificate should be accepted,
-    // and false if it should be rejected.
+    // verifyCertificate() 在收到服务端证书时调用。接受证书返回 true，
+    // 拒绝返回 false。
     virtual bool verifyCertificate(unsigned int status,
                                    const uint8_t* certificate,
                                    size_t length) = 0;
 
-    // verifyHostKey() is called when a host authentication key is
-    // received from the server. Return true if the key should be
-    // accepted, and false if it should be rejected.
+    // verifyHostKey() 在收到服务端主机认证密钥时调用。接受密钥
+    // 返回 true，拒绝返回 false。
     virtual bool verifyHostKey(const uint8_t* key, size_t length,
                                const char* fingerprint) = 0;
 
   protected:
 
-    // Methods overridden from CMsgHandler
+    // 从 CMsgHandler 覆写的方法
 
-    // Note: These must be called by any deriving classes
+    // 注意：任何派生类都必须调这些
 
     void setDesktopSize(int w, int h) override;
     void setExtendedDesktopSize(unsigned reason, unsigned result,
@@ -258,49 +235,38 @@ namespace rfb {
     void audioData(const uint8_t* data, size_t length) override;
 
 
-    // Methods to be overridden in a derived class
+    // 派生类要覆写的方法
 
-    // initDone() is called when the connection is fully established
-    // and standard messages can be sent. This is called before the
-    // initial FramebufferUpdateRequest giving a derived class the
-    // chance to modify pixel format and settings. The derived class
-    // must also make sure it has provided a valid framebuffer before
-    // returning.
+    // 连接完全建立、能发标准消息时调 initDone()。它会在首次
+    // FramebufferUpdateRequest 之前调用，给派生类改像素格式和设置的
+    // 机会。派生类还必须保证：返回时已经提供了有效的帧缓冲。
     virtual void initDone() = 0;
 
-    // resizeFramebuffer() is called whenever the framebuffer
-    // dimensions or the screen layout changes. A subclass must make
-    // sure the pixel buffer has been updated once this call returns.
+    // 帧缓冲尺寸或屏幕布局一变就调 resizeFramebuffer()。子类必须
+    // 保证这个调用返回时像素缓冲已经更新好了。
     virtual void resizeFramebuffer();
 
-    // handleClipboardRequest() is called whenever the server requests
-    // the client to send over its clipboard data. It will only be
-    // called after the client has first announced a clipboard change
-    // via announceClipboard().
+    // 服务端要求客户端把剪贴板数据发过去时调 handleClipboardRequest()。
+    // 只有客户端先通过 announceClipboard() 报告过剪贴板变化，才会调它。
     virtual void handleClipboardRequest();
 
-    // handleClipboardAnnounce() is called to indicate a change in the
-    // clipboard on the server. Call requestClipboard() to access the
-    // actual data.
+    // handleClipboardAnnounce() 表示服务端那边的剪贴板变了。要拿实际
+    // 数据就调 requestClipboard()。
     virtual void handleClipboardAnnounce(bool available);
 
-    // handleClipboardData() is called when the server has sent over
-    // the clipboard data as a result of a previous call to
-    // requestClipboard(). Note that this function might never be
-    // called if the clipboard data was no longer available when the
-    // server received the request.
+    // 服务端因为之前调过 requestClipboard() 而把剪贴板数据发过来时，
+    // 调 handleClipboardData()。注意：如果服务端收到请求时剪贴板数据
+    // 已经没了，这个函数可能永远不会被调。
     virtual void handleClipboardData(const char* data);
 
-    // handleAudioBegin() and handleAudioEnd() are called when the
-    // server starts and stops sending audio. There may be many such
-    // periods in a single session, as the server only sends audio
-    // whilst something is playing.
+    // 服务端开始和停止发音频时，分别调 handleAudioBegin() 和
+    // handleAudioEnd()。一次会话里可能有很多段，因为服务端只会在
+    // 有东西播放时才发音频。
     virtual void handleAudioBegin();
     virtual void handleAudioEnd();
 
-    // handleAudioData() is called with a chunk of samples, in the
-    // format previously agreed. Note that a chunk is not aligned to
-    // anything in particular, and may even be empty.
+    // handleAudioData() 会传进来一块采样数据，格式是之前商定好的。
+    // 注意这块数据不保证按什么对齐，甚至可能是空的。
     virtual void handleAudioData(const uint8_t* data, size_t length);
 
   protected:
@@ -315,9 +281,7 @@ namespace rfb {
 
     ModifiablePixelBuffer* getFramebuffer() { return framebuffer; }
 
-  protected:
-    // Optional capabilities that a subclass is expected to set to true
-    // if supported
+    // 子类支持的话，应该把这些可选能力设成 true
     bool supportsLocalCursor;
     bool supportsCursorPosition;
     bool supportsDesktopResize;

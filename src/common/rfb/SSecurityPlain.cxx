@@ -60,8 +60,8 @@ bool PasswordValidator::validUser(const char* username)
         return true;
     }
 #endif
-    // FIXME: We should compare uid, as the usernames might not be case
-    //        sensitive, or have other normalisation
+  // FIXME: 应该比较 uid，因为用户名可能不区分大小写，
+  //        或者有其他规范化处理
     if (strcmp(user, username) == 0)
       return true;
   }

@@ -202,7 +202,7 @@ int HextileEncoder::hextileEncodeTile(T* data, int w, int h,
         continue;
       }
 
-      // Find horizontal subrect first
+  // 先找横向子矩形
       T* ptr = data+1;
       T* eol = data+w-x;
       while (ptr < eol && *ptr == *data) ptr++;
@@ -297,7 +297,7 @@ int HextileEncoder::testTileType(T* data, int w, int h, T* bg, T* fg)
 }
 
 //
-// This class analyzes a separate tile and encodes its subrectangles.
+// 这个类单独分析一块 tile，并编码出它的子矩形。
 //
 
 template<class T>
@@ -308,46 +308,44 @@ class HextileTile {
   HextileTile ();
 
   //
-  // Initialize existing object instance with new tile data.
+  // 用新的 tile 数据初始化已有的对象实例。
   //
   void newTile(const T *src, int w, int h);
 
   //
-  // Flags can include: hextileRaw, hextileAnySubrects and
-  // hextileSubrectsColoured. Note that if hextileRaw is set, other
-  // flags make no sense. Also, hextileSubrectsColoured is meaningful
-  // only when hextileAnySubrects is set as well.
+  // flags 可以是 hextileRaw、hextileAnySubrects 和
+  // hextileSubrectsColoured。注意：hextileRaw 一旦置上，其他标志
+  // 就没意义了。另外，hextileSubrectsColoured 只有在
+  // hextileAnySubrects 也置上时才有意义。
   //
   int getFlags() const { return m_flags; }
 
   //
-  // Returns the size of encoded subrects data, including subrect count.
-  // The size is zero if flags do not include hextileAnySubrects.
+  // 返回编码后子矩形数据的大小，含子矩形数量。
+  // flags 里没有 hextileAnySubrects 时返回零。
   //
   size_t getSize() const { return m_size; }
 
   //
-  // Return optimal background.
+  // 返回最优的背景色。
   //
   int getBackground() const { return m_background; }
 
   //
-  // Return foreground if flags include hextileSubrectsColoured.
+  // flags 里有 hextileSubrectsColoured 时返回前景色。
   //
   int getForeground() const { return m_foreground; }
 
   //
-  // Encode subrects. This function may be called only if
-  // hextileAnySubrects bit is set in flags. The buffer size should be
-  // big enough to store at least the number of bytes returned by the
-  // getSize() method.
+  // 编码子矩形。只有在 flags 里置了 hextileAnySubrects 位时才能调。
+  // 缓冲大小至少要够放下 getSize() 方法返回的字节数。
   //
   void encode(uint8_t* dst) const;
 
  protected:
 
   //
-  // Analyze the tile pixels, fill in all the data fields.
+  // 分析这块 tile 的像素，把所有数据字段填好。
   //
   void analyze();
 
@@ -399,7 +397,7 @@ void HextileTile<T>::analyze()
   while (ptr != end && *ptr == color)
     ptr++;
 
-  // Handle solid tile
+  // 处理纯色 tile
   if (ptr == end) {
     m_background = m_tile[0];
     m_flags = 0;
@@ -407,7 +405,7 @@ void HextileTile<T>::analyze()
     return;
   }
 
-  // Compute number of complete rows of the same color, at the top
+  // 算出顶部有几整行是同一个颜色
   int y = (ptr - m_tile) / m_width;
 
   T *colorsPtr = m_colors;
@@ -415,7 +413,7 @@ void HextileTile<T>::analyze()
   m_pal.clear();
   m_numSubrects = 0;
 
-  // Have we found the first subrect already?
+  // 已经找到第一个子矩形了？
   if (y > 0) {
     *colorsPtr++ = color;
     *coordsPtr++ = 0;
@@ -430,11 +428,11 @@ void HextileTile<T>::analyze()
 
   for (; y < m_height; y++) {
     for (x = 0; x < m_width; x++) {
-      // Skip pixels that were processed earlier
+  // 跳过前面已经处理过的像素
       if (m_processed[y][x]) {
         continue;
       }
-      // Determine dimensions of the horizontal subrect
+  // 确定横向子矩形的尺寸
       color = m_tile[y * m_width + x];
       for (sx = x + 1; sx < m_width; sx++) {
         if (m_tile[y * m_width + sx] != color)
@@ -451,14 +449,14 @@ void HextileTile<T>::analyze()
     done:
       sh = sy - y;
 
-      // Save properties of this subrect
+  // 保存这个子矩形的属性
       *colorsPtr++ = color;
       *coordsPtr++ = (uint8_t)((x << 4) | (y & 0x0F));
       *coordsPtr++ = (uint8_t)(((sw - 1) << 4) | ((sh - 1) & 0x0F));
 
       if (!m_pal.insert(color, 1) ||
           ((size_t)m_pal.size() > (48 + 2 * sizeof(T)*8))) {
-        // Handle palette overflow
+  // 处理调色板溢出
         m_flags = hextileRaw;
         m_size = 0;
         return;
@@ -466,18 +464,18 @@ void HextileTile<T>::analyze()
 
       m_numSubrects++;
 
-      // Mark pixels of this subrect as processed, below this row
+  // 把这一行下面的、属于这个子矩形的像素都标成已处理
       for (sy = y + 1; sy < y + sh; sy++) {
         for (sx = x; sx < x + sw; sx++)
           m_processed[sy][sx] = true;
       }
 
-      // Skip processed pixels of this row
+  // 跳过这一行里已处理的像素
       x += (sw - 1);
     }
   }
 
-  // Save number of colors in this tile (should be no less than 2)
+  // 记下这块 tile 的颜色数（应该不少于 2）
   int numColors = m_pal.size();
   assert(numColors >= 2);
 
@@ -486,11 +484,11 @@ void HextileTile<T>::analyze()
   int numSubrects = m_numSubrects - m_pal.getCount(0);
 
   if (numColors == 2) {
-    // Monochrome tile
+  // 单色 tile
     m_foreground = (T)m_pal.getColour(1);
     m_size = 1 + 2 * numSubrects;
   } else {
-    // Colored tile
+  // 彩色 tile
     m_flags |= hextileSubrectsColoured;
     m_size = 1 + (2 + sizeof(T)) * numSubrects;
   }
@@ -501,7 +499,7 @@ void HextileTile<T>::encode(uint8_t *dst) const
 {
   assert(m_numSubrects && (m_flags & hextileAnySubrects));
 
-  // Zero subrects counter
+  // 子矩形计数清零
   uint8_t *numSubrectsPtr = dst;
   *dst++ = 0;
 
@@ -532,7 +530,7 @@ void HextileTile<T>::encode(uint8_t *dst) const
 }
 
 //
-// Main encoding function.
+// 主编码函数。
 //
 
 template<class T>

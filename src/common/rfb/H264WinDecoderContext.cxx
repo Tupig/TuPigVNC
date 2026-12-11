@@ -36,7 +36,7 @@
 
 using namespace rfb;
 
-// Not declared by all toolchains and Windows versions
+// 不是所有工具链和 Windows 版本都声明了这个
 static const GUID videoProcessorMFT = { 0x88753b26, 0x5b24, 0x49bd, { 0xb2, 0xe7, 0xc, 0x44, 0x5c, 0x78, 0xc9, 0x82 } };
 
 H264WinDecoderContext::H264WinDecoderContext(const core::Rect &r)
@@ -57,7 +57,7 @@ H264WinDecoderContext::H264WinDecoderContext(const core::Rect &r)
     }
   }
 
-  // if possible, enable low-latency decoding (Windows 8 and up)
+// 能开就开低延迟解码（Windows 8 及以上）
   IMFAttributes* attributes;
   if (SUCCEEDED(decoder->GetAttributes(&attributes)))
   {
@@ -156,18 +156,18 @@ void H264WinDecoderContext::decode(const uint8_t* h264_buffer,
   memcpy(locked, h264_buffer, len);
   input_buffer->Unlock();
 
-  // extract actual size, including possible cropping
+// 取出实际尺寸，包括可能的裁剪
   ParseSPS(h264_buffer, len);
 
   if (FAILED(decoder->ProcessInput(0, input_sample, 0)))
   {
-    // Silently ignore errors, hoping its a temporary encoding glitch
+// 静默忽略错误，就当是编码时抖了一下
     return;
   }
 
   bool decoded = false;
 
-  // try to retrieve all decoded output, as input can submit multiple h264 packets in one buffer
+// 把解出来的输出全取出来，因为输入一缓冲里可能塞了多个 h264 包
   for (;;)
   {
     DWORD curlen;
@@ -186,16 +186,16 @@ void H264WinDecoderContext::decode(const uint8_t* h264_buffer,
 
     if (SUCCEEDED(hr))
     {
-      // successfully decoded next frame
-      // but do not exit loop, try again if there is next frame
+// 下一帧解成功了
+// 但别退出循环，还有下一帧就接着来
       decoded = true;
     }
     else if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT)
     {
-      // no more frames to decode
+// 没有更多帧要解了
       if (decoded)
       {
-        // restore previous buffer length for converter
+// 把缓冲长度恢复成转换器之前的样子
         decoded_buffer->SetCurrentLength(curlen);
       }
       break;
@@ -203,7 +203,7 @@ void H264WinDecoderContext::decode(const uint8_t* h264_buffer,
     else if (hr == MF_E_TRANSFORM_STREAM_CHANGE)
     {
       // something changed (resolution, framerate, h264 properties...)
-      // need to setup output type and try decoding again
+// 得先设好输出类型再重新试解码
 
       DWORD output_index = 0;
       IMFMediaType* output_type = nullptr;
@@ -219,37 +219,37 @@ void H264WinDecoderContext::decode(const uint8_t* h264_buffer,
         output_type = nullptr;
       }
 
-      // reinitialize output type (NV12) that now has correct properties (width/height/framerate)
+// 重新初始化输出类型（NV12），这时它的属性（宽/高/帧率）才是对的
       decoder->SetOutputType(0, output_type, 0);
 
       UINT32 width, height;
       if FAILED(MFGetAttributeSize(output_type, MF_MT_FRAME_SIZE, &width, &height))
       {
-          // Silently ignore errors, hoping its a temporary encoding glitch
+// 静默忽略错误，就当是编码时抖了一下
           output_type->Release();
           break;
       }
 
-      // if MFT reports different width or height than calculated cropped width/height
+// 如果 MFT 报的宽高和算出来的裁剪宽高不一样
       if (crop_width != 0 && crop_height != 0 && (width != crop_width || height != crop_height))
       {
-          // create NV12/RGB image with full size as we'll do manual cropping
+// 按完整尺寸建 NV12/RGB 图像，我们自己手工裁剪
           width = full_width;
           height = full_height;
       }
       else
       {
-          // no manual cropping necessary
+// 不用手工裁剪
           offset_x = offset_y = 0;
           crop_width = width;
           crop_height = height;
       }
 
-      // input type to converter, BGRX pixel format
+// 转换器的输入端，BGRX 像素格式
       IMFMediaType* converted_type;
       if (FAILED(MFCreateMediaType(&converted_type)))
       {
-        // Silently ignore errors, hoping its a temporary encoding glitch
+// 静默忽略错误，就当是编码时抖了一下
       }
       else
       {
@@ -262,22 +262,22 @@ void H264WinDecoderContext::decode(const uint8_t* h264_buffer,
         stride = -stride;
         converted_type->SetUINT32(MF_MT_DEFAULT_STRIDE, (UINT32)stride);
 
-        // setup NV12 -> BGRX converter
+// 搭好 NV12 -> BGRX 转换器
         converter->SetOutputType(0, converted_type, 0);
         converter->SetInputType(0, output_type, 0);
         converted_type->Release();
 
-        // create converter output buffer
+// 建转换器的输出缓冲
 
         MFT_OUTPUT_STREAM_INFO info;
         converter->GetOutputStreamInfo(0, &info);
 
-        // Replace, not add, in case this is not the first stream change
+// 用替换而不是添加，以防这不是第一次换流
         converted_sample->RemoveAllBuffers();
         SAFE_RELEASE(converted_buffer)
         if (FAILED(MFCreateMemoryBuffer(info.cbSize, &converted_buffer)))
         {
-          // Silently ignore errors, hoping its a temporary encoding glitch
+// 静默忽略错误，就当是编码时抖了一下
         }
         else
         {
@@ -286,10 +286,10 @@ void H264WinDecoderContext::decode(const uint8_t* h264_buffer,
       }
       output_type->Release();
 
-      // The constructor sized decoded_buffer from the output stream info
-      // before any input had been seen, when the decoder's output type
-      // still had its default 1920x1080 frame size. A larger stream needs
-      // a larger buffer, or every ProcessOutput() fails.
+// 构造函数是根据输出流信息给 decoded_buffer 定大小的，
+// 那时还没见到任何输入，解码器的输出类型还是默认的
+// 1920x1080。流更大的话就得要更大的缓冲，否则每次
+// ProcessOutput() 都会失败。
       MFT_OUTPUT_STREAM_INFO decoder_info;
       if (SUCCEEDED(decoder->GetOutputStreamInfo(0, &decoder_info)))
       {
@@ -310,18 +310,18 @@ void H264WinDecoderContext::decode(const uint8_t* h264_buffer,
     }
     else
     {
-      // Retrying won't help, and would loop forever
+// 重试也没用，只会死循环
       break;
     }
   }
 
-  // we care only about final image
-  // we ignore previous images if decoded multiple in a row
+// 我们只要最终的图像
+// 连着解出多张的话，前面的都不要
   if (decoded)
   {
     if (FAILED(converter->ProcessInput(0, decoded_sample, 0)))
     {
-      // Silently ignore errors, hoping its a temporary encoding glitch
+// 静默忽略错误，就当是编码时抖了一下
       return;
     }
 
@@ -337,7 +337,7 @@ void H264WinDecoderContext::decode(const uint8_t* h264_buffer,
 
     if (FAILED(hr))
     {
-      // Silently ignore errors, hoping its a temporary encoding glitch
+// 静默忽略错误，就当是编码时抖了一下
       return;
     }
 
@@ -355,7 +355,8 @@ void H264WinDecoderContext::decode(const uint8_t* h264_buffer,
   }
 }
 
-// "7.3.2.1.1 Sequence parameter set data syntax" on page 66 of https://www.itu.int/rec/T-REC-H.264-202108-I/en
+// 见 https://www.itu.int/rec/T-REC-H.264-202108-I/en 第 66 页
+// 的「7.3.2.1.1 Sequence parameter set data syntax」
 void H264WinDecoderContext::ParseSPS(const uint8_t* buffer, int length)
 {
 #define EXPECT(cond) if (!(cond)) return;
@@ -381,7 +382,7 @@ void H264WinDecoderContext::ParseSPS(const uint8_t* buffer, int length)
     }                              \
 } while (0)
 
-// "9.1 Parsing process for Exp-Golomb codes" on page 231
+// 见第 231 页的「9.1 Parsing process for Exp-Golomb codes」
 
 #define GET_UE(var) do {                   \
     int zeroes = -1;                       \
@@ -403,13 +404,13 @@ void H264WinDecoderContext::ParseSPS(const uint8_t* buffer, int length)
     (void)var;               \
 } while (0)
 
-    // check for NAL header
+// 检查 NAL 头
     EXPECT((length >= 3 && buffer[0] == 0 && buffer[1] == 0 && buffer[2] == 1) ||
            (length >= 4 && buffer[0] == 0 && buffer[1] == 0 && buffer[2] == 0 && buffer[3] == 1));
     length -= 4 - buffer[2];
     buffer += 4 - buffer[2];
 
-    // NAL unit type
+// NAL 单元类型
     EXPECT(length > 1);
     uint8_t type = buffer[0];
     EXPECT((type & 0x80) == 0); // forbidden zero bit
@@ -507,12 +508,12 @@ void H264WinDecoderContext::ParseSPS(const uint8_t* buffer, int length)
         GET_UE(frame_crop_top_offset);
         GET_UE(frame_crop_bottom_offset);
     }
-    // ignore rest of bits
+// 剩下的位不要了
 
     full_width = 16 * (pic_width_in_mbs_minus1 + 1);
     full_height = 16 * (pic_height_in_map_units_minus1 + 1) * (2 - frame_mbs_only_flag);
 
-    // "6.2 Source, decoded, and output picture formats" on page 44
+// 见第 44 页的「6.2 Source, decoded, and output picture formats」
     unsigned sub_width_c = (chroma_format_idc  == 1 || chroma_format_idc == 2) ? 2 : 1;
     unsigned sub_height_c = (chroma_format_idc == 1) ? 2 : 1;
 

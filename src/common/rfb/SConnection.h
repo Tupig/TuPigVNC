@@ -17,8 +17,8 @@
  * USA.
  */
 //
-// SConnection - class on the server side representing a connection to a
-// client.  A derived class should override methods appropriately.
+// SConnection——服务端侧代表「到客户端的连接」的类。派生类按需要
+// 覆写相应方法。
 //
 
 #ifndef __RFB_SCONNECTION_H__
@@ -53,81 +53,67 @@ namespace rfb {
     SConnection(network::Socket* s, AccessRights accessRights);
     virtual ~SConnection();
 
-    // Methods to initialise the connection
+    // 初始化连接用的方法
 
-    // setStreams() sets the streams to be used for the connection.
-    // These default to using the socket input and output stream. The
-    // SSecurity object may call setStreams() again to provide alternative
-    // streams over which the RFB protocol is sent (i.e. encrypting/decrypting
-    // streams).  Ownership of the streams remains with the caller
-    // (i.e. SConnection will not delete them).
+    // setStreams() 设置这个连接要用的流。默认用套接字的输入输出流。
+    // SSecurity 对象可能再调一次 setStreams()，换成另一套流来跑 RFB
+    // 协议（也就是加密/解密流）。流的所有权仍在调用方手里
+    // （即 SConnection 不会删它们）。
     void setStreams(rdr::InStream* is, rdr::OutStream* os);
 
-    // initialiseProtocol() should be called once the streams and security
-    // types are set.  Subsequently, processMsg() should be called whenever
-    // there is data to read on the InStream.
+    // 流和安全类型都设好之后，应该调一次 initialiseProtocol()。
+    // 之后只要 InStream 上有数据可读，就该调 processMsg()。
     void initialiseProtocol();
 
-    // processMsg() should be called whenever there is data available on
-    // the CConnection's current InStream. It will process at most one
-    // RFB message before returning. If there was insufficient data,
-    // then it will return false and should be called again once more
-    // data is available.
+    // 只要 CConnection 当前的 InStream 上有数据可读，就该调
+    // processMsg()。它最多处理一条 RFB 消息就返回。如果数据不够，
+    // 它会返回 false，等有更多数据时再调一次。
     bool processMsg();
 
-    // approveConnection() is called to either accept or reject the
-    // connection. If accept is false, the reason string gives the
-    // reason for the rejection.  It can either be called directly from
-    // queryConnection() or later, after queryConnection() has returned.
-    // It can only be called when in state RFBSTATE_QUERYING.  On
-    // rejection, an auth_error is thrown, so this must be handled
-    // appropriately by the caller.
+    // 调 approveConnection() 来表示接受还是拒绝这个连接。accept 为
+    // false 时，reason 字符串给出拒绝原因。它既可以直接在
+    // queryConnection() 里调，也可以等 queryConnection() 返回之后再调。
+    // 只有在 RFBSTATE_QUERYING 状态下才能调。被拒绝时会抛
+    // auth_error，所以调用方必须妥善处理。
     void approveConnection(bool accept, const char* reason=nullptr);
 
-    // desktopReady() is called when the desktop has finished
-    // initializing and is ready for a client.
+    // 桌面初始化完成、可以接待客户端时调 desktopReady()。
     virtual void desktopReady();
 
 
-    // Methods to terminate the connection
+    // 关闭连接用的方法
 
-    // close() shuts down the connection to the client and awaits
-    // cleanup of the SConnection object by the server
+    // close() 关掉到客户端的连接，然后等服务端把 SConnection 对象
+    // 清理掉
     virtual void close(const char* reason);
 
-    // requestClipboard() will result in a request to the client to
-    // transfer its clipboard data. A call to handleClipboardData()
-    // will be made once the data is available.
+    // requestClipboard() 会向客户端发请求，要它把剪贴板数据传过来。
+    // 数据准备好后会回调 handleClipboardData()。
     void requestClipboard();
 
-    // announceClipboard() informs the client of changes to the
-    // clipboard on the server. The client may later request the
-    // clipboard data via handleClipboardRequest().
+    // announceClipboard() 把服务端剪贴板的变化告诉客户端。客户端之后
+    // 可能通过 handleClipboardRequest() 来要剪贴板数据。
     void announceClipboard(bool available);
 
-    // sendClipboardData() transfers the clipboard data to the client
-    // and should be called whenever the client has requested the
-    // clipboard via handleClipboardRequest().
+    // sendClipboardData() 把剪贴板数据传给客户端。客户端通过
+    // handleClipboardRequest() 来要剪贴板时，就该调它。
     void sendClipboardData(const char* data);
 
-    // getAccessRights() returns the access rights of a SConnection to the server.
+    // getAccessRights() 返回 SConnection 对服务端的访问权限。
     AccessRights getAccessRights() { return accessRights; }
 
-    // setAccessRights() allows a security package to limit the access rights
-    // of a SConnection to the server.  How the access rights are treated
-    // is up to the derived class.
+    // setAccessRights() 让安全包能限制 SConnection 对服务端的访问权限。
+    // 访问权限具体怎么解释，由派生类决定。
     virtual void setAccessRights(AccessRights ar);
     virtual bool accessCheck(AccessRights ar) const;
 
-    // authenticated() returns true if the client has authenticated
-    // successfully.
+    // 客户端认证成功时，authenticated() 返回 true。
     bool authenticated() { return (state_ == RFBSTATE_INITIALISATION ||
                                    state_ == RFBSTATE_CLIENT_READY ||
                                    state_ == RFBSTATE_NORMAL); }
 
-    // getUserName() gets the name of the user attempting
-    // authentication. The storage is owned by the SConnection object,
-    // so a copy must be taken if necessary.
+    // getUserName() 取正在尝试认证的用户名。这块存储归 SConnection
+    // 对象所有，需要的话得自己拷一份。
     virtual const char* getUserName() const;
 
     network::Socket* getSock() { return sock; }
@@ -157,7 +143,7 @@ namespace rfb {
 
   protected:
 
-    // Overridden from SMsgHandler
+    // 从 SMsgHandler 覆写的方法
 
     void clientInit(bool shared) override;
 
@@ -173,97 +159,79 @@ namespace rfb {
     void clipboardProvide(uint32_t flags, const size_t* lengths,
                           const uint8_t* const* data) override;
 
-    // Methods to be overridden in a derived class
+    // 派生类要覆写的方法
 
-    // supportsLocalCursor() is called whenever the status of
-    // cp.supportsLocalCursor has changed.  At the moment this happens on a
-    // setEncodings message, but in the future this may be due to a message
-    // specially for this purpose.
+    // cp.supportsLocalCursor 一变就调 supportsLocalCursor()。目前是收到
+    // setEncodings 消息时变，将来也可能有专门的消息触发。
     virtual void supportsLocalCursor();
 
-    // supportsFence() is called the first time we detect support for fences
-    // in the client. A fence message should be sent at this point to notify
-    // the client of server support.
+    // 第一次发现客户端支持 fence 时调 supportsFence()。这时应该发一条
+    // fence 消息，告诉客户端服务端支持。
     virtual void supportsFence();
 
-    // supportsContinuousUpdates() is called the first time we detect that
-    // the client wants the continuous updates extension. A
-    // EndOfContinuousUpdates message should be sent back to the client at
-    // this point if it is supported.
+    // 第一次发现客户端想要「持续更新」扩展时调
+    // supportsContinuousUpdates()。这时如果支持，应该回一条
+    // EndOfContinuousUpdates 消息给客户端。
     virtual void supportsContinuousUpdates();
 
-    // supportsLEDState() is called the first time we detect that the
-    // client supports the LED state extension. A LEDState message
-    // should be sent back to the client to inform it of the current
-    // server state.
+    // 第一次发现客户端支持 LED 状态扩展时调 supportsLEDState()。这时
+    // 应该回一条 LEDState 消息，把服务端当前状态告诉它。
     virtual void supportsLEDState();
 
-    // authSuccess() is called when authentication has succeeded.
+    // 认证成功时调 authSuccess()。
     virtual void authSuccess();
 
-    // queryConnection() is called when authentication has succeeded, but
-    // before informing the client.  It can be overridden to query a local user
-    // to accept the incoming connection, for example. The connection must be
-    // accepted or rejected by calling approveConnection(), either directly
-    // from queryConnection() or some time later.
+    // queryConnection() 在认证成功之后、通知客户端之前调用。可以覆写它
+    // 来问本机用户要不要接受这个进来的连接。连接必须通过调
+    // approveConnection() 来接受或拒绝，直接在函数里调或者之后再调都行。
     virtual void queryConnection();
 
-    // clientReady() is called when the client has fully completed
-    // initialization. This can be overridden if the desktop needs more
-    // time to get ready (i.e. provide a framebuffer and name). Once the
-    // desktop is ready, the derived class must call on to
-    // SConnection::desktopReady().
+    // 客户端初始化全部完成时调 clientReady()。如果桌面需要更多时间
+    // 准备（也就是提供帧缓冲和名字），可以覆写它。桌面就绪后，派生类
+    // 必须继续调 SConnection::desktopReady()。
     virtual void clientReady(bool shared);
 
-    // setPixelFormat() is called when a SetPixelFormat message is received.
-    // The derived class must call on to SConnection::setPixelFormat().
+    // 收到 SetPixelFormat 消息时调 setPixelFormat()。派生类必须继续调
+    // SConnection::setPixelFormat()。
     void setPixelFormat(const PixelFormat& pf) override;
 
-    // framebufferUpdateRequest() is called when a FramebufferUpdateRequest
-    // message is received.  The derived class must call on to
-    // SConnection::framebufferUpdateRequest().
+    // 收到 FramebufferUpdateRequest 消息时调 framebufferUpdateRequest()。
+    // 派生类必须继续调 SConnection::framebufferUpdateRequest()。
     void framebufferUpdateRequest(const core::Rect& r, bool incremental) override;
 
-    // fence() is called when we get a fence request or response. By default
-    // it responds directly to requests (stating it doesn't support any
-    // synchronisation) and drops responses. Override to implement more proper
-    // support.
+    // 收到 fence 请求或响应时调 fence()。默认实现是直接回请求（声明
+    // 不支持任何同步），并把响应丢掉。想要更完整的实现就覆写它。
     void fence(uint32_t flags, unsigned len, const uint8_t data[]) override;
 
-    // enableContinuousUpdates() is called when the client wants to enable
-    // or disable continuous updates, or change the active area.
+    // 客户端想开、关持续更新，或者想改活动区域时调
+    // enableContinuousUpdates()。
     void enableContinuousUpdates(bool enable,
                                  int x, int y, int w, int h) override;
 
-    // handleClipboardRequest() is called whenever the client requests
-    // the server to send over its clipboard data. It will only be
-    // called after the server has first announced a clipboard change
+    // 客户端要求服务端把剪贴板数据发过去时调 handleClipboardRequest()。
+    // 只有服务端先通过 announceClipboard() 报告过剪贴板变化，才会调它。
     // via announceClipboard().
     virtual void handleClipboardRequest();
 
-    // handleClipboardAnnounce() is called to indicate a change in the
-    // clipboard on the client. Call requestClipboard() to access the
-    // actual data.
+    // handleClipboardAnnounce() 表示客户端那边的剪贴板变了。要拿实际
+    // 数据就调 requestClipboard()。
     virtual void handleClipboardAnnounce(bool available);
 
-    // handleClipboardData() is called when the client has sent over
-    // the clipboard data as a result of a previous call to
-    // requestClipboard(). Note that this function might never be
-    // called if the clipboard data was no longer available when the
-    // client received the request.
+    // 客户端因为之前调过 requestClipboard() 而把剪贴板数据发过来时，
+    // 调 handleClipboardData()。注意：如果客户端收到请求时剪贴板数据
+    // 已经没了，这个函数可能永远不会被调。
     virtual void handleClipboardData(const char* data);
 
   protected:
-    // failConnection() prints a message to the log, sends a connection
-    // failed message to the client (if possible) and throws an
-    // Exception.
+    // failConnection() 往日志里打一条消息，给客户端发一条连接失败消息
+    // （发得出去的话），然后抛异常
     void failConnection(const char* message);
     void failConnection(const std::string& message);
 
     SMsgReader* reader() { return reader_; }
     SMsgWriter* writer() { return writer_; }
 
-    // FIXME: EncodeManager does low level access to SMsgWriter
+    // FIXME: EncodeManager 会直接低层访问 SMsgWriter
     friend class EncodeManager;
 
     void setState(stateEnum s) { state_ = s; }

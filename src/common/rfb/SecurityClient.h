@@ -16,7 +16,7 @@
  * USA.
  */
 //
-// secTypes.h - constants for the various security types.
+// secTypes.h - 各种安全类型用到的常量。
 //
 
 #ifndef __RFB_SECURITYCLIENT_H__
@@ -33,7 +33,7 @@ namespace rfb {
   public:
     SecurityClient(void) : Security(secTypes) {}
 
-    /* Create client side CSecurity class instance */
+// 创建客户端侧的 CSecurity 类实例
     CSecurity* GetCSecurity(CConnection* cc, uint32_t secType);
 
     static core::EnumListParameter secTypes;

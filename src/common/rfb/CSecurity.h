@@ -16,24 +16,19 @@
  * USA.
  */
 //
-// CSecurity - class on the client side for handling security handshaking.  A
-// derived class for a particular security type overrides the processMsg()
-// method.
-
-// processMsg() is called first when the security type has been decided on, and
-// will keep being called whenever there is data to read from the server.  It
-// should return false when it needs more data, or true when the security
-// handshaking is over and we are now waiting for the SecurityResult message
-// from the server.  In the event of failure a suitable exception should be
-// thrown.
+// CSecurity——客户端处理安全握手的类。某个具体安全类型的派生类
+// 覆写 processMsg() 方法。
 //
-// Note that the first time processMsg() is called, there is no guarantee that
-// there is any data to read from the CConnection's InStream, but subsequent
-// calls guarantee there is at least one byte which can be read without
-// blocking.
+// 安全类型定下来之后第一次调 processMsg()，之后只要服务端有数据
+// 可读就一直调。需要更多数据时返回 false；安全握手结束、现在在等
+// 服务端的 SecurityResult 消息时返回 true。失败的话应该抛合适的
+// 异常。
 //
-// description is a string describing the level of encryption applied to the
-// session, or null if no encryption will be used.
+// 注意：第一次调 processMsg() 时，不保证 CConnection 的 InStream
+// 上有数据可读；但之后的调用保证至少有一个字节可以无阻塞地读出来。
+//
+// description 是一个字符串，描述这个会话用了什么级别的加密；不用
+// 加密的话是 null。
 
 #ifndef __RFB_CSECURITY_H__
 #define __RFB_CSECURITY_H__

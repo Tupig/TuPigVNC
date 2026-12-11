@@ -17,7 +17,7 @@
  * USA.
  */
 //
-// SMsgHandler - class to handle incoming messages on the server side.
+// SMsgHandler——服务端处理收到的消息用的类。
 //
 
 #ifndef __RFB_SMSGHANDLER_H__
@@ -33,8 +33,8 @@ namespace rfb {
   public:
     virtual ~SMsgHandler() {}
 
-    // The following methods are called as corresponding messages are
-    // read. A derived class must override these methods.
+  // 读到对应消息时会调下面这些方法。
+  // 派生类必须覆写它们。
 
     virtual void clientInit(bool shared) = 0;
 

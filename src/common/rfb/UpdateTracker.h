@@ -32,8 +32,8 @@ namespace rfb {
     bool is_empty() const {
       return copied.is_empty() && changed.is_empty();
     }
-    // NOTE: We do not ever use UpdateInfo::numRects(), because Tight encoding
-    //       complicates computing the number of rectangles.
+  // 注意：我们从来不用 UpdateInfo::numRects()，因为 Tight 编码
+  // 让「矩形数量」很难算。
     /*
     int numRects() const {
       return copied.numRects() + changed.numRects();
@@ -77,15 +77,15 @@ namespace rfb {
                     const core::Point& delta) override;
     virtual void subtract(const core::Region& region);
 
-    // Fill the supplied UpdateInfo structure with update information
-    // FIXME: Provide getUpdateInfo() with no clipping, for better efficiency.
+  // 把更新信息填进给的 UpdateInfo 结构里
+  // FIXME: 提供一个不裁剪的 getUpdateInfo()，效率更高。
     virtual void getUpdateInfo(UpdateInfo* info,
                                const core::Region& cliprgn);
 
-    // Copy the contained updates to another tracker
+  // 把里面的更新拷到另一个跟踪器
     virtual void copyTo(UpdateTracker* to) const;
 
-    // Move the entire update region by an offset
+  // 把整个更新区域按偏移量移动
     void translate(const core::Point& p) {changed.translate(p); copied.translate(p);}
 
     virtual bool is_empty() const {return changed.is_empty() && copied.is_empty();}

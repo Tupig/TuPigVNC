@@ -51,9 +51,9 @@
 
 using namespace rfb;
 
-// Number of seconds allowed for authentication
+// 认证允许耗时多少秒
 static const unsigned LOGIN_GRACE_TIME = 120;
-// Number of seconds allowed to flush a closing socket
+// 关闭时冲套接字允许耗时多少秒
 static const unsigned CLOSE_GRACE_TIME = 5;
 
 static core::LogWriter vlog("SConnection");
@@ -160,7 +160,7 @@ bool SConnection::processVersionMsg()
             client.majorVersion, client.minorVersion);
 
   if (client.majorVersion != 3) {
-    // unknown protocol version
+        // 不认识的协议版本
     failConnection(core::format(
       _("Client needs protocol version %d.%d, server has %d.%d"),
       client.majorVersion, client.minorVersion,
@@ -186,8 +186,7 @@ bool SConnection::processVersionMsg()
 
   if (client.isVersion(3,3)) {
 
-    // cope with legacy 3.3 client only if "no authentication" or "vnc
-    // authentication" is supported.
+    // 只有在支持「无认证」或「vnc 认证」时，才兼容老的 3.3 客户端。
     for (i=secTypes.begin(); i!=secTypes.end(); i++) {
       if (*i == secTypeNone || *i == secTypeVncAuth) break;
     }
@@ -235,7 +234,7 @@ bool SConnection::processSecurityTypeMsg()
 
 void SConnection::processSecurityType(int secType)
 {
-  // Verify that the requested security type should be offered
+  // 校验一下请求的安全类型是不是该提供的
   std::list<uint8_t> secTypes;
 
   secTypes = security.GetEnabledSecTypes();
@@ -263,8 +262,8 @@ bool SConnection::processSecurityMsg()
   } catch (auth_error& e) {
     vlog.error(_("Authentication error: %s"), e.what());
     state_ = RFBSTATE_SECURITY_FAILURE;
-    // Introduce a slight delay of the authentication failure response
-    // to make it difficult to brute force a password
+  // 认证失败时故意稍微延迟一点应答，
+  // 增加暴力破解密码的难度
     authFailureMsg = e.what();
     authFailureTimer.start(100);
     return true;
@@ -276,21 +275,20 @@ bool SConnection::processSecurityMsg()
 
   queryConnection();
 
-  // If the connection got approved right away then we can continue
+  // 连接立刻就批准了的话，可以继续往下走
   if (state_ == RFBSTATE_INITIALISATION)
     return true;
 
-  // Otherwise we need to wait for the result
-  // (or give up if if was rejected)
+  // 否则得等结果
+  // （被拒的话就放弃）
   return false;
 }
 
 bool SConnection::processSecurityFailure()
 {
-  // Silently drop any data if we are currently delaying an
-  // authentication failure response as otherwise we would close
-  // the connection on unexpected data, and an attacker could use
-  // that to detect our delayed state.
+  // 如果当前正在延迟认证失败的应答，就静默丢掉所有数据。否则
+  // 遇到意外数据我们会直接关连接，攻击者就能借此探出我们处于
+  // 延迟状态。
 
   if (!is->hasData(1))
     return false;
@@ -306,11 +304,11 @@ bool SConnection::processInitMsg()
   if (!reader_->readClientInit())
     return false;
 
-  // If the desktop is ready right away then we can continue
+  // 桌面立刻就绪的话，可以继续往下走
   if (state_ == RFBSTATE_NORMAL)
     return true;
 
-  // Otherwise we need to wait
+  // 否则得等着
   return false;
 }
 
@@ -544,7 +542,7 @@ void SConnection::clipboardProvide(uint32_t flags,
     return;
   }
 
-  // FIXME: This conversion magic should be in SMsgReader
+  // FIXME: 这段转换魔法应该挪到 SMsgReader 里
   if (!core::isValidUTF8((const char*)data[0], lengths[0])) {
     vlog.error(_("Invalid UTF-8 sequence in clipboard"));
     return;
@@ -555,7 +553,7 @@ void SConnection::clipboardProvide(uint32_t flags,
   if (!accessCheck(AccessCutText))
     return;
 
-  // FIXME: Should probably verify that this data was actually requested
+  // FIXME: 大概该校验一下这份数据是不是真的被请求过
   handleClipboardData(clientClipboard.c_str());
 }
 
@@ -664,7 +662,7 @@ void SConnection::fence(uint32_t flags, unsigned len,
   if (!(flags & fenceFlagRequest))
     return;
 
-  // We cannot guarantee any synchronisation at this level
+  // 这个层次上我们保证不了任何同步
   flags = 0;
 
   writer()->writeFence(flags, len, data);
@@ -712,7 +710,7 @@ void SConnection::announceClipboard(bool available)
   unsolicitedClipboardAttempt = false;
 
   if (client.supportsEncoding(pseudoEncodingExtendedClipboard)) {
-    // Attempt an unsolicited transfer?
+  // 想试试没被要求的传输？
     if (available &&
         (client.clipboardSize(rfb::clipboardUTF8) > 0) &&
         (client.clipboardFlags() & rfb::clipboardProvide)) {
@@ -739,7 +737,7 @@ void SConnection::sendClipboardData(const char* data)
 
   if (client.supportsEncoding(pseudoEncodingExtendedClipboard) &&
       (client.clipboardFlags() & rfb::clipboardProvide)) {
-    // FIXME: This conversion magic should be in SMsgWriter
+  // FIXME: 这段转换魔法应该挪到 SMsgWriter 里
     std::string filtered(core::convertCRLF(data));
     size_t sizes[1] = { filtered.size() + 1 };
     const uint8_t* datas[1] = { (const uint8_t*)filtered.c_str() };

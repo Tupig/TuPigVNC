@@ -60,9 +60,8 @@ static core::IntParameter maxCutText("MaxCutText",
 // 64KB 足够放下任何合理桌面名（UTF-8 两万多个汉字），超了直接断开。
 static const uint32_t maxServerName = 64 * 1024;
 
-// The protocol allows any 32 bit length here, but a server has no
-// reason to send more than a fraction of a second of audio at a time,
-// and we have to be able to buffer whatever we accept.
+  // 协议上这里允许任何 32 位长度，但服务端没理由一次发超过零点几秒
+  // 的音频，而且我们得能缓冲下收到的一切。
 static const uint32_t maxAudioData = 1024*1024;
 
 using namespace rfb;
@@ -131,8 +130,8 @@ bool CMsgReader::readQEMUServerMessage()
   submessage = is->readU8();
   operation = is->readU16();
 
-  // There is no generic length field here, so anything we do not
-  // recognise leaves us unable to find the next message
+  // 这里没有通用的长度字段，所以只要有不认识的东西，
+  // 我们就没法找到下一条消息
   if (submessage != qemuAudio)
     throw protocol_error(core::format(_("Unknown QEMU submessage %d"),
                                       (int)submessage));
@@ -223,7 +222,7 @@ bool CMsgReader::readMsg()
       if (!readFramebufferUpdate())
         return false;
 
-      // Empty update?
+  // 空更新？
       if (nUpdateRectsLeft == 0) {
         state = MSGSTATE_IDLE;
         handler->framebufferUpdateEnd();
@@ -472,7 +471,7 @@ bool CMsgReader::readExtendedClipboard(int32_t len)
         vlog.error(_("Clipboard too large (%d bytes)"),
                    (unsigned)lengths[num]);
 
-        // Slowly (safely) drain away the data
+        // 慢慢（安全地）把数据抽干
         while (lengths[num] > 0) {
           size_t chunk;
 
@@ -720,8 +719,8 @@ bool CMsgReader::readSetCursorWithAlpha(int width, int height,
   uint8_t* buf;
   int stride;
 
-  // We can't use restore points as the decoder likely wants to as well, so
-  // we need to keep track of the read encoding
+    // 不能用恢复点，因为解码器多半也想用，所以得自己记着
+    // 读到的编码
 
   if (cursorEncoding == -1) {
     if (!is->hasData(4))
@@ -737,8 +736,7 @@ bool CMsgReader::readSetCursorWithAlpha(int width, int height,
 
   cursorEncoding = -1;
 
-  // On-wire data has pre-multiplied alpha, but we store it
-  // non-pre-multiplied
+    // 网络上的数据是预乘 alpha 的，但我们存的是非预乘的
   buf = pb.getBufferRW(pb.getRect(), &stride);
   assert(stride == width);
 
@@ -815,7 +813,7 @@ bool CMsgReader::readSetVMwareCursor(int width, int height,
         if (andPixel == 0) {
           uint8_t r, g, b;
 
-          // Opaque pixel
+      // 不透明像素
 
           handler->server.pf().rgbFromPixel(xorPixel, &r, &g, &b);
           *out++ = r;
@@ -823,24 +821,24 @@ bool CMsgReader::readSetVMwareCursor(int width, int height,
           *out++ = b;
           *out++ = 0xff;
         } else if (xorPixel == 0) {
-          // Fully transparent pixel
+      // 全透明像素
           *out++ = 0;
           *out++ = 0;
           *out++ = 0;
           *out++ = 0;
         } else if (andPixel == xorPixel) {
-          // Inverted pixel
+      // 反色像素
 
-          // We don't really support this, so just turn the pixel black
-          // FIXME: Do an outline like WinVNC does?
+      // 这个我们真不支持，直接涂黑
+      // FIXME: 像 WinVNC 那样画个轮廓？
           *out++ = 0;
           *out++ = 0;
           *out++ = 0;
           *out++ = 0xff;
         } else {
-          // Partially transparent/inverted pixel
+      // 半透明/反色像素
 
-          // We _really_ can't handle this, just make it black
+      // 这个我们**真的**处理不了，直接涂黑
           *out++ = 0;
           *out++ = 0;
           *out++ = 0;
@@ -857,7 +855,7 @@ bool CMsgReader::readSetVMwareCursor(int width, int height,
       return false;
     is->clearRestorePoint();
 
-    // FIXME: Is alpha premultiplied?
+    // FIXME: alpha 是预乘的吗？
     is->readBytes(data.data(), data.size());
 
     handler->setCursor(width, height, hotspot, data.data());
@@ -960,8 +958,7 @@ bool CMsgReader::readVMwareLEDState()
 
   ledState = is->readU32();
 
-  // As luck has it, this extension uses the same bit definitions,
-  // so no conversion required
+  // 运气不错，这个扩展用的位定义是一样的，不用转换
 
   handler->setLEDState(ledState);
 

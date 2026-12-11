@@ -166,10 +166,10 @@ static void random_func(void*, size_t length, uint8_t* dst)
 void CSecurityRSAAES::writePublicKey()
 {
   rdr::OutStream* os = cc->getOutStream();
-  // generate client key
+  // 生成客户端密钥
   rsa_public_key_init(&clientPublicKey);
   rsa_private_key_init(&clientKey);
-  // match the server key size
+  // 和服务端密钥的尺寸对上
   clientKeyLength = serverKeyLength;
   int rsaKeySize = (clientKeyLength + 7) / 8;
   // set key size to non-zero to allow clearing the keys when cleanup
@@ -238,8 +238,7 @@ void CSecurityRSAAES::verifyServer()
   sha1_digest(&ctx, SHA1_DIGEST_SIZE, f);
 #endif
 
-  // This is the format used by RealVNC, so use the same so users can
-  // compare
+  // 这是 RealVNC 用的格式，我们也照用，方便用户对比
   fingerprint =
     core::format("%02x-%02x-%02x-%02x-%02x-%02x-%02x-%02x",
                  f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);

@@ -18,13 +18,13 @@
 #ifndef __RFB_TIGHTCONSTANTS_H__
 #define __RFB_TIGHTCONSTANTS_H__
 namespace rfb {
-  // Compression control 
+// 压缩控制
   const unsigned int tightExplicitFilter = 0x04;
   const unsigned int tightFill = 0x08;
   const unsigned int tightJpeg = 0x09;
   const unsigned int tightMaxSubencoding = 0x09;
 
-  // Filters to improve compression efficiency
+// 用来提升压缩效率的过滤器
   const unsigned int tightFilterCopy = 0x00;
   const unsigned int tightFilterPalette = 0x01;
   const unsigned int tightFilterGradient = 0x02;

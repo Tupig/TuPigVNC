@@ -18,7 +18,7 @@
 //
 // SSecurityVncAuth
 //
-// XXX not thread-safe, because d3des isn't - do we need to worry about this?
+// XXX 不是线程安全的，因为 d3des 不是——这个要操心吗？
 //
 
 #ifdef HAVE_CONFIG_H
@@ -67,7 +67,7 @@ bool SSecurityVncAuth::verifyResponse(const char* password)
 {
   uint8_t expectedResponse[vncAuthChallengeSize];
 
-  // Calculate the expected response
+  // 算出期望的响应
   uint8_t key[8];
   int pwdLen = strlen(password);
   for (int i=0; i<8; i++)
@@ -76,7 +76,7 @@ bool SSecurityVncAuth::verifyResponse(const char* password)
   for (int j = 0; j < vncAuthChallengeSize; j += 8)
     des(challenge+j, expectedResponse+j);
 
-  // Check the actual response
+  // 检查实际的响应
   return memcmp(response, expectedResponse, vncAuthChallengeSize) == 0;
 }
 

@@ -43,7 +43,7 @@
 #include <gnutls/x509.h>
 
 #if defined (SSECURITYTLS__USE_DEPRECATED_DH)
-/* FFDHE (RFC-7919) 2048-bit parameters, PEM-encoded */
+// FFDHE（RFC-7919）2048 位参数，PEM 编码
 static unsigned char ffdhe2048[] =
   "-----BEGIN DH PARAMETERS-----\n"
   "MIIBDAKCAQEA//////////+t+FRYortKmq/cViAnPTzx2LnFg84tNpWp4TZBFGQz\n"
@@ -196,7 +196,7 @@ void SSecurityTLS::setParams()
 
   int ret;
 
-  // Custom priority string specified?
+  // 指定了自定义的优先级字符串？
   if (strcmp(Security::GnuTLSPriority, "") != 0) {
     std::string prio;
     const char *err;
@@ -230,8 +230,7 @@ void SSecurityTLS::setParams()
 #else
     std::string prio;
 
-    // We don't know what the system default priority is, so we guess
-    // it's what upstream GnuTLS has
+  // 不知道系统的默认优先级是什么，就猜成上游 GnuTLS 的
     prio = "NORMAL";
     prio += ":";
     prio += kx_anon_priority;

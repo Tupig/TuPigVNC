@@ -109,15 +109,15 @@ bool UnixPasswordValidator::validateInternal(SConnection * /* sc */,
   pam_handle_t *pamh = nullptr;
   ret = pam_start(pamService, username, &conv, &pamh);
   if (ret != PAM_SUCCESS) {
-    /* Can't call pam_strerror() here because the content of pamh undefined */
+  // 这儿不能调 pam_strerror()，因为 pamh 的内容还是未定义的
     vlog.error(_("Failed to initialized PAM: %d"), ret);
     return false;
   }
 #ifdef PAM_XDISPLAY
-  /* displayName set set for X but not Wayland sessions */
+  // X 会话会设 displayName，Wayland 会话不设
   if (displayName.length() > 0) {
-    /* Pass the display name to PAM modules but PAM_XDISPLAY may not be
-    * recognized by modules built with old versions of PAM */
+  // 把显示名传给 PAM 模块，但用老版本 PAM 编出来的模块
+  // 可能不认识 PAM_XDISPLAY
     ret = pam_set_item(pamh, PAM_XDISPLAY, displayName.c_str());
     if (ret != PAM_SUCCESS && ret != PAM_BAD_ITEM) {
       vlog.error(_("Failed to set PAM_XDISPLAY: %s (%d)"),

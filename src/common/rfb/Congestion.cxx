@@ -17,20 +17,16 @@
  */
 
 /*
- * This code implements congestion control in the same way as TCP in
- * order to avoid excessive latency in the transport. This is needed
- * because "buffer bloat" is unfortunately still a very real problem.
+ * 这段代码用和 TCP 一样的方式做拥塞控制，免得传输层延迟涨得太离谱。
+ * 之所以需要，是因为「缓冲区膨胀」这毛病到现在还是个实实在在的问题。
  *
- * The basic principle is TCP Congestion Control (RFC 5618), with the
- * addition of using the TCP Vegas algorithm. The reason we use Vegas
- * is that we run on top of a reliable transport so we need a latency
- * based algorithm rather than a loss based one. There is also a lot of
- * interpolation of values. This is because we have rather horrible
- * granularity in our measurements.
+ * 基本原理是 TCP 拥塞控制（RFC 5618），另外加上 TCP Vegas 算法。
+ * 用 Vegas 的原因是我们跑在可靠传输之上，所以需要一个基于延迟的
+ * 算法，而不是基于丢包的。代码里还有大量数值插值，因为我们的
+ * 测量粒度实在很粗糙。
  *
- * We use a simplistic form of slow start in order to ramp up quickly
- * from an idle state. We do not have any persistent threshold though
- * as we have too much noise for it to be reliable.
+ * 我们用了个简化版的慢启动，好从空闲状态快速爬起来。不过没有
+ * 持久化的阈值，因为噪声太大，靠不住。
  */
 
 #ifdef HAVE_CONFIG_H
@@ -54,27 +50,26 @@
 
 #include <rfb/Congestion.h>
 
-// Debug output on what the congestion control is up to
+// 打印拥塞控制内部状态的调试输出
 #undef CONGESTION_DEBUG
 
-// Dump socket congestion window debug trace to disk
+// 把套接字拥塞窗口的调试轨迹落盘
 #undef CONGESTION_TRACE
 
 using namespace rfb;
 
-// This window should get us going fairly fast on a decent bandwidth network.
-// If it's too high, it will rapidly be reduced and stay low.
+// 这个窗口能让我们在带宽不错的网络上跑得挺快。
+// 要是设得太高，它会很快被压下来并保持低位。
 static const unsigned INITIAL_WINDOW = 16384;
 
-// TCP's minimal window is 3*MSS. But since we don't know the MSS, we
-// make a guess at 4 KiB (it's probably a bit higher).
+// TCP 的最小窗口是 3*MSS。但我们不知道 MSS，就猜 4 KiB
+// （实际大概会大一点）。
 static const unsigned MINIMUM_WINDOW = 4096;
 
-// The current default maximum window for Linux (4 MiB). Should be a good
-// limit for now...
+// Linux 目前的默认最大窗口（4 MiB）。眼下拿它当上限应该还行……
 static const unsigned MAXIMUM_WINDOW = 4194304;
 
-// Compare position even when wrapped around
+// 就算计数值绕回了也要能比较先后
 static inline bool isAfter(unsigned a, unsigned b) {
   return a != b && a - b <= UINT_MAX / 2;
 }
@@ -108,9 +103,9 @@ void Congestion::updatePosition(unsigned pos)
   if ((delta > 0) || (extraBuffer > 0))
     lastSent = now;
 
-  // Idle for too long?
-  // We use a very crude RTO calculation in order to keep things simple
-  // FIXME: should implement RFC 2861
+  // 闲太久了？
+  // 用个非常粗糙的 RTO 算法，图个简单
+  // FIXME: 应该实现 RFC 2861
   idle = core::msBetween(&lastSent, &now);
   if (idle > 100 && idle > baseRTT*2) {
 
@@ -119,7 +114,7 @@ void Congestion::updatePosition(unsigned pos)
                idle);
 #endif
 
-    // Close congestion window and redo wire latency measurement
+  // 关掉拥塞窗口，重新测线路延迟
     if (congWindow > INITIAL_WINDOW)
       congWindow = INITIAL_WINDOW;
     baseRTT = -1;
@@ -129,10 +124,9 @@ void Congestion::updatePosition(unsigned pos)
     inSlowStart = true;
   }
 
-  // Commonly we will be in a state of overbuffering. We need to
-  // estimate the extra delay that causes so we can separate it from
-  // the delay caused by an incorrect congestion window.
-  // (we cannot do this until we have a RTT measurement though)
+  // 通常我们会处于「缓冲过度」的状态。得估出由此多出来的延迟，
+  // 才能把它和「拥塞窗口设错」造成的延迟分开。
+  // （不过没有 RTT 测量之前做不了这事）
   if (baseRTT != (unsigned)-1) {
     extraBuffer += delta;
     consumed = core::msBetween(&lastUpdate, &now) * congWindow / baseRTT;
@@ -181,36 +175,33 @@ void Congestion::gotPong()
   if (rtt < 1)
     rtt = 1;
 
-  // Try to estimate wire latency by tracking lowest seen latency
+  // 通过跟踪「见过的最小延迟」来估线路延迟
   if (rtt < baseRTT)
     safeBaseRTT = baseRTT = rtt;
 
-  // Pings sent before the last adjustment aren't interesting as they
-  // aren't a measurement of the current congestion window
+  // 上一次调整之前发出的 ping 没意义，
+  // 它们测的不是当前拥塞窗口
   if (core::isBefore(&rttInfo.tv, &lastAdjustment))
     return;
 
-  // Estimate added delay because of overtaxed buffers (see above)
+  // 估算缓冲过载多出来的延迟（见上文）
   delay = rttInfo.extra * baseRTT / congWindow;
   if (delay < rtt)
     rtt -= delay;
   else
     rtt = 1;
 
-  // A latency less than the wire latency means that we've
-  // understimated the congestion window. We can't really determine
-  // how much, so pretend that we got no buffer latency at all.
+  // 延迟比线路延迟还小，说明我们把拥塞窗口估低了。具体低多少
+  // 没法确定，那就当缓冲延迟是零。
   if (rtt < baseRTT)
     rtt = baseRTT;
 
-  // Record the minimum seen delay (hopefully ignores jitter) and let
-  // the congestion control do its thing.
+  // 记下见过的最小延迟（希望能把抖动滤掉），剩下的交给
+  // 拥塞控制自己处理。
   //
-  // Note: We are delay based rather than loss based, which means we
-  //       need to look at pongs even if they weren't limited by the
-  //       current window ("congested"). Otherwise we will fail to
-  //       detect increasing congestion until the application exceeds
-  //       the congestion window.
+  // 注意：我们基于延迟而不是基于丢包，所以就算 pong 不是被当前
+  //       窗口限住的（即「拥塞」状态下发的），也得看它。否则
+  //       应用不把拥塞窗口撑爆，我们就发现不了拥塞在加剧。
   if (rtt < minRTT)
     minRTT = rtt;
   if (rttInfo.congested) {
@@ -242,11 +233,11 @@ int Congestion::getUncongestedETA()
 
   targetAcked = lastPosition - congWindow;
 
-  // Simple case?
+  // 简单情况？
   if (isAfter(lastPong.pos, targetAcked))
     return 0;
 
-  // No measurements yet?
+  // 还没有测量值？
   if (baseRTT == (unsigned)-1)
     return -1;
 
@@ -254,15 +245,14 @@ int Congestion::getUncongestedETA()
   eta = 0;
   elapsed = core::msSince(&lastPongArrival);
 
-  // Walk the ping queue and figure out which one we are waiting for to
-  // get to an uncongested state
+  // 顺着 ping 队列走一遍，看看我们在等哪个 pong 才能进入
+  // 不拥塞的状态
 
   for (iter = pings.begin(); ;++iter) {
     struct RTTInfo curPing;
 
-    // If we aren't waiting for a pong that will clear the congested
-    // state then we have to estimate the final bit by pretending that
-    // we had a ping just after the last position update.
+  // 如果没有在等某个能清掉拥塞状态的 pong，那就只能假想
+  // 「最后一次位置更新之后马上发过一个 ping」，以此估算最后一段。
     if (iter == pings.end()) {
       curPing.tv = lastUpdate;
       curPing.pos = lastPosition;
@@ -272,7 +262,7 @@ int Congestion::getUncongestedETA()
     }
 
     etaNext = core::msBetween(&prevPing->tv, &curPing.tv);
-    // Compensate for buffering delays
+  // 补偿缓冲延迟
     delay = curPing.extra * baseRTT / congWindow;
     etaNext += delay;
     delay = prevPing->extra * baseRTT / congWindow;
@@ -301,14 +291,14 @@ size_t Congestion::getBandwidth()
 {
   size_t bandwidth;
 
-  // No measurements yet? Guess RTT of 60 ms
+  // 还没有测量值？就猜 RTT 60 毫秒
   if (safeBaseRTT == (unsigned)-1)
     bandwidth = congWindow * 1000 / 60;
   else
     bandwidth = congWindow * 1000 / safeBaseRTT;
 
-  // We're still probing so guess actual bandwidth is halfway between
-  // the current guess and the next one (slow start doubles each time)
+  // 还在探测，那就猜实际带宽是「当前估计」和「下一个估计」的
+  // 中间值（慢启动每次翻倍）
   if (inSlowStart)
     bandwidth = bandwidth + bandwidth / 2;
 
@@ -366,19 +356,19 @@ unsigned Congestion::getInFlight()
   struct RTTInfo nextPong;
   unsigned etaNext, delay, elapsed, acked;
 
-  // Simple case?
+  // 简单情况？
   if (lastPosition == lastPong.pos)
     return 0;
 
-  // No measurements yet?
+  // 还没有测量值？
   if (baseRTT == (unsigned)-1) {
     if (!pings.empty())
       return lastPosition - pings.front().pos;
     return 0;
   }
 
-  // If we aren't waiting for any pong then we have to estimate things
-  // by pretending that we had a ping just after the last position
+  // 如果没在等任何 pong，那就假想「最后一次位置更新之后马上
+  // 发过一个 ping」，以此估算
   // update.
   if (pings.empty()) {
     nextPong.tv = lastUpdate;
@@ -388,12 +378,11 @@ unsigned Congestion::getInFlight()
     nextPong = pings.front();
   }
 
-  // First we need to estimate how many bytes have made it through
-  // completely. Look at the next ping that should arrive and figure
-  // out how far behind it should be and interpolate the positions.
+  // 先估出到底有多少字节完整过去了。看下一个该到的 ping，
+  // 算出它应该落后多少，然后对位置做插值。
 
   etaNext = core::msBetween(&lastPong.tv, &nextPong.tv);
-  // Compensate for buffering delays
+  // 补偿缓冲延迟
   delay = nextPong.extra * baseRTT / congWindow;
   etaNext += delay;
   delay = lastPong.extra * baseRTT / congWindow;
@@ -404,8 +393,7 @@ unsigned Congestion::getInFlight()
 
   elapsed = core::msSince(&lastPongArrival);
 
-  // The pong should be here any second. Be optimistic and assume
-  // we can already use its value.
+  // pong 随时该到了。乐观一点，就当它的值现在就能用。
   if (etaNext <= elapsed)
     acked = nextPong.pos;
   else {
@@ -420,41 +408,37 @@ void Congestion::updateCongestion()
 {
   unsigned diff;
 
-  // We want at least three measurements to avoid noise
+  // 至少要三个测量值才不会被噪声带偏
   if (measurements < 3)
     return;
 
   assert(minRTT >= baseRTT);
   assert(minCongestedRTT >= baseRTT);
 
-  // The goal is to have a slightly too large congestion window since
-  // a "perfect" one cannot be distinguished from a too small one. This
-  // translates to a goal of a few extra milliseconds of delay.
+  // 目标是让拥塞窗口稍微偏大一点，因为「刚刚好」的窗口和
+  // 「偏小」的窗口区分不出来。换算过来就是允许几毫秒的额外延迟。
 
   diff = minRTT - baseRTT;
 
   if (diff > 100 && diff > baseRTT/2) {
-    // We have no way of detecting loss, so assume massive latency
-    // spike means packet loss. Adjust the window and go directly
-    // to congestion avoidance.
+  // 我们检测不到丢包，那就认定「延迟暴涨」就是丢包。
+  // 调窗口，然后直接进入拥塞避免。
 #ifdef CONGESTION_DEBUG
     vlog.debug("Latency spike! Backing off...");
 #endif
     congWindow = congWindow * baseRTT / minRTT;
     inSlowStart = false;
   } else if (inSlowStart) {
-    // Slow start. Aggressive growth until we see congestion.
+  // 慢启动。在看到拥塞之前都激进地涨。
 
     if (diff > 25) {
-      // If we see an increased latency then we assume we've hit the
-      // limit and it's time to leave slow start and switch to
-      // congestion avoidance
+  // 延迟涨上去了，就认为撞上限了，该退出慢启动、
+  // 切到拥塞避免
       congWindow = congWindow * baseRTT / minRTT;
       inSlowStart = false;
     } else {
-      // It's not safe to increase unless we actually used the entire
-      // congestion window, hence we look at minCongestedRTT and not
-      // minRTT
+  // 除非真的把整个拥塞窗口用满了，否则涨是不安全的，
+  // 所以这儿看的是 minCongestedRTT 而不是 minRTT
 
       diff = minCongestedRTT - baseRTT;
       if (diff < 25)
@@ -464,16 +448,15 @@ void Congestion::updateCongestion()
     // Congestion avoidance (VEGAS)
 
     if (diff > 50) {
-      // Slightly too fast
+  // 稍微有点快
       congWindow -= 4096;
     } else {
-      // Only the "congested" pongs are checked to see if the
-      // window is too small.
+  // 只检查「拥塞」状态下的 pong，看窗口是不是太小了。
 
       diff = minCongestedRTT - baseRTT;
 
       if (diff < 5) {
-        // Way too slow
+  // 太慢太多
         congWindow += 8192;
       } else if (diff < 25) {
         // Too slow

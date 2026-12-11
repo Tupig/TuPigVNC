@@ -19,8 +19,7 @@
 
 // -=- PixelBuffer.h
 //
-// The PixelBuffer class encapsulates the PixelFormat and dimensions
-// of a block of pixel data.
+// PixelBuffer 类把「一块像素数据」的 PixelFormat 和尺寸封装在一起。
 
 #ifndef __RFB_PIXEL_BUFFER_H__
 #define __RFB_PIXEL_BUFFER_H__
@@ -39,54 +38,51 @@ namespace rfb {
     virtual ~PixelBuffer();
 
     ///////////////////////////////////////////////
-    // Format / Layout
+    // 格式 / 布局
     //
 
   public:
-    // Get pixel format
+    // 取像素格式
     const PixelFormat &getPF() const { return format; }
 
-    // Get width, height and number of pixels
+    // 取宽度、高度和像素总数
     int width()  const { return width_; }
     int height() const { return height_; }
     int area() const { return width_ * height_; }
 
-    // Get rectangle encompassing this buffer
-    //   Top-left of rectangle is either at (0,0), or the specified point.
+    // 取包住这块缓冲的矩形
+    //   矩形的左上角要么在 (0,0)，要么在指定的点上。
     core::Rect getRect() const { return {0, 0, width_, height_}; }
     core::Rect getRect(const core::Point& pos) const {
       return {pos, pos.translate({width_, height_})};
     }
 
     ///////////////////////////////////////////////
-    // Access to pixel data
+    // 访问像素数据
     //
 
-    // Get a pointer into the buffer
-    //   The pointer is to the top-left pixel of the specified Rect.
-    //   The buffer stride (in pixels) is returned.
+    // 取指向缓冲内部的指针
+    //   指针指向指定 Rect 的左上角像素。
+    //   同时返回缓冲的行跨度（单位是像素）。
     virtual const uint8_t* getBuffer(const core::Rect& r,
                                      int* stride) const = 0;
 
-    // Get pixel data for a given part of the buffer
-    //   Data is copied into the supplied buffer, with the specified
-    //   stride. Try to avoid using this though as getBuffer() will in
-    //   most cases avoid the extra memory copy.
+    // 取缓冲某一部分的像素数据
+    //   数据会拷进传进来的缓冲，行跨度按指定的来。不过尽量别用这个，
+    //   因为 getBuffer() 在大多数情况下能省掉这次多余的内存拷贝。
     void getImage(void* imageBuf, const core::Rect& r,
                   int stride=0) const;
-    // Get pixel data in a given format
-    //   Works just the same as getImage(), but guaranteed to be in a
-    //   specific format.
+    // 按指定格式取像素数据
+    //   跟 getImage() 完全一样，但保证是按某个特定格式。
     void getImage(const PixelFormat& pf, void* imageBuf,
                   const core::Rect& r, int stride=0) const;
 
     ///////////////////////////////////////////////
-    // Framebuffer update methods
+    // 帧缓冲更新方法
     //
 
-    // Ensure that the specified rectangle of buffer is up to date.
-    //   Overridden by derived classes implementing framebuffer access
-    //   to copy the required display data into place.
+    // 确保缓冲的指定矩形是最新的。
+    //   实现帧缓冲访问的派生类会覆写它，把需要的显示数据拷到位。
     virtual void grabRegion(const core::Region& /*region*/) {}
 
   protected:
@@ -107,38 +103,36 @@ namespace rfb {
     virtual ~ModifiablePixelBuffer();
 
     ///////////////////////////////////////////////
-    // Access to pixel data
+    // 访问像素数据
     //
 
-    // Get a writeable pointer into the buffer
-    //   Like getBuffer(), the pointer is to the top-left pixel of the
-    //   specified Rect and the stride in pixels is returned.
+    // 取指向缓冲内部的可写指针
+    //   跟 getBuffer() 一样，指针指向指定 Rect 的左上角像素，
+    //   同时返回以像素为单位的行跨度。
     virtual uint8_t* getBufferRW(const core::Rect& r, int* stride) = 0;
-    // Commit the modified contents
-    //   Ensures that the changes to the specified Rect is properly
-    //   stored away and any temporary buffers are freed. The Rect given
-    //   here needs to match the Rect given to the earlier call to
-    //   getBufferRW().
+    // 提交改过的内容
+    //   确保指定 Rect 的改动被妥善保存，临时缓冲都释放掉。这里给的
+    //   Rect 必须和之前调 getBufferRW() 时给的一致。
     virtual void commitBufferRW(const core::Rect& r) = 0;
 
     ///////////////////////////////////////////////
-    // Basic rendering operations
-    // These operations DO NOT clip to the pixelbuffer area, or trap overruns.
+    // 基础渲染操作
+    // 这些操作**不会**裁剪到像素缓冲范围内，也不会拦住越界。
 
-    // Fill a rectangle
+    // 填充一个矩形
     void fillRect(const core::Rect& dest, const void* pix);
 
-    // Copy pixel data to the buffer
+    // 把像素数据拷进缓冲
     void imageRect(const core::Rect& dest, const void* pixels,
                    int stride=0);
 
-    // Copy pixel data from one PixelBuffer location to another
+    // 把一个 PixelBuffer 位置的像素数据拷到另一个位置
     void copyRect(const core::Rect& dest,
                   const core::Point& move_by_delta);
 
-    // Render in a specific format
-    //   Does the exact same thing as the above methods, but the given
-    //   pixel values are defined by the given PixelFormat.
+    // 按指定格式渲染
+    //   跟上面几个方法干的事完全一样，只不过给的像素值由指定的
+    //   PixelFormat 解释。
     void fillRect(const PixelFormat& pf, const core::Rect& dest,
                   const void* pix);
     void imageRect(const PixelFormat& pf, const core::Rect& dest,
@@ -175,7 +169,8 @@ namespace rfb {
   };
 
   // -=- Managed pixel buffer class
-  // Automatically allocates enough space for the specified format & area
+  // -=- 受管像素缓冲类
+  // 按指定格式和面积自动分配足够空间
 
   class ManagedPixelBuffer : public FullFramePixelBuffer {
   public:
@@ -183,7 +178,7 @@ namespace rfb {
     ManagedPixelBuffer(const PixelFormat& pf, int width, int height);
     virtual ~ManagedPixelBuffer();
 
-    // Manage the pixel buffer layout
+    // 管理像素缓冲的布局
     virtual void setPF(const PixelFormat &pf);
     void setSize(int w, int h) override;
 

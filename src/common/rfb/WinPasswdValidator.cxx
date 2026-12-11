@@ -27,7 +27,7 @@
 
 using namespace rfb;
 
-// This method will only work for Windows NT, 2000, and XP (and possibly Vista)
+  // 这个方法只对 Windows NT、2000 和 XP 有效（Vista 可能也行）
 bool WinPasswdValidator::validateInternal(rfb::SConnection* /*sc*/,
 					  const char* username,
 					  const char* password,

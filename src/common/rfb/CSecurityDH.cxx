@@ -101,7 +101,7 @@ bool CSecurityDH::readKey()
   is->readBytes(pBytes.data(), pBytes.size());
   is->readBytes(ABytes.data(), ABytes.size());
   nettle_mpz_set_str_256_u(p, pBytes.size(), pBytes.data());
-  // Sanity check that we didn't get a zero divisor
+  // 兜底检查：确认没拿到零除数
   if (mpz_sgn(p) <= 0)
     throw protocol_error(_("Received invalid Diffie-Hellman modulus"));
   nettle_mpz_set_str_256_u(A, ABytes.size(), ABytes.data());

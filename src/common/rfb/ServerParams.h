@@ -17,7 +17,7 @@
  * USA.
  */
 //
-// ServerParams - structure describing the current state of the remote server
+// ServerParams - 描述远端服务端当前状态的结构体
 //
 
 #ifndef __RFB_SERVERPARAMS_H__

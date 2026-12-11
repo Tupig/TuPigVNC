@@ -17,8 +17,8 @@
  * USA.
  */
 //
-// SMsgReader - class for reading RFB messages on the server side
-// (i.e. messages from client to server).
+// SMsgReader——服务端读 RFB 消息（也就是客户端发给服务端的消息）
+// 用的类。
 //
 
 #ifndef __RFB_SMSGREADER_H__
@@ -36,7 +36,7 @@ namespace rfb {
 
     bool readClientInit();
 
-    // readMsg() reads a message, calling the handler as appropriate.
+    // readMsg() 读一条消息，按需调对应的处理函数。
     bool readMsg();
 
     rdr::InStream* getInStream() { return is; }

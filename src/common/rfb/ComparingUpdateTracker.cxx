@@ -58,8 +58,8 @@ bool ComparingUpdateTracker::compare()
     return false;
 
   if (firstCompare) {
-    // NB: We leave the change region untouched on this iteration,
-    // since in effect the entire framebuffer has changed.
+  // 注意：这一轮我们不动「已变更」区域，
+  // 因为实际上整个帧缓冲都变了。
     oldFb.setSize(fb->width(), fb->height());
 
     for (int y=0; y<fb->height(); y+=BLOCK_SIZE) {
@@ -108,7 +108,7 @@ void ComparingUpdateTracker::disable()
 {
   enabled = false;
 
-  // Make sure we update the framebuffer next time we get enabled
+  // 下次启用时，确保我们把帧缓冲更新一遍
   firstCompare = true;
 }
 
@@ -117,7 +117,7 @@ void ComparingUpdateTracker::compareRect(const core::Rect& r,
 {
   if (!r.enclosed_by(fb->getRect())) {
     core::Rect safe;
-    // Crop the rect and try again
+  // 裁一下矩形再试
     safe = r.intersect(fb->getRect());
     if (!safe.is_empty())
       compareRect(safe, newChanged);
@@ -129,13 +129,13 @@ void ComparingUpdateTracker::compareRect(const core::Rect& r,
   uint8_t* oldData = oldFb.getBufferRW(r, &oldStride);
   int oldStrideBytes = oldStride * bytesPerPixel;
 
-  // Used to efficiently crop the left and right of the change rectangle
+  // 用来高效地裁掉变更矩形的左右两边
   int minCompareWidthInPixels = BLOCK_SIZE / 8;
   int minCompareWidthInBytes = minCompareWidthInPixels * bytesPerPixel;
 
   for (int blockTop = r.tl.y; blockTop < r.br.y; blockTop += BLOCK_SIZE)
   {
-    // Get a strip of the source buffer
+  // 取源缓冲里的一条
     core::Rect pos(r.tl.x, blockTop, r.br.x, std::min(r.br.y, blockTop+BLOCK_SIZE));
     int fbStride;
     const uint8_t* newBlockPtr = fb->getBuffer(pos, &fbStride);
@@ -152,17 +152,17 @@ void ComparingUpdateTracker::compareRect(const core::Rect& r,
       int blockRight = std::min(blockLeft+BLOCK_SIZE, r.br.x);
       int blockWidthInBytes = (blockRight-blockLeft) * bytesPerPixel;
 
-      // Scan the block top to bottom, to identify the first row of change
+  // 从上到下扫这块，找出第一行有变化的位置
       for (int y = blockTop; y < blockBottom; y++)
       {
         if (memcmp(oldPtr, newPtr, blockWidthInBytes) != 0)
         {
-          // Define the change rectangle using pessimistic values to start
+  // 先用最悲观的值定义变更矩形
           int changeHeight = blockBottom - y;
           int changeLeft = blockLeft;
           int changeRight = blockRight;
 
-          // For every unchanged row at the bottom of the block, decrement change height
+  // 块底部每有一行没变，就把变更高度减一
           {
             const uint8_t* newRowPtr = newPtr + ((changeHeight - 1) * newStrideBytes);
             const uint8_t* oldRowPtr = oldPtr + ((changeHeight - 1) * oldStrideBytes);
@@ -175,7 +175,7 @@ void ComparingUpdateTracker::compareRect(const core::Rect& r,
             }
           }
 
-          // For every unchanged column at the left of the block, increment change left
+  // 块左边每有一列没变，就把变更左边界右移一格
           {
             const uint8_t* newColumnPtr = newPtr;
             const uint8_t* oldColumnPtr = oldPtr;
@@ -200,7 +200,7 @@ void ComparingUpdateTracker::compareRect(const core::Rect& r,
           }
         endOfChangeLeft:
 
-          // For every unchanged column at the right of the block, decrement change right
+  // 块右边每有一列没变，就把变更右边界左移一格
           {
             const uint8_t* newColumnPtr = newPtr + blockWidthInBytes;
             const uint8_t* oldColumnPtr = oldPtr + blockWidthInBytes;
@@ -225,12 +225,11 @@ void ComparingUpdateTracker::compareRect(const core::Rect& r,
           }
         endOfChangeRight:
 
-          // Block change extends from (changeLeft, y) to (changeRight,
-          // y + changeHeight)
+  // 块的变更范围从 (changeLeft, y) 到 (changeRight, y + changeHeight)
           newChanged->assign_union({{changeLeft, y,
                                      changeRight, y + changeHeight}});
 
-          // Copy the change from fb to oldFb to allow future changes to be identified
+  // 把变更从 fb 拷到 oldFb，好让以后的变更能被识别出来
           for (int row = 0; row < changeHeight; row++)
           {
             memcpy(oldPtr, newPtr, blockWidthInBytes);
@@ -238,7 +237,7 @@ void ComparingUpdateTracker::compareRect(const core::Rect& r,
             oldPtr += oldStrideBytes;
           }
 
-          // No further processing is required for this block
+  // 这块不用再处理了
           break;
         }
 
@@ -262,8 +261,7 @@ void ComparingUpdateTracker::logStats()
 
   ratio = (double)totalPixels / missedPixels;
 
-  // FIXME: This gets spammed on each session resize, so we'll have to
-  //        keep it on a debug level for now
+  // FIXME: 每次会话改尺寸都会刷这条，所以暂时只能放在 debug 级别
   vlog.debug("%s in / %s out",
              core::siPrefix(totalPixels, "pixels").c_str(),
              core::siPrefix(missedPixels, "pixels").c_str());

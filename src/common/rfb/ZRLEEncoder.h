@@ -54,7 +54,7 @@ namespace rfb {
                      unsigned int count);
 
   protected:
-    // Templated, optimised methods
+    // 模板化的优化方法
     template<class T>
     void writePaletteTile(int width, int height,
                           const T* buffer, int stride,

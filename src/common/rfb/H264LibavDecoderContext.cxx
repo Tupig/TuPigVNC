@@ -92,9 +92,9 @@ H264LibavDecoderContext::~H264LibavDecoderContext()
   free(h264WorkBuffer);
 }
 
-// We need to reallocate buffer because AVPacket uses non-const pointer.
-// We don't want to const_cast our buffer somewhere. So we would rather to maintain context's own buffer
-// Also avcodec requires a right padded buffer
+  // 得重新分配缓冲，因为 AVPacket 用的是非 const 指针。
+  // 我们不想在哪儿都 const_cast 一下自己的缓冲，所以宁愿让 context
+  // 自己维护一块。另外 avcodec 要求缓冲右边有填充。
 uint8_t* H264LibavDecoderContext::makeH264WorkBuffer(const uint8_t* buffer, uint32_t len)
 {
   uint32_t reserve_len = len + AV_INPUT_BUFFER_PADDING_SIZE;
@@ -130,13 +130,13 @@ void H264LibavDecoderContext::decode(const uint8_t* h264_in_buffer,
   while (len)
   {
     ret = av_parser_parse2(parser, avctx, &packet->data, &packet->size, h264_work_buffer, len, AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0);
-    // Silently ignore errors, hoping its a temporary encoding glitch
+  // 静默忽略错误，就当是编码时抖了一下
     if (ret < 0)
       break;
-    // We need to slap on tv to make it work here (don't ask me why)
+  // 这儿得硬塞个 tv 才能跑（别问我为什么）
     if (!packet->size && len == static_cast<uint32_t>(ret))
       ret = av_parser_parse2(parser, avctx, &packet->data, &packet->size, h264_work_buffer, len, AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0);
-    // Silently ignore errors, hoping its a temporary encoding glitch
+  // 静默忽略错误，就当是编码时抖了一下
     if (ret < 0)
       break;
     h264_work_buffer += ret;
@@ -155,19 +155,19 @@ void H264LibavDecoderContext::decode(const uint8_t* h264_in_buffer,
 #ifndef FFMPEG_DECODE_VIDEO2_DEPRECATED
     int got_frame;
     ret = avcodec_decode_video2(avctx, frame, &got_frame, packet);
-    // Silently ignore errors, hoping its a temporary encoding glitch
+  // 静默忽略错误，就当是编码时抖了一下
     if (ret < 0 || !got_frame)
       break;
 #else
     ret = avcodec_send_packet(avctx, packet);
-    // Silently ignore errors, hoping its a temporary encoding glitch
+  // 静默忽略错误，就当是编码时抖了一下
     if (ret < 0)
       break;
 
     ret = avcodec_receive_frame(avctx, frame);
     if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
       break;
-    // Silently ignore errors, hoping its a temporary encoding glitch
+  // 静默忽略错误，就当是编码时抖了一下
     if (ret < 0)
       break;
 #endif
@@ -214,7 +214,7 @@ void H264LibavDecoderContext::decode(const uint8_t* h264_in_buffer,
 
   if (!rgbFrame) {
     rgbFrame = av_frame_alloc();
-    // TODO: Can we really assume that the pixel format will always be RGB32?
+  // TODO: 真的能假定像素格式永远是 RGB32 吗？
     rgbFrame->format = AV_PIX_FMT_RGB32;
     rgbFrame->width = frame->width;
     rgbFrame->height = frame->height;

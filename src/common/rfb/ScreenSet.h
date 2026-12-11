@@ -16,7 +16,7 @@
  * USA.
  */
 
-// Management class for the RFB virtual screens
+// RFB 虚拟屏幕的管理类
 
 #ifndef __RFB_SCREENSET_INCLUDED__
 #define __RFB_SCREENSET_INCLUDED__
@@ -32,8 +32,7 @@ namespace rfb {
 
   // rfb::Screen
   //
-  // Represents a single RFB virtual screen, which includes
-  // coordinates, an id and flags.
+// 表示一块 RFB 虚拟屏幕，包括坐标、id 和标志。
 
   struct Screen {
     Screen(void) : id(0), flags(0) {};
@@ -57,7 +56,7 @@ namespace rfb {
 
   // rfb::ScreenSet
   //
-  // Represents a complete screen configuration, excluding framebuffer
+// 表示一套完整的屏幕配置，不含帧缓冲
   // dimensions.
 
   struct ScreenSet {

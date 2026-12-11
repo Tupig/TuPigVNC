@@ -84,14 +84,14 @@ bool JPEGDecoder::readSegment(rdr::InStream* is, rdr::OutStream* os)
     throw protocol_error(
       core::format("Invalid JPEG segment marker: 0x%02x", marker));
 
-  // Markers without data
+    // 没有数据的标记
   if ((type == 0x01) || ((type >= 0xd0) && type <= 0xd9)) {
     os->writeU8(marker);
     os->writeU8(type);
 
     is->clearRestorePoint();
 
-    // End of image?
+    // 图像结束？
     if (type == 0xd9)
       state = IDLE;
 
@@ -107,7 +107,7 @@ bool JPEGDecoder::readSegment(rdr::InStream* is, rdr::OutStream* os)
     return false;
 
   if (type == 0xc0) {
-    // start of frame, reset our state
+    // 帧开始，把状态重置
     seenHuffman = false;
     seenQuant = false;
   }
@@ -132,7 +132,7 @@ bool JPEGDecoder::readSegment(rdr::InStream* is, rdr::OutStream* os)
     out[3] = (len >> 0) & 0xff;
     memcpy(out + 4, in, len-2);
 
-    // getptr() resets the amount of assured data
+    // getptr() 会把「已确认的数据量」重置掉
     is->hasData(len-2);
   }
 
@@ -156,12 +156,12 @@ bool JPEGDecoder::readSegment(rdr::InStream* is, rdr::OutStream* os)
     out[3] = (len >> 0) & 0xff;
     memcpy(out + 4, in, len-2);
 
-    // getptr() resets the amount of assured data
+    // getptr() 会把「已确认的数据量」重置掉
     is->hasData(len-2);
   }
 
   if (type == 0xda) {
-    // start of image data, time to inject tables if they are missing
+    // 图像数据开始，该把缺的表注入进去了
 
     if (!seenHuffman) {
       std::vector< std::vector<uint8_t> >::const_iterator iter;
@@ -187,7 +187,7 @@ bool JPEGDecoder::readSegment(rdr::InStream* is, rdr::OutStream* os)
 
   is->clearRestorePoint();
 
-  // Start of stream?
+    // 流的开头？
   if (type == 0xda)
     state = STREAM;
 
@@ -196,7 +196,7 @@ bool JPEGDecoder::readSegment(rdr::InStream* is, rdr::OutStream* os)
 
 bool JPEGDecoder::readStream(rdr::InStream* is, rdr::OutStream* os)
 {
-  // Peek instream until we see a marker that isn't a restart marker
+    // 一直偷看输入流，直到看见不是重启标记的标记
   size_t avail;
   const uint8_t* ptr;
   const uint8_t* in;

@@ -54,7 +54,7 @@ namespace rfb {
     void flushZlibOutStream(rdr::OutStream* os);
 
   protected:
-    // Templated, optimised methods
+    // 模板化的优化方法
     template<class T>
     void writeMonoRect(int width, int height,
                        const T* buffer, int stride,

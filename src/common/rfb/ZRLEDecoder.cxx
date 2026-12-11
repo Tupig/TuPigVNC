@@ -193,7 +193,7 @@ void ZRLEDecoder::zrleDecode(const core::Rect& r, rdr::InStream* is,
 
         } else {
 
-          // packed pixels
+    // 打包的像素
           int bppp = ((palSize > 16) ? 8 :
                       ((palSize > 4) ? 4 : ((palSize > 2) ? 2 : 1)));
 

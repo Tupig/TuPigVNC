@@ -38,12 +38,12 @@ namespace rfb {
   class ModifiablePixelBuffer;
 
   enum DecoderFlags {
-    // A constant for decoders that don't need anything special
+    // 给「不需要任何特殊处理」的解码器用的常量
     DecoderPlain = 0,
-    // All rects for this decoder must be handled in order
+    // 这个解码器的所有矩形都必须按顺序处理
     DecoderOrdered = 1 << 0,
-    // Only some of the rects must be handled in order,
-    // see doesRectsConflict()
+    // 只有部分矩形必须按顺序处理，
+    // 见 doesRectsConflict()
     DecoderPartiallyOrdered = 1 << 1,
   };
 
@@ -52,29 +52,24 @@ namespace rfb {
     Decoder(enum DecoderFlags flags);
     virtual ~Decoder();
 
-    // These functions are the main interface to an individual decoder
+    // 这些函数是单个解码器的主接口
 
-    // readRect() transfers data for the given rectangle from the
-    // InStream to the OutStream, possibly changing it along the way to
-    // make it easier to decode. This function will always be called in
-    // a serial manner on the main thread.
+    // readRect() 把给定矩形的数据从 InStream 转到 OutStream，
+    // 中间可能做点变换，让它更好解。这个函数永远主线程串行调用。
     virtual bool readRect(const core::Rect& r, rdr::InStream* is,
                           const ServerParams& server, rdr::OutStream* os)=0;
 
-    // These functions will be called from any of the worker threads.
-    // A lock will be held whilst these are called so it is safe to
-    // read and update internal state as necessary.
+    // 这些函数会从任意工作线程调用。
+    // 调用期间会持锁，所以放心读写内部状态。
 
-    // getAffectedRegion() returns the parts of the frame buffer will
-    // be either read from or written do when decoding this rect. The
-    // default implementation simply returns the given rectangle.
+    // getAffectedRegion() 返回解这个矩形时会读到或写到帧缓冲的哪些
+    // 部分。默认实现就是直接返回给定的矩形。
     virtual void getAffectedRegion(const core::Rect& rect, const uint8_t* buffer,
                                    size_t buflen, const ServerParams& server,
                                    core::Region* region);
 
-    // doesRectsConflict() determines if two rectangles must be decoded
-    // in the order they were received. This will only be called if the
-    // DecoderPartiallyOrdered flag has been set.
+    // doesRectsConflict() 判断两个矩形是不是必须按收到的顺序解码。
+    // 只有置了 DecoderPartiallyOrdered 标志时才会调它。
     virtual bool doRectsConflict(const core::Rect& rectA,
                                  const uint8_t* bufferA,
                                  size_t buflenA,
@@ -83,10 +78,9 @@ namespace rfb {
                                  size_t buflenB,
                                  const ServerParams& server);
 
-    // decodeRect() decodes the given rectangle with data from the
-    // given buffer, onto the ModifiablePixelBuffer. The PixelFormat of
-    // the PixelBuffer might not match the ConnParams and it is up to
-    // the decoder to do any necessary conversion.
+    // decodeRect() 用给定缓冲里的数据解出给定矩形，画到
+    // ModifiablePixelBuffer 上。PixelBuffer 的 PixelFormat 可能和
+    // ConnParams 不一致，需要的转换由解码器自己负责。
     virtual void decodeRect(const core::Rect& r, const uint8_t* buffer,
                             size_t buflen, const ServerParams& server,
                             ModifiablePixelBuffer* pb)=0;

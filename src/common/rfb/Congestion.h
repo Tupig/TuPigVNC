@@ -27,32 +27,27 @@ namespace rfb {
     Congestion();
     ~Congestion();
 
-    // updatePosition() registers the current stream position and can
-    // and should be called often.
+  // updatePosition() 记下当前流的位置，可以而且应该勤调。
     void updatePosition(unsigned pos);
 
-    // sentPing() must be called when a marker is placed on the
-    // outgoing stream. gotPong() must be called when the response for
-    // such a marker is received.
+  // 在发出的流里打标记时，必须调 sentPing()。收到这个标记的
+  // 响应时，必须调 gotPong()。
     void sentPing();
     void gotPong();
 
-    // isCongested() determines if the transport is currently congested
-    // or if more data can be sent.
+  // isCongested() 判断传输层当前是否拥塞，或者还能不能多送点数据。
     bool isCongested();
 
-    // getUncongestedETA() returns the number of milliseconds until the
-    // transport is no longer congested. Returns 0 if there is no
-    // congestion, and -1 if it is unknown when the transport will no
-    // longer be congested.
+  // getUncongestedETA() 返回还有多少毫秒传输层就不拥塞了。不拥塞时
+  // 返回 0，不知道什么时候能不拥塞时返回 -1。
     int getUncongestedETA();
 
-    // getBandwidth() returns the current bandwidth estimation in bytes
+  // getBandwidth() 返回当前带宽估计值，单位是字节
     // per second.
     size_t getBandwidth();
 
-    // debugTrace() writes the current congestion window, as well as the
-    // congestion window of the underlying TCP layer, to the specified
+  // debugTrace() 把当前拥塞窗口，以及底层 TCP 层的拥塞窗口，
+  // 写到指定的地方
     // file
     void debugTrace(const char* filename, int fd);
 

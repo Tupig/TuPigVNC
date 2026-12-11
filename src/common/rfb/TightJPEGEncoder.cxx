@@ -46,12 +46,11 @@ bool TightJPEGEncoder::isSupported()
   if (!conn->client.supportsEncoding(encodingTight))
     return false;
 
-  // JPEG doesn't really care about the pixel format, but the
-  // specification requires it to be at least 16bpp
+  // JPEG 其实不在乎像素格式，但规范要求至少 16 位深
   if (conn->client.pf().bpp < 16)
     return false;
 
-  // Any one of these indicates support for JPEG
+  // 这几个里任意一个都表示支持 JPEG
   if (conn->client.qualityLevel != -1)
     return true;
   if (conn->client.fineQualityLevel != -1)
@@ -59,7 +58,7 @@ bool TightJPEGEncoder::isSupported()
   if (conn->client.subsampling != -1)
     return true;
 
-  // Tight support, but not JPEG
+  // 支持 Tight，但不支持 JPEG
   return false;
 }
 
@@ -103,14 +102,14 @@ void TightJPEGEncoder::writeSolidRect(int width, int height,
                                       const PixelFormat& pf,
                                       const uint8_t* colour)
 {
-  // FIXME: Add a shortcut in the JPEG compressor to handle this case
-  //        without having to use the default fallback which is very slow.
+  // FIXME: 在 JPEG 压缩器里加个捷径处理这种情况，别走那个
+  //        慢得要死的默认后备路径。
   Encoder::writeSolidRect(width, height, pf, colour);
 }
 
 void TightJPEGEncoder::writeCompact(uint32_t value, rdr::OutStream* os)
 {
-  // Copied from TightEncoder as it's overkill to inherit just for this
+  // 从 TightEncoder 抄过来的，只为这点东西就继承太小题大做了
   uint8_t b;
 
   b = value & 0x7F;

@@ -19,7 +19,7 @@
 
 // -=- VNCServerST.h
 
-// Single-threaded VNCServer implementation
+// 单线程的 VNCServer 实现
 
 #ifndef __RFB_VNCSERVERST_H__
 #define __RFB_VNCSERVERST_H__
@@ -45,37 +45,35 @@ namespace rfb {
   class VNCServerST : public VNCServer,
                       public core::Timer::Callback {
   public:
-    // -=- Constructors
+    // -=- 构造函数
 
-    //   Create a server exporting the supplied desktop.
+    //   创建一个对外提供指定桌面的服务端。
     VNCServerST(const char* name_, SDesktop* desktop_);
     virtual ~VNCServerST();
 
 
-    // Methods overridden from VNCServer
+    // 从 VNCServer 覆写的方法
 
     // addSocket
-    //   Causes the server to allocate an RFB-protocol management
-    //   structure for the socket & initialise it.
+    //   让服务端为这个套接字分配一套 RFB 协议管理结构，并初始化。
     bool addSocket(network::Socket* sock, bool outgoing=false,
                    AccessRights ar=AccessDefault) override;
 
     // removeSocket
-    //   Clean up any resources associated with the Socket
+    //   清理跟这个 Socket 相关的所有资源
     void removeSocket(network::Socket* sock) override;
 
-    // getSockets() gets a list of sockets.  This can be used to generate an
-    // fd_set for calling select().
+    // getSockets() 取一份套接字列表。可以用它生成传给 select() 的
+    // fd_set。
     void getSockets(std::list<network::Socket*>* sockets) override;
 
     // processSocketReadEvent
-    //   Read more RFB data from the Socket.  If an error occurs during
-    //   processing then shutdown() is called on the Socket, causing
-    //   removeSocket() to be called by the caller at a later time.
+    //   从 Socket 再读一些 RFB 数据。处理过程中出错的话，会对 Socket
+    //   调 shutdown()，调用方之后就会来调 removeSocket()。
     void processSocketReadEvent(network::Socket* sock) override;
 
     // processSocketWriteEvent
-    //   Flush pending data from the Socket on to the network.
+    //   把 Socket 上挂起的数据冲到网络上。
     void processSocketWriteEvent(network::Socket* sock) override;
 
     void blockUpdates() override;
@@ -107,9 +105,9 @@ namespace rfb {
 
     void bell() override;
 
-    // VNCServerST-only methods
+    // 只属于 VNCServerST 的方法
 
-    // Methods to get the currently set server state
+    // 取当前服务端状态的方法
 
     const ScreenSet& getScreenLayout() const { return screenLayout; }
     const Cursor* getCursor() const { return cursor; }
@@ -118,7 +116,7 @@ namespace rfb {
     unsigned getLEDState() const { return ledState; }
     bool isDesktopReady() const { return desktopStarted; }
 
-    // Event handlers
+    // 事件处理
     void keyEvent(uint32_t keysym, uint32_t keycode, bool down);
     void pointerEvent(VNCSConnectionST* client,
                       const core::Point& pos, uint16_t buttonMask);
@@ -131,44 +129,39 @@ namespace rfb {
                                 int fb_width, int fb_height,
                                 const ScreenSet& layout);
 
-    // closeClients() closes all RFB sessions, except the specified one (if
-    // any), and logs the specified reason for closure.
+    // closeClients() 关掉所有 RFB 会话，除了指定的那个（如果有），
+    // 并把关闭原因记进日志。
     void closeClients(const char* reason, network::Socket* sock);
 
-    // queryConnection() does some basic checks and then passes on the
-    // request to the desktop.
+    // queryConnection() 做几个基础检查，然后把请求转给桌面。
     void queryConnection(VNCSConnectionST* client);
 
-    // clientReady() is called by a VNCSConnectionST instance when the
-    // client has completed the handshake and is ready for normal
-    // communication.
+    // 客户端完成握手、可以做正常通信时，VNCSConnectionST 实例会调
+    // clientReady()。
     void clientReady(VNCSConnectionST* client, bool shared);
 
-    // Estimated time until the next time new updates will be pushed
-    // to clients
+    // 估计还有多久会把新更新推给客户端
     int msToNextUpdate();
 
-    // Part of the framebuffer that has been modified but is not yet
-    // ready to be sent to clients
+    // 帧缓冲里已经改了、但还没准备好发给客户端的那部分
     core::Region getPendingRegion();
 
-    // getRenderedCursor() returns an up to date version of the server
-    // side rendered cursor buffer
+    // getRenderedCursor() 返回服务端渲染光标缓冲的当前版本
     const RenderedCursor* getRenderedCursor();
 
   protected:
 
-    // Timer callbacks
+    // 定时器回调
     void handleTimeout(core::Timer* t) override;
 
-    // - Internal methods
+    // - 内部方法
 
     void startDesktop();
     void stopDesktop();
     void checkDesktopReady();
     void desktopReady();
 
-    // - Check how many of the clients are authenticated.
+    // - 看看有多少客户端已经认证过了。
     int authClientCount();
 
     bool needRenderedCursor();

@@ -398,7 +398,7 @@ void SMsgWriter::writeFramebufferUpdateEnd()
                            "nRects out of sync");
 
   if (nRectsInHeader == 0) {
-    // Send last rect. marker
+  // 发最后一个矩形的结束标记
     os->writeS16(0);
     os->writeS16(0);
     os->writeU16(0);
@@ -529,14 +529,13 @@ void SMsgWriter::writeNoDataRects()
   if (!extendedDesktopSizeMsgs.empty()) {
     if (client->supportsEncoding(pseudoEncodingExtendedDesktopSize)) {
       for (ExtendedDesktopSizeMsg msg : extendedDesktopSizeMsgs) {
-        // FIXME: We can probably skip multiple reasonServer entries
+  // FIXME: 多个 reasonServer 条目大概可以跳过
         writeExtendedDesktopSizeRect(msg.reason, msg.result,
                                      client->width(), client->height(),
                                      client->screenLayout());
       }
     } else if (client->supportsEncoding(pseudoEncodingDesktopSize)) {
-      // Some clients assume this is the last rectangle so don't send anything
-      // more after this
+  // 有些客户端认为这就是最后一个矩形了，所以这之后别再发任何东西
       writeSetDesktopSizeRect(client->width(), client->height());
     } else {
       throw std::logic_error("Client does not support desktop size changes");
@@ -669,10 +668,10 @@ void SMsgWriter::writeSetCursorWithAlphaRect(int width, int height,
   os->writeU16(height);
   os->writeU32(pseudoEncodingCursorWithAlpha);
 
-  // FIXME: Use an encoder with compression?
+  // FIXME: 用带压缩的编码器？
   os->writeU32(encodingRaw);
 
-  // Alpha needs to be pre-multiplied
+  // alpha 需要预乘
   for (int i = 0;i < width*height;i++) {
     os->writeU8((unsigned)data[0] * data[3] / 255);
     os->writeU8((unsigned)data[1] * data[3] / 255);
@@ -700,7 +699,7 @@ void SMsgWriter::writeSetVMwareCursorRect(int width, int height,
   os->writeU8(1); // Alpha cursor
   os->pad(1);
 
-  // FIXME: Should alpha be premultiplied?
+  // FIXME: alpha 该预乘吗？
   os->writeBytes(data, static_cast<size_t>(width)*height*4);
 }
 

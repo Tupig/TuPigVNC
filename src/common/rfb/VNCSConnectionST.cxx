@@ -545,13 +545,12 @@ void VNCSConnectionST::keyEvent(uint32_t keysym, uint32_t keycode, bool down) {
     return;
   }
 
-  // Lock key heuristics
-  // (only for clients that do not support the LED state extension)
+  // 锁定键的启发式判断
+  // （只对不支持 LED 状态扩展的客户端做）
   if (!client.supportsLEDState()) {
     if (down && (server->getLEDState() != ledUnknown)) {
-      // CapsLock synchronisation heuristic
-      // (this assumes standard interaction between CapsLock the Shift
-      // keys and normal characters)
+      // CapsLock 同步启发式
+      // （前提是 CapsLock、Shift 键和普通字符之间是标准交互）
       if (((keysym >= XK_A) && (keysym <= XK_Z)) ||
           ((keysym >= XK_a) && (keysym <= XK_z))) {
         bool uppercase, shift, lock;
@@ -567,9 +566,8 @@ void VNCSConnectionST::keyEvent(uint32_t keysym, uint32_t keycode, bool down) {
         }
       }
 
-      // NumLock synchronisation heuristic
-      // (this is more cautious because of the differences between Unix,
-      // Windows and macOS)
+      // NumLock 同步启发式
+      // （这个更保守，因为 Unix、Windows 和 macOS 之间行为有差异）
       if (((keysym >= XK_KP_Home) && (keysym <= XK_KP_Delete)) ||
           ((keysym >= XK_KP_0) && (keysym <= XK_KP_9)) ||
           (keysym == XK_KP_Separator) || (keysym == XK_KP_Decimal)) {
@@ -636,7 +634,7 @@ void VNCSConnectionST::framebufferUpdateRequest(const core::Rect& r,
 
   SConnection::framebufferUpdateRequest(r, incremental);
 
-  // Check that the client isn't sending crappy requests
+  // 检查客户端是不是在发垃圾请求
   if (!r.enclosed_by({0, 0, client.width(), client.height()})) {
     vlog.error(_("Update request %dx%d at %d,%d exceeds "
                  "framebuffer %dx%d"),
@@ -647,25 +645,23 @@ void VNCSConnectionST::framebufferUpdateRequest(const core::Rect& r,
     safeRect = r;
   }
 
-  // Just update the requested region.
-  // Framebuffer update will be sent a bit later, see processMessages().
+  // 只更新请求的区域。
+  // 帧缓冲更新稍后再发，见 processMessages()。
   core::Region reqRgn(safeRect);
   if (!incremental || !continuousUpdates)
     requested.assign_union(reqRgn);
 
   if (!incremental) {
-    // Non-incremental update - treat as if area requested has changed
+    // 非增量更新——就当成请求的区域已经变了
     updates.add_changed(reqRgn);
 
-    // And send the screen layout to the client (which, unlike the
-    // framebuffer dimensions, the client doesn't get during init)
+    // 顺便把屏幕布局发给客户端（跟帧缓冲尺寸不一样，
+    // 客户端在初始化阶段拿不到这个）
     if (client.supportsEncoding(pseudoEncodingExtendedDesktopSize))
       writer()->writeDesktopSize(reasonServer);
 
-    // We do not send a DesktopSize since it only contains the
-    // framebuffer size (which the client already should know) and
-    // because some clients don't handle extra DesktopSize events
-    // very well.
+    // 我们不发 DesktopSize，因为它只含帧缓冲尺寸（客户端早该知道了），
+    // 而且有些客户端处理不了多余的 DesktopSize 事件。
   }
 }
 
@@ -708,7 +704,7 @@ void VNCSConnectionST::fence(uint32_t flags, unsigned len, const uint8_t data[])
       return;
     }
 
-    // We handle everything synchronously so we trivially honor these modes
+    // 所有东西都是同步处理的，所以这些模式天然就满足了
     flags = flags & (fenceFlagBlockBefore | fenceFlagBlockAfter);
 
     writer()->writeFence(flags, len, data);
@@ -724,7 +720,7 @@ void VNCSConnectionST::fence(uint32_t flags, unsigned len, const uint8_t data[])
 
   switch (type) {
   case 0:
-    // Initial dummy fence;
+    // 开场的占位 fence
     break;
   case 1:
     congestion.gotPong();
@@ -773,10 +769,9 @@ void VNCSConnectionST::handleClipboardData(const char* data)
   server->handleClipboardData(this, data);
 }
 
-// supportsLocalCursor() is called whenever the status of
-// client.supportsLocalCursor() has changed.  If the client does now support local
-// cursor, we make sure that the old server-side rendered cursor is cleaned up
-// and the cursor is sent to the client.
+// 每当 client.supportsLocalCursor() 的状态变化时调
+// supportsLocalCursor()。如果客户端现在支持本地光标了，我们要确保
+// 老的「服务端渲染光标」被清理干净，并把光标发给客户端。
 
 void VNCSConnectionST::supportsLocalCursor()
 {
@@ -794,8 +789,7 @@ void VNCSConnectionST::supportsFence()
 
 void VNCSConnectionST::supportsContinuousUpdates()
 {
-  // We refuse to use continuous updates if we cannot monitor the buffer
-  // usage using fences.
+  // 如果没法用 fence 监控缓冲用量，我们就不肯用持续更新
   if (!client.supportsFence())
     return;
 
@@ -847,9 +841,8 @@ void VNCSConnectionST::writeRTTPing()
 
   congestion.updatePosition(getSock()->outStream().length());
 
-  // We need to make sure any old update are already processed by the
-  // time we get the response back. This allows us to reliably throttle
-  // back on client overload, as well as network overload.
+  // 得确保拿到响应的时候，之前的更新都已经处理完了。这样我们才能
+  // 可靠地对「客户端过载」和「网络过载」做限流。
   type = 1;
   writer()->writeFence(fenceFlagRequest | fenceFlagBlockBefore,
                        sizeof(type), &type);
@@ -863,7 +856,7 @@ bool VNCSConnectionST::isCongested()
 
   congestionTimer.stop();
 
-  // Stuff still waiting in the send buffer?
+  // 还有东西卡在发送缓冲里？
   getSock()->outStream().flush();
   congestion.debugTrace("congestion-trace.csv", getSock()->getFd());
   if (getSock()->outStream().hasBufferedData())
@@ -888,15 +881,13 @@ void VNCSConnectionST::writeFramebufferUpdate()
 {
   congestion.updatePosition(getSock()->outStream().length());
 
-  // We're in the middle of processing a command that's supposed to be
-  // synchronised. Allowing an update to slip out right now might violate
-  // that synchronisation.
+  // 我们正在处理一条需要同步的命令。这时候让更新溜出去可能破坏
+  // 这个同步。
   if (syncFence)
     return;
 
-  // We try to aggregate responses, so don't send out anything whilst we
-  // still have incoming messages. processMessages() will give us another
-  // chance to run once things are idle.
+  // 我们尽量把响应攒起来发，所以还有进来的消息时就先别发出去。
+  // 等闲下来了 processMessages() 会再给我们一次机会。
   if (inProcessMessages)
     return;
 
@@ -905,22 +896,21 @@ void VNCSConnectionST::writeFramebufferUpdate()
   if (requested.is_empty() && !continuousUpdates)
     return;
 
-  // Check that we actually have some space on the link and retry in a
-  // bit if things are congested.
+  // 检查链路上是不是真有空位，堵住的话过一会儿再试
   if (isCongested())
     return;
 
-  // Updates often consists of many small writes, and in continuous
-  // mode, we will also have small fence messages around the update. We
-  // need to aggregate these in order to not clog up TCP's congestion
+  // 一次更新常常由很多小写入组成，而在持续更新模式下，更新前后
+  // 还会各带一条小 fence 消息。得把这些攒起来发，
+  // 得把这些攒起来发，免得堵死 TCP 的拥塞窗口。
   // window.
   getOutStream()->cork(true);
 
-  // First take care of any updates that cannot contain framebuffer data
+  // 先处理那些不含帧缓冲数据变更的更新
   // changes.
   writeNoDataUpdate();
 
-  // Then real data (if possible)
+  // 再发真实数据（发得出来的话）
   writeDataUpdate();
 
   getOutStream()->cork(false);
@@ -935,7 +925,7 @@ void VNCSConnectionST::writeNoDataUpdate()
 
   writer()->writeNoDataUpdate();
 
-  // Make sure no data update is sent until next request
+  // 确保下次请求之前不再发任何数据更新
   requested.clear();
 }
 
@@ -946,7 +936,7 @@ void VNCSConnectionST::writeDataUpdate()
   bool needNewUpdateInfo;
   const RenderedCursor *cursor;
 
-  // See what the client has requested (if anything)
+  // 看看客户端请求了什么（如果有的话）
   if (continuousUpdates)
     req = cuRegion.union_(requested);
   else
@@ -955,15 +945,14 @@ void VNCSConnectionST::writeDataUpdate()
   if (req.is_empty())
     return;
 
-  // Get the lists of updates. Prior to exporting the data to the `ui' object,
-  // getUpdateInfo() will normalize the `updates' object such way that its
-  // `changed' and `copied' regions would not intersect.
+  // 取出更新列表。在把数据导出到 `ui' 对象之前，
+  // getUpdateInfo() 会把 `updates' 对象规整一下，让它的
+  // `changed' 和 `copied' 两个区域互不相交。
   updates.getUpdateInfo(&ui, req);
   needNewUpdateInfo = false;
 
-  // If the previous position of the rendered cursor overlaps the source of the
-  // copy, then when the copy happens the corresponding rectangle in the
-  // destination will be wrong, so add it to the changed region.
+  // 如果渲染光标的原位置和拷贝源重叠，那拷贝发生时目标里那个
+  // 矩形就错了，所以把它加进「已变更」区域。
 
   if (!ui.copied.is_empty() && !damagedCursorRegion.is_empty()) {
     core::Region bogusCopiedCursor;
@@ -977,8 +966,7 @@ void VNCSConnectionST::writeDataUpdate()
     }
   }
 
-  // If we need to remove the old rendered cursor, just add the region to
-  // the changed region.
+  // 需要清掉旧的渲染光标时，直接把这个区域加进「已变更」区域
 
   if (removeRenderedCursor) {
     updates.add_changed(damagedCursorRegion);
@@ -987,8 +975,7 @@ void VNCSConnectionST::writeDataUpdate()
     removeRenderedCursor = false;
   }
 
-  // If we need a full cursor update then make sure its entire region
-  // is marked as changed.
+  // 需要整个光标都更新的话，就确保它的整块区域都标记为已变更
 
   if (updateRenderedCursor) {
     updates.add_changed(server->getRenderedCursor()->getEffectiveRect());
@@ -996,20 +983,19 @@ void VNCSConnectionST::writeDataUpdate()
     updateRenderedCursor = false;
   }
 
-  // The `updates' object could change, make sure we have valid update info.
+  // `updates' 对象可能已经变了，确保我们手里的更新信息是有效的
 
   if (needNewUpdateInfo)
     updates.getUpdateInfo(&ui, req);
 
-  // If there are queued updates then we cannot safely send an update
-  // without risking a partially updated screen
+  // 有排队的更新时，我们不能安全地发更新——否则屏幕可能只更新一半
   if (!server->getPendingRegion().is_empty()) {
     req.clear();
     ui.changed.clear();
     ui.copied.clear();
   }
 
-  // Does the client need a server-side rendered cursor?
+  // 客户端需要服务端渲染的光标吗？
 
   cursor = nullptr;
   if (needRenderedCursor()) {
@@ -1018,25 +1004,24 @@ void VNCSConnectionST::writeDataUpdate()
     cursor = server->getRenderedCursor();
     renderedCursorRect = cursor->getEffectiveRect();
 
-    // Check that we don't try to copy over the cursor area, and
-    // if that happens we need to treat it as changed so that we can
-    // re-render it
+  // 检查一下别把光标区域拷过去；真发生了就得当成「已变更」，
+  // 这样才能重画它
     if (!ui.copied.intersect(renderedCursorRect).is_empty()) {
       ui.changed.assign_union(ui.copied.intersect(renderedCursorRect));
       ui.copied.assign_subtract(renderedCursorRect);
     }
 
-    // Track where we've rendered the cursor
+  // 记下我们把光标画到哪儿了
     damagedCursorRegion.assign_union(ui.changed.intersect(renderedCursorRect));
   }
 
-  // If we don't have a normal update, then try a lossless refresh
+  // 没有普通更新的话，就试试无损刷新
   if (ui.is_empty() && !writer()->needFakeUpdate()) {
     writeLosslessRefresh();
     return;
   }
 
-  // We have something to send, so let's get to it
+  // 有东西要发，那就动手
 
   writeRTTPing();
 
@@ -1044,8 +1029,7 @@ void VNCSConnectionST::writeDataUpdate()
 
   writeRTTPing();
 
-  // The request might be for just part of the screen, so we cannot
-  // just clear the entire update tracker.
+  // 请求可能只针对屏幕的一部分，所以不能直接把整个更新跟踪器清空
   updates.subtract(req);
 
   requested.clear();
@@ -1064,52 +1048,50 @@ void VNCSConnectionST::writeLosslessRefresh()
   else
     req = requested;
 
-  // If there are queued updates then we could not safely send an
-  // update without risking a partially updated screen, however we
-  // might still be able to send a lossless refresh
+  // 有排队的更新时，我们不能安全地发更新——否则屏幕可能只更新一半。
+  // 不过无损刷新还是可能发得出去的
   pending = server->getPendingRegion();
   if (!pending.is_empty()) {
     UpdateInfo ui;
 
-    // Don't touch the updates pending in the server core
+  // 别碰服务端核心里挂起的更新
     req.assign_subtract(pending);
 
-    // Or any updates pending just for this connection
+  // 也别碰只属于这个连接的挂起更新
     updates.getUpdateInfo(&ui, req);
     req.assign_subtract(ui.changed);
     req.assign_subtract(ui.copied);
   }
 
-  // Any lossy area we can refresh?
+  // 有能刷新的有损区域吗？
   if (!encodeManager.needsLosslessRefresh(req))
     return;
 
-  // Right away? Or later?
+  // 立刻发？还是等等？
   nextRefresh = encodeManager.getNextLosslessRefresh(req);
   if (nextRefresh > 0) {
     losslessTimer.start(nextRefresh);
     return;
   }
 
-  // Prepare the cursor in case it overlaps with a region getting
+  // 如果光标和某个要重画的区域重叠，先把光标准备好
   // refreshed
   cursor = nullptr;
   if (needRenderedCursor())
     cursor = server->getRenderedCursor();
 
-  // FIXME: If continuous updates aren't used then the client might
-  //        be slower than frameRate in its requests and we could
-  //        afford a larger update size
+  // FIXME: 不用持续更新的话，客户端请求可能比 frameRate 还慢，
+  //        那这里其实可以给更大的更新块
   nextUpdate = server->msToNextUpdate();
 
-  // Don't bother if we're about to send a real update
+  // 快要发真实更新了就别折腾了
   if (nextUpdate == 0)
     return;
 
-  // FIXME: Bandwidth estimation without congestion control
+  // FIXME: 没有拥塞控制时的带宽估算
   bandwidth = congestion.getBandwidth();
 
-  // FIXME: Hard coded value for maximum CPU throughput
+  // FIXME: 最大 CPU 吞吐量写死了
   if (bandwidth > 5000000)
     bandwidth = 5000000;
 
@@ -1138,16 +1120,15 @@ void VNCSConnectionST::screenLayoutChange(uint16_t reason)
 }
 
 
-// setCursor() is called whenever the cursor has changed shape or pixel format.
-// If the client supports local cursor then it will arrange for the cursor to
-// be sent to the client.
+// 光标形状或像素格式一变就调 setCursor()。如果客户端支持本地光标，
+// 它会安排把光标发给客户端。
 
 void VNCSConnectionST::setCursor()
 {
   if (state() != RFBSTATE_NORMAL)
     return;
 
-  // We need to blank out the client's cursor or there will be two
+  // 得把客户端的光标抹掉，否则会同时出现两个
   if (needRenderedCursor()) {
     client.setCursor(emptyCursor);
     clientHasCursor = false;
@@ -1160,9 +1141,8 @@ void VNCSConnectionST::setCursor()
     writer()->writeCursor();
 }
 
-// setCursorPos() is called whenever the cursor has changed position by the
-// server.  If the client supports being informed about these changes then it
-// will arrange for the new cursor position to be sent to the client.
+// 服务端改了光标位置就调 setCursorPos()。如果客户端支持被告知这些
+// 变化，它会安排把新的光标位置发给客户端。
 
 void VNCSConnectionST::setCursorPos()
 {
