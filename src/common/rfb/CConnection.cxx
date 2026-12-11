@@ -608,19 +608,27 @@ bool CConnection::readAndDecodeRect(const core::Rect& r, int encoding,
                                     const PixelFormat& pf,
                                     ModifiablePixelBuffer* pb)
 {
-  PixelFormat origPF;
-  bool ret;
-
   // We might have pending frames using the existing pixel format
+  // 必须在换格式**之前** flush：挂起的帧用的是旧格式。
   decoder.flush();
 
-  origPF = server.pf();
-  server.setPF(pf);
+  // 像素格式守卫：构造时存当前格式，析构时无条件恢复。
+  //
+  // 为什么必须 RAII 而不是手工 setPF 回去：decodeRect 抛异常（矩形数据
+  // 损坏、内存不足）时，手工恢复那行永远执行不到——server.pf() 就永久
+  // 停在矩形自己的格式上，之后**所有**画面颜色都是错的，而且不会自愈
+  // （后续矩形只 set 各自的临时格式）。异常路径退出本函数 → 守卫析构
+  // → 格式必然还原，正常路径和异常路径走同一份恢复代码，不会漏。
+  struct PFGuard {
+    CConnection* conn;
+    PixelFormat saved;
+    PFGuard(CConnection* c, const PixelFormat& pf)
+      : conn(c), saved(c->server.pf()) { c->server.setPF(pf); }
+    ~PFGuard() { conn->server.setPF(saved); }
+  } guard(this, pf);
 
-  ret = decoder.decodeRect(r, encoding, pb);
+  bool ret = decoder.decodeRect(r, encoding, pb);
   decoder.flush();
-
-  server.setPF(origPF);
 
   return ret;
 }

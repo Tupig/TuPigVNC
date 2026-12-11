@@ -74,6 +74,15 @@ namespace rfb {
 
     /* 中间像素缓冲。跨 decodeRect 调用复用，避免每帧重复分配。 */
     std::vector<uint8_t> pixbuf;
+
+    /* FilterGradient 的渐变预测行缓冲。
+       为什么是成员而不是函数级 static：static 是全进程共享的，
+       两个 TightDecoder（两个连接、或多线程解码同一连接）同时进
+       FilterGradient 会互相覆盖对方的行缓冲，解出来的像素是
+       你我的混合——表现为花屏。改成成员，每个解码器实例一份；
+       同一实例内的调用都在事件循环线程上，天然串行，无需加锁。 */
+    std::vector<uint8_t> gradientPrevRow;
+    std::vector<uint8_t> gradientThisRow;
   };
 }
 

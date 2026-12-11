@@ -578,7 +578,7 @@ TightDecoder::FilterGradient24(const uint8_t *inbuf,
       pf.bufferFromRGB((uint8_t*)&outbuf[y*stride+x], pix, 1);
     }
 
-    memcpy(prevRow, thisRow, sizeof(prevRow));
+    memcpy(prevRow, thisRow, TIGHT_MAX_WIDTH*3);
   }
 }
 
@@ -588,12 +588,19 @@ void TightDecoder::FilterGradient(const uint8_t* inbuf,
                                   int stride, const core::Rect& r)
 {
   int x, y, c;
-  static uint8_t prevRow[TIGHT_MAX_WIDTH*3];
-  static uint8_t thisRow[TIGHT_MAX_WIDTH*3];
-  uint8_t pix[3]; 
-  int est[3]; 
+  /* 行缓冲是成员（见 TightDecoder.h 的注释）：函数级 static 全进程
+     共享，多实例并发解码会互相踩，表现为花屏。这里按需扩容一次，
+     之后跨调用复用，和原来的 static 一样零重复分配。 */
+  if (gradientPrevRow.size() < TIGHT_MAX_WIDTH*3)
+    gradientPrevRow.resize(TIGHT_MAX_WIDTH*3);
+  if (gradientThisRow.size() < TIGHT_MAX_WIDTH*3)
+    gradientThisRow.resize(TIGHT_MAX_WIDTH*3);
+  uint8_t* prevRow = gradientPrevRow.data();
+  uint8_t* thisRow = gradientThisRow.data();
+  uint8_t pix[3];
+  int est[3];
 
-  memset(prevRow, 0, sizeof(prevRow));
+  memset(prevRow, 0, TIGHT_MAX_WIDTH*3);
 
   // Set up shortcut variables
   int rectHeight = r.height();
@@ -632,7 +639,7 @@ void TightDecoder::FilterGradient(const uint8_t* inbuf,
       pf.bufferFromRGB((uint8_t*)&outbuf[y*stride+x], pix, 1);
     }
 
-    memcpy(prevRow, thisRow, sizeof(prevRow));
+    memcpy(prevRow, thisRow, TIGHT_MAX_WIDTH*3);
   }
 }
 
