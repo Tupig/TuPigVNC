@@ -50,6 +50,16 @@ static core::IntParameter maxCutText("MaxCutText",
                                        "incoming clipboard update"),
                                      256*1024, 0, INT_MAX);
 
+// 服务器桌面名的长度上限。
+//
+// 协议里 ServerInit 的 name-length 是裸 uint32（RFC 6143 §4.1），
+// 服务器想发多大都行。但这只是一个给用户看的显示名，正常远小于 1KB。
+// 不加限制的话，恶意/故障服务器发 0xFFFFFFFF 就能让我们分配 4GB：
+//     std::vector<char> name(len + 1);
+// len + 1 还会在 len == SIZE_MAX 时回绕成 0，后续 readBytes 越界写。
+// 64KB 足够放下任何合理桌面名（UTF-8 两万多个汉字），超了直接断开。
+static const uint32_t maxServerName = 64 * 1024;
+
 // The protocol allows any 32 bit length here, but a server has no
 // reason to send more than a fraction of a second of audio at a time,
 // and we have to be able to buffer whatever we accept.
@@ -84,6 +94,13 @@ bool CMsgReader::readServerInit()
   pf.read(is);
 
   len = is->readU32();
+  if (len > maxServerName) {
+    // 先校验再分配：不能等 hasDataOrRestore 之后才检查，那时
+    // 已经按 len 分配完缓冲区了。这里在读任何字节之前就拒掉。
+    vlog.error(_("Server desktop name too long (%u bytes, limit %u)"),
+               (unsigned)len, (unsigned)maxServerName);
+    throw protocol_error("Server desktop name too long");
+  }
   if (!is->hasDataOrRestore(len))
     return false;
   is->clearRestorePoint();
