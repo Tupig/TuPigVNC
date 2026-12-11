@@ -1,9 +1,10 @@
 $ErrorActionPreference = 'Stop'
 # 参数从环境变量读取（由 build.cmd 设置）
+#
+# 这里故意没有 -Test / -Coverage：产品仓库 = 正式环境，不含任何测试接线。
+# 维护者跑测试用 .claude/scripts/run-tests.ps1（.claude/ 不入库）。
 $Installer = ($env:BUILD_INSTALLER -eq '1')
 $Clean     = ($env:BUILD_CLEAN -eq '1')
-$Test      = ($env:BUILD_TEST -eq '1')
-$Coverage  = ($env:BUILD_COVERAGE -eq '1')
 $Target    = if ($env:BUILD_TARGET) { $env:BUILD_TARGET } else { '' }
 if ($Target -notin @('', 'Core', 'Wpf')) { throw "无效的 Target：$Target（可选 Core / Wpf）" }
 $root      = $env:BUILD_ROOT
@@ -497,98 +498,7 @@ function Test-PublishOutput {
 }
 
 # ============================================================
-# 6. 自动化测试
-# ============================================================
-
-function Invoke-Tests {
-    # 原生单元测试：测试源码在 tmp/tests/unit（不入库），用独立构建树
-    # tmp/build/native-tests 配置编译，不混进产品构建树。
-    Write-Host '=== 原生单元测试 (ctest) ===' -ForegroundColor Cyan
-
-    $ctestExe = Join-Path $toolDir 'cmake/bin/ctest.exe'
-    $unitDir  = Join-Path $buildRoot 'native-tests/tests/unit'
-    $unitSrc  = Join-Path $root 'tmp/tests/unit'
-
-    if (-not (Test-Path -LiteralPath $unitSrc)) {
-        throw "找不到单元测试源码：$unitSrc（tmp/tests 不入库，换机器后需手动放回）"
-    }
-    if (-not (Test-Path -LiteralPath (Join-Path $unitSrc 'CMakeLists.txt'))) {
-        throw "缺少 $unitSrc\CMakeLists.txt"
-    }
-    # 参数表与产品构建同源（MSVC + vcpkg），只是源码目录不同。
-    $unitArgs = @(
-        '-S', (ConvertTo-CMakePath $unitSrc)
-        '-B', (ConvertTo-CMakePath $buildRoot.Replace('\', '/') + '/native-tests')
-        '-A', 'x64'
-        "-DCMAKE_TOOLCHAIN_FILE=$(ConvertTo-CMakePath (Join-Path $vcpkgRoot 'scripts/buildsystems/vcpkg.cmake'))"
-        '-DVCPKG_TARGET_TRIPLET=x64-windows-static'
-        '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded'
-    )
-    & $cmakeExe @unitArgs
-    if ($LASTEXITCODE -ne 0) {
-        throw "单元测试配置失败（退出码 $LASTEXITCODE）"
-    }
-    & $cmakeExe --build ($buildRoot + '/native-tests') --config Release --parallel
-    if ($LASTEXITCODE -ne 0) {
-        throw "单元测试编译失败（退出码 $LASTEXITCODE）"
-    }
-
-    # ctest 必须从 tests/unit 目录跑：gtest_discover_tests 生成的
-    # 用例清单用相对路径，换目录会报 "No tests were found"。
-    Push-Location $unitDir
-    try {
-        & $ctestExe --output-on-failure
-        if ($LASTEXITCODE -ne 0) {
-            throw "原生单元测试失败（退出码 $LASTEXITCODE）"
-        }
-    } finally {
-        Pop-Location
-    }
-
-    Write-Host '=== WPF 功能测试 ===' -ForegroundColor Cyan
-    $testProj = Join-Path $root 'tmp/tests/wpf/WpfFunctionalTests.csproj'
-    & $dotnetExe run --project $testProj -c Release
-    if ($LASTEXITCODE -ne 0) {
-        throw "WPF 功能测试失败（退出码 $LASTEXITCODE）"
-    }
-
-    # 端到端测试：真连接进程内假 RFB 服务器、真收帧、回读像素、
-    # 真实点击、量布局。这是唯一能抓住「测试全绿但功能是坏的」的防线——
-    # 上面的功能测试用的是未连接会话 + 反射调私有方法，覆盖不到协议、
-    # 渲染和真实交互。必须跑本轮刚发布的产物，否则测的是旧 DLL。
-    Write-Host '=== 端到端测试 (e2e) ===' -ForegroundColor Cyan
-    $e2eProj = Join-Path $root 'tmp/tests/e2e/E2ETests.csproj'
-    & $dotnetExe run --project $e2eProj -c Release "-p:WpfPublishDir=$publishDir"
-    if ($LASTEXITCODE -ne 0) {
-        throw "端到端测试失败（退出码 $LASTEXITCODE）"
-    }
-
-    # 真行覆盖率（opt-in）：dotnet-coverage 采集 e2e + wpf 的真实执行行，
-    # 合并生成报告。之前 tmp/verification 那个是 IL 可达性（假的），
-    # 这个才是「哪些行真被测试跑过」。需要全局工具 dotnet-coverage。
-    if ($Coverage) {
-        $covExe = Join-Path $env:USERPROFILE '.dotnet/tools/dotnet-coverage.exe'
-        if (-not (Test-Path -LiteralPath $covExe)) {
-            Write-Host '  [WARN] 未安装 dotnet-coverage，跳过覆盖率。' -ForegroundColor Yellow
-            Write-Host '         安装：dotnet tool install --global dotnet-coverage' -ForegroundColor Gray
-        } else {
-            Write-Host '=== 真行覆盖率 (e2e + wpf) ===' -ForegroundColor Cyan
-            $covE2e = Join-Path $buildRoot '../coverage-e2e.xml'
-            $covWpf = Join-Path $buildRoot '../coverage-wpf.xml'
-            $covMerged = Join-Path $buildRoot '../coverage-merged.xml'
-            $env:DOTNET_COVERAGE_NOLOGO = '1'
-            & $covExe collect -o $covE2e -f cobertura -- $dotnetExe run `
-                --project $e2eProj -c Release "-p:WpfPublishDir=$publishDir"
-            & $covExe collect -o $covWpf -f cobertura -- $dotnetExe run `
-                --project (Join-Path $root 'tmp/tests/wpf/WpfFunctionalTests.csproj') -c Release
-            & $covExe merge $covE2e $covWpf -o $covMerged -f cobertura
-            Write-Host "  报告: $covMerged" -ForegroundColor Gray
-        }
-    }
-}
-
-# ============================================================
-# 7. Inno 安装包
+# 6. Inno 安装包
 # ============================================================
 
 function Invoke-Installer {
@@ -651,20 +561,15 @@ try {
             Step '目录重排' { Restructure-PublishLayout }
             Step '产物校验' { Test-PublishOutput }
         }
-        # -Target Core 只编核心、不发布 WPF。后面两步都依赖完整的发布
-        # 产物（测试要加载 TuPigVNC.dll，安装包要 publish\bin\ 下的 exe），
-        # 只编核心会拿旧产物，结果不可信。提前拒绝，别让用户等到一半
-        # 才看到「缺少配置后的安装脚本」这种和真实原因无关的报错。
-        if ($Target -eq 'Core' -and ($Test -or $Installer)) {
-            $which = if ($Test -and $Installer) { '-Test 和 -Installer' }
-                     elseif ($Test) { '-Test' } else { '-Installer' }
-            throw "-Target Core 不能和 $which 一起用：这两步都需要完整的 WPF 发布产物，" +
-                  "只编核心会用到旧 DLL 或找不到 exe。改用 -Target Wpf $which 或直接不加 -Target。"
+        # -Target Core 只编核心、不发布 WPF。安装包依赖完整的发布产物
+        # （publish\bin\ 下的 exe），只编核心会拿旧产物，结果不可信。
+        # 提前拒绝，别让用户等到一半才看到「缺少配置后的安装脚本」这种
+        # 和真实原因无关的报错。
+        if ($Target -eq 'Core' -and $Installer) {
+            throw "-Target Core 不能和 -Installer 一起用：打包需要完整的 WPF 发布产物，" +
+                  "只编核心会用到旧 DLL 或找不到 exe。改用 -Target Wpf -Installer 或直接不加 -Target。"
         }
 
-        if ($Test) {
-            Step '自动化测试' { Invoke-Tests }
-        }
         if ($Installer) {
             Step '生成安装包' { Invoke-Installer }
         }

@@ -13,10 +13,11 @@ rem
 rem   build.cmd                 build native core + WPF frontend
 rem   build.cmd -Installer      also build the Inno Setup installer
 rem   build.cmd -Clean          wipe tmp\build\ first
-rem   build.cmd -Test           (maintainer local only) run tests from tmp/tests
-rem   build.cmd -Coverage       (maintainer local only) line coverage for tests
 rem   build.cmd -Target Core    build only the native core
 rem   build.cmd -Target Wpf     build only the WPF frontend
+rem
+rem Tests are NOT built here: the product repo carries no test wiring
+rem (decided 2026-12-10). Maintainers run .claude/scripts/run-tests.ps1.
 rem ============================================================================
 setlocal EnableDelayedExpansion
 
@@ -31,8 +32,6 @@ if "%BUILD_ROOT:~-1%"=="\" set "BUILD_ROOT=%BUILD_ROOT:~0,-1%"
 if "%BUILD_ROOT:~-1%"==":" set "BUILD_ROOT=%BUILD_ROOT%\"
 set "BUILD_INSTALLER=0"
 set "BUILD_CLEAN=0"
-set "BUILD_TEST=0"
-set "BUILD_COVERAGE=0"
 set "BUILD_TARGET="
 
 :parse
@@ -41,10 +40,6 @@ if /i "%~1"=="-Installer" ( set "BUILD_INSTALLER=1" & shift & goto parse )
 if /i "%~1"=="--installer" ( set "BUILD_INSTALLER=1" & shift & goto parse )
 if /i "%~1"=="-Clean"     ( set "BUILD_CLEAN=1" & shift & goto parse )
 if /i "%~1"=="--clean"    ( set "BUILD_CLEAN=1" & shift & goto parse )
-if /i "%~1"=="-Test"      ( set "BUILD_TEST=1" & shift & goto parse )
-if /i "%~1"=="--test"     ( set "BUILD_TEST=1" & shift & goto parse )
-if /i "%~1"=="-Coverage"  ( set "BUILD_COVERAGE=1" & shift & goto parse )
-if /i "%~1"=="--coverage" ( set "BUILD_COVERAGE=1" & shift & goto parse )
 if /i "%~1"=="-Target" (
     if "%~2"=="" ( echo -Target requires a value: Core or Wpf & goto usage )
     set "BUILD_TARGET=%~2" & shift & shift & goto parse
@@ -55,7 +50,7 @@ echo Unknown argument: %~1
 goto usage
 
 :usage
-echo Usage: build.cmd [-Installer] [-Clean] [-Test] [-Coverage] [-Target Core^|Wpf]
+echo Usage: build.cmd [-Installer] [-Clean] [-Target Core^|Wpf]
 exit /b 2
 
 :run

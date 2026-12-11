@@ -290,8 +290,46 @@ internal sealed class HistoryStore
                 fs.Flush(true); // 落盘
             }
 
-            // 同目录 move 在 NTFS 上是原子的（覆盖目标）。
-            File.Move(tmp, path, overwrite: true);
+            // 替换目标文件：目标已存在用 File.Replace，不存在才 File.Move。
+            //
+            // 事实订正（2026-12-11 反编译 .NET 11 实测）：
+            // 早先这里写着「Windows 上 File.Move(overwrite:true) 不是原子的，
+            // 内部先删后建」——**这是错的**。.NET 的
+            // File.Move(src, dst, overwrite:true) 最终调的是
+            // Kernel32.MoveFileExPrivate(MOVEFILE_REPLACE_EXISTING)，
+            // 和 File.Replace 一样是单次内核替换，同样原子。
+            // 所以「换成 File.Replace」本身不带来原子性收益。
+            //
+            // 那为什么还留 File.Replace？因为 File.Replace 支持
+            // 备份文件参数（这里传 null 不用），而且和
+            // CredentialStore、VncConfiguration 保持同一套写法，
+            // 读代码时不用逐个判断「这个为什么不一样」。属于一致性，不是正确性。
+            //
+            // 为什么重试：杀毒软件、Windows Search 索引器、OneDrive 同步
+            // 都可能在这一瞬间持有目标文件句柄，替换抛 IOException。
+            // 短暂退避几次，仍失败就抛给调用方，绝不假装成功。
+            // 这段重试才是真正的行为改进——旧代码一次失败就放弃。
+            const int maxAttempts = 5;
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(path))
+                        File.Replace(tmp, path, null);
+                    else
+                        File.Move(tmp, path);
+                    break;
+                }
+                catch (IOException) when (attempt < maxAttempts)
+                {
+                    // 100ms、200ms、400ms、800ms 退避，等占用文件的进程松手。
+                    System.Threading.Thread.Sleep(100 << (attempt - 1));
+                }
+                catch (UnauthorizedAccessException) when (attempt < maxAttempts)
+                {
+                    System.Threading.Thread.Sleep(100 << (attempt - 1));
+                }
+            }
         }
         catch
         {
