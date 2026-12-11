@@ -197,7 +197,7 @@ static void NotifyHooksRegion(const Region& r) {
 
 void
 WMHooksThread::worker() {
-  // Obtain message ids for all supported hook messages
+  // 取出所有支持的钩子消息的消息 ID
   UINT windowMsg = WM_Hooks_WindowChanged();
   UINT clientAreaMsg = WM_Hooks_WindowClientAreaChanged();
   UINT borderMsg = WM_Hooks_WindowBorderChanged();
@@ -210,10 +210,9 @@ WMHooksThread::worker() {
   HWND hwnd;
   int count = 0;
 
-  // Update delay handling
-  //   We delay updates by 40-80ms, so that the triggering application has time to
-  //   actually complete them before we notify the hook callbacks & they go off
-  //   capturing screen state.
+  // 更新延迟处理
+  // 我们把更新延迟 40-80 毫秒，好让触发更新的应用有时间真正做完，
+  // 之后我们才通知钩子回调、让它们去抓屏幕状态。
   const int updateDelayMs = 40;
   MsgWindow updateDelayWnd("WMHooks::updateDelay");
   IntervalTimer updateDelayTimer(updateDelayWnd.getHandle(), 1);
@@ -228,7 +227,7 @@ WMHooksThread::worker() {
     count++;
 
     if (msg.message == WM_TIMER) {
-      // Actually notify callbacks of graphical updates
+  // 真正通知回调有图形更新
       NotifyHooksRegion(updates[1-activeRgn]);
       if (updates[activeRgn].is_empty())
         updateDelayTimer.stop();
@@ -236,7 +235,7 @@ WMHooksThread::worker() {
       updates[activeRgn].clear();
 
     } else if (msg.message == windowMsg) {
-      // An entire window has (potentially) changed
+  // 整个窗口（可能）变了
       hwnd = (HWND) msg.lParam;
       if (IsWindow(hwnd) && IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
         GetWindowRect(hwnd, &wrect) && !IsRectEmpty(&wrect)) {
@@ -246,7 +245,7 @@ WMHooksThread::worker() {
       }
 
     } else if (msg.message == clientAreaMsg) {
-      // The client area of a window has (potentially) changed
+  // 窗口的客户区（可能）变了
       hwnd = (HWND) msg.lParam;
       if (IsWindow(hwnd) && IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
           GetClientRect(hwnd, &wrect) && !IsRectEmpty(&wrect))
@@ -342,7 +341,7 @@ rfb::win32::WMHooks::setDiagnosticRange(UINT min, UINT max) {
 #endif
 
 void rfb::win32::WMHooks::NotifyHooksRegion(const Region& r) {
-  // hook_mgr_lock is already held at this point
+  // 走到这儿时 hook_mgr_lock 已经拿着了
   updates.add_changed(r);
   updatesReady = true;
   SetEvent(updateEvent);
@@ -361,13 +360,13 @@ rfb::win32::WMBlockInput::~WMBlockInput() {
 
 static bool blocking = false;
 static bool blockRealInputs(bool block_) {
-  // NB: Requires blockMutex to be held!
+  // 注意：调用前必须持有 blockMutex！
   if (hooksLibrary == nullptr)
     return false;
   if (block_) {
     if (blocking)
       return true;
-    // Enable blocking
+  // 启用阻塞
     if (!WM_Hooks_EnableRealInputs(false, false))
       return false;
     blocking = true;

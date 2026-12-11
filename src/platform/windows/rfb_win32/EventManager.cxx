@@ -73,26 +73,26 @@ int EventManager::checkTimeouts() {
 
 BOOL EventManager::getMessage(MSG* msg, HWND hwnd, UINT minMsg, UINT maxMsg) {
   while (true) {
-    // - Process any pending timeouts
+    // - 处理所有挂起的超时
     int timeout = checkTimeouts();
     if (timeout < 0)
       timeout = INFINITE;
 
-    // - Events take precedence over messages
+    // - 事件比消息优先
     DWORD result;
     if (eventCount) {
-      // - Check whether any events are set
+    // - 检查有没有事件被置上了
       result = WaitForMultipleObjects(eventCount, events, FALSE, 0);
       if (result == WAIT_TIMEOUT) {
-        // - No events are set, so check for messages
+    // - 没有事件置上，那就检查消息
         if (PeekMessage(msg, hwnd, minMsg, maxMsg, PM_REMOVE)) 
           return msg->message != WM_QUIT;
 
-        // - Block waiting for an event to be set, or a message
+    // - 阻塞等事件置上，或者等消息
         result = MsgWaitForMultipleObjects(eventCount, events, FALSE, timeout,
                                            QS_ALLINPUT);
         if (result == WAIT_OBJECT_0 + eventCount) {
-          // - Return the message, if any
+    // - 有消息就返回
           if (PeekMessage(msg, hwnd, minMsg, maxMsg, PM_REMOVE)) 
             return msg->message != WM_QUIT;
           continue;
@@ -102,11 +102,11 @@ BOOL EventManager::getMessage(MSG* msg, HWND hwnd, UINT minMsg, UINT maxMsg) {
       return GetMessage(msg, hwnd, minMsg, maxMsg);
 
     if (result < (WAIT_OBJECT_0 + eventCount)) {
-      // - An event was set - call the handler
+    // - 有事件置上了——调处理函数
       int index = result - WAIT_OBJECT_0;
       handlers[index]->processEvent(events[index]);
     } else if (result == WAIT_FAILED) {
-      // - An error has occurred, so return the error status code
+    // - 出错了，返回错误状态码
       return -1;
     }
   }

@@ -19,7 +19,7 @@
 
 // -=- SDisplay.cxx
 //
-// The SDisplay class encapsulates a particular system display.
+// SDisplay 类把「某一块系统显示」封装起来。
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
@@ -50,7 +50,7 @@ using namespace rfb::win32;
 
 static LogWriter vlog("SDisplay");
 
-// - SDisplay-specific configuration options
+// - SDisplay 自己的配置项
 
 IntParameter rfb::win32::SDisplay::updateMethod("UpdateMethod",
   _("How to discover desktop updates; 0 - Polling, 1 - Application hooking, 2 - Driver hooking"),
@@ -89,13 +89,13 @@ SDisplay::SDisplay()
 
 SDisplay::~SDisplay()
 {
-  // XXX when the VNCServer has been deleted with clients active, stop()
-  // doesn't get called - this ought to be fixed in VNCServerST.  In any event,
-  // we should never call any methods on VNCServer once we're being deleted.
-  // This is because it is supposed to be guaranteed that the SDesktop exists
-  // throughout the lifetime of the VNCServer.  So if we're being deleted, then
-  // the VNCServer ought not to exist and therefore we shouldn't invoke any
-  // methods on it.  Setting server to zero here ensures that stop() doesn't
+// XXX VNCServer 还有活跃客户端就被删掉时，stop() 不会被调用——
+// 这毛病该在 VNCServerST 里修。不管怎样，一旦我们正在被删，就绝不
+// 该再调 VNCServer 的任何方法。因为按理说 SDesktop 要在 VNCServer
+// 整个生命周期内都存在。所以既然我们在被删，VNCServer 就不该还活
+// 着，我们也就不能调它的方法。这里把 server 置零就是为了保证 stop()
+// 不会调。
+// 活着，我们也就不能调它的方法。这里把 server 置零就是为了保证 stop()
   // call setPixelBuffer(0) on the server.
   server = nullptr;
   if (core) stop();
@@ -113,11 +113,11 @@ void SDisplay::start()
 {
   vlog.debug("Starting");
 
-  // Try to make session zero the console session
+  // 试着把会话 0 变成控制台会话
   if (!inConsoleSession())
     setConsoleSession();
 
-  // Start the SDisplay core
+  // 启动 SDisplay 核心
   startCore();
 
   vlog.debug("Started");
@@ -129,7 +129,7 @@ void SDisplay::stop()
 {
   vlog.debug("Stopping");
 
-  // If we successfully start()ed then perform the DisconnectAction
+  // 如果 start() 成功了，就执行 DisconnectAction
   if (core) {
     CurrentUserToken cut;
     if (disconnectAction == "Logoff") {
@@ -146,7 +146,7 @@ void SDisplay::stop()
     }
   }
 
-  // Stop the SDisplayCore
+  // 停掉 SDisplayCore
   server->setPixelBuffer(nullptr);
   stopCore();
 
@@ -176,25 +176,25 @@ void SDisplay::queryConnection(rfb::SConnection* conn)
 
 void SDisplay::startCore() {
 
-  // Currently, we just check whether we're in the console session, and
+  // 目前我们只检查是不是在控制台会话里
   //   fail if not
   if (!inConsoleSession())
     throw std::runtime_error(_("Console is not session zero - reconnect to restore Console session"));
   
-  // Switch to the current input desktop
+  // 切到当前输入桌面
   if (rfb::win32::desktopChangeRequired()) {
     if (!rfb::win32::changeDesktop())
       throw std::runtime_error(_("Unable to switch into input desktop"));
   }
 
-  // Initialise the change tracker and clipper
+  // 初始化变更跟踪器和裁剪器
   updates.clear();
   clipper.setUpdateTracker(server);
 
-  // Create the framebuffer object
+  // 创建帧缓冲对象
   recreatePixelBuffer(true);
 
-  // Create the SDisplayCore
+  // 创建 SDisplayCore
   updateMethod_ = updateMethod;
   int tryMethod = updateMethod_;
   while (!core) {
@@ -214,7 +214,7 @@ void SDisplay::startCore() {
   }
   vlog.debug("Started %s", core->methodName());
 
-  // Start display monitor, clipboard handler and input handlers
+  // 启动显示监控、剪贴板处理和输入处理
   monitor = new WMMonitor;
   monitor->setNotifier(this);
   clipboard = new Clipboard;
@@ -224,7 +224,7 @@ void SDisplay::startCore() {
   inputs = new WMBlockInput;
   cursor = new WMCursor;
 
-  // Apply desktop optimisations
+  // 应用桌面优化
   cleanDesktop = new CleanDesktop;
   if (removeWallpaper)
     cleanDesktop->disableWallpaper();
@@ -256,27 +256,26 @@ void SDisplay::stopCore() {
 
 
 bool SDisplay::isRestartRequired() {
-  // - We must restart the SDesktop if:
-  // 1. We are no longer in the input desktop.
-  // 2. The any setting has changed.
+  // - 以下情况必须重启 SDesktop：
+  // 1. 我们已不在输入桌面里。
+  // 2. 某个设置变了。
 
-  // - Check that our session is the Console
+  // - 检查当前会话是不是控制台
   if (!inConsoleSession())
     return true;
 
-  // - Check that we are in the input desktop
+  // - 检查我们是不是在输入桌面里
   if (rfb::win32::desktopChangeRequired())
     return true;
 
-  // - Check that the update method setting hasn't changed
-  //   NB: updateMethod reflects the *selected* update method, not
-  //   necessarily the one in use, since we fall back to simpler
-  //   methods if more advanced ones fail!
+  // - 检查更新方式的设置有没有变
+  //   注意：updateMethod 反映的是**选中**的更新方式，不一定就是
+  //   正在用的那个，因为更高级的方式失败时我们会退回到更简单的。
   if (updateMethod_ != updateMethod)
     return true;
 
-  // - Check that the desktop optimisation settings haven't changed
-  //   This isn't very efficient, but it shouldn't change very often!
+  // - 检查桌面优化设置有没有变
+  //   这么判断效率不高，但反正也不会经常变！
   if ((isWallpaperRemoved != removeWallpaper) ||
       (areEffectsDisabled != disableEffects))
     return true;
@@ -288,17 +287,13 @@ bool SDisplay::isRestartRequired() {
 void SDisplay::restartCore() {
   vlog.debug("Restarting");
 
-  // Stop the existing Core  related resources
+  // 停掉现有的 Core 相关资源
   stopCore();
   try {
-    // Start a new Core if possible
-    startCore();
-    vlog.debug("Restarted");
-  } catch (std::exception& e) {
-    // If startCore() fails then we MUST disconnect all clients,
-    // to cause the server to stop() the desktop.
-    // Otherwise, the SDesktop is in an inconsistent state
-    // and the server will crash.
+    // 能起就起一个新的 Core
+    // 如果 startCore() 失败，我们**必须**断开所有客户端，
+    // 让服务端去 stop() 桌面。否则 SDesktop 就处于不一致状态，
+    // 服务端会崩。
     server->closeClients(e.what());
   }
 }
@@ -309,7 +304,7 @@ void SDisplay::handleClipboardRequest() {
 }
 
 void SDisplay::handleClipboardAnnounce(bool available) {
-  // FIXME: Wait for an application to actually request it
+  // FIXME: 等应用真的来要
   if (available)
     server->requestClipboard();
 }
@@ -322,7 +317,7 @@ void SDisplay::handleClipboardData(const char* data) {
 void SDisplay::pointerEvent(const Point& pos, uint16_t buttonmask) {
   if (pb->getRect().contains(pos)) {
     Point screenPos = pos.translate(screenRect.tl);
-    // - Check that the SDesktop doesn't need restarting
+    // - 检查 SDesktop 是不是需要重启
     if (isRestartRequired())
       restartCore();
     if (ptr)
@@ -331,7 +326,7 @@ void SDisplay::pointerEvent(const Point& pos, uint16_t buttonmask) {
 }
 
 void SDisplay::keyEvent(uint32_t keysym, uint32_t keycode, bool down) {
-  // - Check that the SDesktop doesn't need restarting
+  // - 检查 SDesktop 是不是需要重启
   if (isRestartRequired())
     restartCore();
   if (kbd)
@@ -387,24 +382,23 @@ SDisplay::processEvent(HANDLE event) {
     vlog.write(120, "processEvent");
     ResetEvent(updateEvent);
 
-    // - If the SDisplay isn't even started then quit now
+    // - SDisplay 都没起来就别干了
     if (!core) {
       vlog.error(_("Desktop is not started"));
       return;
     }
 
-    // - Ensure that the disableLocalInputs flag is respected
+    // - 确保 disableLocalInputs 标志被遵守
     inputs->blockInputs(disableLocalInputs);
 
-    // - Only process updates if the server is ready
-    if (server) {
-      // - Check that the SDesktop doesn't need restarting
+    // - 只有服务端就绪时才处理更新
+      // - 检查 SDesktop 是不是需要重启
       if (isRestartRequired()) {
         restartCore();
         return;
       }
 
-      // - Flush any updates from the core
+      // - 把核心里的更新都冲出去
       try {
         core->flushUpdates();
       } catch (std::exception& e) {
@@ -413,30 +407,29 @@ SDisplay::processEvent(HANDLE event) {
         return;
       }
 
-      // Ensure the cursor is up to date
+      // 确保光标是最新的
       WMCursor::Info info = cursor->getCursorInfo();
       if (old_cursor != info) {
-        // Update the cursor shape if the visibility has changed
+        // 可见性变了就更新光标形状
         bool set_cursor = info.visible != old_cursor.visible;
-        // OR if the cursor is visible and the shape has changed.
-        set_cursor |= info.visible && (old_cursor.cursor != info.cursor);
+        // 或者光标可见、但形状变了
 
-        // Update the cursor shape
+        // 更新光标形状
         if (set_cursor)
           pb->setCursor(info.visible ? info.cursor : nullptr, server);
 
-        // Update the cursor position
-        // NB: First translate from Screen coordinates to Desktop
+        // 更新光标位置
+        // 注意：先把屏幕坐标翻译成桌面坐标
         Point desktopPos = info.position.translate(screenRect.tl.negate());
         server->setCursorPos(desktopPos, false);
 
         old_cursor = info;
       }
 
-      // Flush any changes to the server
+      // 把所有变更冲给服务端
       flushChangeTracker();
 
-      // Forward current LED state to the server
+      // 把当前 LED 状态转给服务端
       if (checkLedState())
         server->setLEDState(ledState);
     }
@@ -450,10 +443,9 @@ SDisplay::processEvent(HANDLE event) {
 
 void
 SDisplay::recreatePixelBuffer(bool force) {
-  // Open the specified display device
-  //   If no device is specified, open entire screen using GetDC().
-  //   Opening the whole display with CreateDC doesn't work on multi-monitor
-  //   systems for some reason.
+  // 打开指定的显示设备
+  //   没指定设备时，用 GetDC() 打开整个屏幕。
+  //   用 CreateDC 打开整个显示在多显示器系统上不知为何不起作用。
   DeviceContext* new_device = nullptr;
   if (strlen(displayDevice) > 0) {
     vlog.info(_("Attaching to device %s"), (const char*)displayDevice);
@@ -464,7 +456,7 @@ SDisplay::recreatePixelBuffer(bool force) {
     new_device = new WindowDC(nullptr);
   }
 
-  // Get the coordinates of the specified dispay device
+  // 取指定显示设备的坐标
   Rect newScreenRect;
   if (strlen(displayDevice) > 0) {
     MonitorInfo info(displayDevice);
@@ -474,8 +466,8 @@ SDisplay::recreatePixelBuffer(bool force) {
     newScreenRect = new_device->getClipBox();
   }
 
-  // If nothing has changed & a recreate has not been forced, delete
-  // the new device context and return
+  // 什么都没变、又没强制重建的话，把新设备上下文删掉，
+  // 直接返回
   if (pb && !force &&
     newScreenRect == screenRect &&
     new_device->getPF() == pb->getPF()) {
@@ -483,39 +475,39 @@ SDisplay::recreatePixelBuffer(bool force) {
     return;
   }
 
-  // Flush any existing changes to the server
+  // 把现有的变更冲给服务端
   flushChangeTracker();
 
-  // Delete the old pixelbuffer and device context
+  // 删掉旧的像素缓冲和设备上下文
   vlog.debug("Deleting old pixel buffer & device");
   if (pb)
     delete pb;
   if (device)
     delete device;
 
-  // Create a DeviceFrameBuffer attached to the new device
+  // 建一个挂到新设备上的 DeviceFrameBuffer
   vlog.debug("Creating pixel buffer");
   DeviceFrameBuffer* new_buffer = new DeviceFrameBuffer(*new_device);
 
-  // Replace the old PixelBuffer
+  // 替换旧的 PixelBuffer
   screenRect = newScreenRect;
   pb = new_buffer;
   device = new_device;
 
-  // Initialise the pixels
+  // 初始化像素
   pb->grabRegion(pb->getRect());
 
-  // Prevent future grabRect operations from throwing exceptions
+  // 别让以后的 grabRect 操作抛异常
   pb->setIgnoreGrabErrors(true);
 
-  // Update the clipping update tracker
+  // 更新裁剪更新跟踪器
   clipper.setClipRect(pb->getRect());
 
-  // Inform the core of the changes
+  // 把变更告诉核心
   if (core)
     core->setScreenRect(screenRect);
 
-  // Inform the server of the changes
+  // 把变更告诉服务端
   if (server)
     server->setPixelBuffer(pb);
 }
@@ -526,10 +518,10 @@ bool SDisplay::flushChangeTracker() {
 
   vlog.write(120, "flushChangeTracker");
 
-  // Translate the update coordinates from Screen coords to Desktop
+  // 把更新坐标从屏幕坐标翻译成桌面坐标
   updates.translate(screenRect.tl.negate());
 
-  // Clip the updates & flush them to the server
+  // 把更新裁剪好再冲给服务端
   updates.copyTo(&clipper);
   updates.clear();
   return true;

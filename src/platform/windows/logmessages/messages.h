@@ -1,5 +1,5 @@
 //
-//  Values are 32 bit values layed out as follows:
+//  这些值都是 32 位，布局如下：
 //
 //   3 3 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
 //   1 0 9 8 7 6 5 4 3 2 1 0 9 8 7 6 5 4 3 2 1 0 9 8 7 6 5 4 3 2 1 0
@@ -9,35 +9,35 @@
 //
 //  where
 //
-//      Sev - is the severity code
+//      Sev - 严重性代码
 //
-//          00 - Success
-//          01 - Informational
-//          10 - Warning
+//          00 - 成功
+//          01 - 信息
+//          10 - 警告
 //          11 - Error
 //
-//      C - is the Customer code flag
+//      C - 客户代码标志
 //
-//      R - is a reserved bit
+//      R - 保留位
 //
-//      Facility - is the facility code
+//      Facility - 设施代码
 //
-//      Code - is the facility's status code
+//      Code - 设施的状态码
 //
 //
-// Define the facility codes
-//
-
-
-//
-// Define the severity codes
+// 定义设施代码
 //
 
 
 //
-// MessageId: VNC4LogMessage
+// 定义严重性代码
 //
-// MessageText:
+
+
+//
+// 消息 ID：VNC4LogMessage
+//
+// 消息文本：
 //
 //  %1: %2
 //  

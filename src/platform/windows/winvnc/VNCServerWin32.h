@@ -49,30 +49,30 @@ namespace winvnc {
     VNCServerWin32();
     virtual ~VNCServerWin32();
 
-    // Run the server in the current thread
+  // 在当前线程里跑服务端
     int run();
 
-    // Cause the run() call to return
+  // 让 run() 调用返回
     // THREAD-SAFE
     void stop();
 
-    // Determine whether a viewer is active
+  // 判断有没有活跃的查看器
     // THREAD-SAFE
     bool isServerInUse() const {return isDesktopStarted;}
 
-    // Connect out to the specified VNC viewer
+  // 连出去到指定的 VNC 查看器
     // THREAD-SAFE
     bool addNewClient(const char* client);
 
-    // Disconnect all connected clients
+  // 断开所有连着的客户端
     // THREAD-SAFE
     bool disconnectClients(const char* reason=nullptr);
 
-    // Call used to notify VNCServerST of user accept/reject query completion
-    // CALLED FROM AcceptConnectDialog THREAD
+  // 用来通知 VNCServerST「用户的接受/拒绝询问完成了」
+  // 从 AcceptConnectDialog 线程调用
     void queryConnectionComplete();
 
-    // Where to read the configuration settings from
+  // 配置设置从哪儿读
     static const char* RegConfigPath;
 
     bool getClientsInfo(ListConnInfo* LCInfo);
@@ -80,28 +80,28 @@ namespace winvnc {
     bool setClientsStatus(ListConnInfo* LCInfo);
 
   protected:
-    // QueryConnectionHandler interface
-    // Callback used to prompt user to accept or reject a connection.
-    // CALLBACK IN VNCServerST "HOST" THREAD
+  // QueryConnectionHandler 接口
+  // 用来提示用户接受还是拒绝连接的放回调。
+  // 在 VNCServerST 的「HOST」线程里回调
     void queryConnection(rfb::SConnection* conn) override;
 
-    // SocketManager::AddressChangeNotifier interface
-    // Used to keep tray icon up to date
+  // SocketManager::AddressChangeNotifier 接口
+  // 用来让托盘图标保持最新
     void processAddressChange() override;
 
-    // RegConfig::Callback interface
-    // Called via the EventManager whenever RegConfig sees the registry change
+  // RegConfig::Callback 接口
+  // RegConfig 发现注册表变了就通过 EventManager 调它
     void regConfigChanged() override;
 
-    // EventHandler interface
-    // Used to perform queued commands
+  // EventHandler 接口
+  // 用来执行排队的命令
     void processEvent(HANDLE event) override;
 
     void getConnInfo(ListConnInfo * listConn);
     void setConnStatus(ListConnInfo* listConn);
 
   protected:
-    // Perform a particular internal function in the server thread
+  // 在服务端线程里执行某个内部函数
     typedef enum {NoCommand, DisconnectClients, AddClient, QueryConnectionComplete, SetClientsStatus, GetClientsInfo} Command;
     bool queueCommand(Command cmd, const void* data, int len, bool wait=true);
     Command command;
@@ -112,7 +112,7 @@ namespace winvnc {
     rfb::win32::Handle commandEvent;
     rfb::win32::Handle sessionEvent;
 
-    // VNCServerWin32 Server-internal state
+  // VNCServerWin32 服务端内部状态
     rfb::win32::SDisplay desktop;
     rfb::VNCServerST vncServer;
     std::mutex runLock;

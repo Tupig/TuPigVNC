@@ -37,15 +37,14 @@ static LogWriter vlog("Legacy");
 
 void LegacyPage::LoadPrefs()
       {
-        // VNC 3.3.3R3 Preferences Algorithm, as described by vncProperties.cpp
-        // - Load user-specific settings, based on logged-on user name,
-        //   from HKLM/Software/ORL/WinVNC3/<user>.  If they don't exist,
-        //   try again with username "Default".
-        // - Load system-wide settings from HKLM/Software/ORL/WinVNC3.
-        // - If AllowProperties is non-zero then load the user's own
-        //   settings from HKCU/Software/ORL/WinVNC3.
+// VNC 3.3.3R3 的配置读写算法，按 vncProperties.cpp 里描述的那样：
+// - 按登录用户名，从 HKLM/Software/ORL/WinVNC3/<user> 读用户自己的
+//   设置。不存在的话，用用户名 "Default" 再试一次。
+// - 从 HKLM/Software/ORL/WinVNC3 读系统级设置。
+// - AllowProperties 非零的话，从 HKCU/Software/ORL/WinVNC3 读用户
+//   自己的设置。
 
-        // Get the name of the current user
+  // 取当前用户的名字
         std::string username;
         try {
           username = UserName();
@@ -54,7 +53,7 @@ void LegacyPage::LoadPrefs()
             throw;
         }
 
-        // Open and read the WinVNC3 registry key
+  // 打开并读取 WinVNC3 注册表键
         allowProperties = true;
         RegKey winvnc3;
         try {
@@ -73,9 +72,9 @@ void LegacyPage::LoadPrefs()
           if (!authHosts.empty()) {
             std::string newHosts;
 
-            // Reformat AuthHosts to Hosts.  Wish I'd left the format the same. :( :( :(
+  // 把 AuthHosts 重新格式化成 Hosts。真希望当初格式就一样 :( :( :(
             try {
-              // Split the AuthHosts string into patterns to match
+  // 把 AuthHosts 字符串切成一个个要匹配的模式
               std::vector<std::string> patterns;
               patterns = split(authHosts.c_str(), ':');
               for (size_t i = 0; i < patterns.size(); i++) {
@@ -85,7 +84,7 @@ void LegacyPage::LoadPrefs()
                   pattern[0] = patterns[i][0];
                   pattern[1] = 0;
 
-                  // Split the pattern into IP address parts and process
+  // 把模式拆成 IP 地址的各部分再处理
                   std::vector<std::string> parts;
                   parts = split(&patterns[i][1], '.');
                   for (size_t j = 0; j < parts.size(); j++) {
@@ -99,7 +98,7 @@ void LegacyPage::LoadPrefs()
                     }
                   }
 
-                  // Pad out the address specification if required
+  // 需要的话把地址规格补齐
                   int addrBits = bits;
                   while (addrBits < 32) {
                     if (addrBits) strcat(pattern, ".");
@@ -107,19 +106,19 @@ void LegacyPage::LoadPrefs()
                     addrBits += 8;
                   }
 
-                  // Append the number of bits to match
+  // 追加要匹配的位数
                   char buf[4];
                   sprintf(buf, "/%d", bits);
                   strcat(pattern, buf);
 
-                  // Append this pattern to the Hosts value
+  // 把这个模式追加到 Hosts 值里
                   if (!newHosts.empty())
                     newHosts += ",";
                   newHosts += pattern;
                 }
               }
 
-              // Finally, save the Hosts value
+  // 最后把 Hosts 值存下来
               regKey.setString("Hosts", newHosts.c_str());
             } catch (std::exception&) {
               MsgBox(nullptr, _("Unable to convert AuthHosts setting to Hosts format."),
@@ -130,7 +129,7 @@ void LegacyPage::LoadPrefs()
           }
 
           regKey.setBool("LocalHost", winvnc3.getBool("LoopbackOnly", false));
-          // *** check AllowLoopback?
+  // *** 要不要检查 AllowLoopback？
 
           if (winvnc3.getBool("AuthRequired", true))
             regKey.setString("SecurityTypes", "VncAuth");
@@ -145,7 +144,7 @@ void LegacyPage::LoadPrefs()
         } catch(std::exception&) {
         }
 
-        // Open the local, default-user settings
+  // 打开本地默认用户的设置
         allowProperties = true;
         try {
           RegKey userKey;
@@ -156,7 +155,7 @@ void LegacyPage::LoadPrefs()
           vlog.error(_("Error reading default settings: %s"), e.what());
         }
 
-        // Open the local, user-specific settings
+  // 打开本地某个用户的设置
         if (userSettings && !username.empty()) {
           try {
             RegKey userKey;
@@ -167,7 +166,7 @@ void LegacyPage::LoadPrefs()
             vlog.error(_("Error reading local user settings: %s"), e.what());
           }
 
-          // Open the user's own settings
+  // 打开用户自己的设置
           if (allowProperties) {
             try {
               RegKey userKey;
@@ -180,7 +179,7 @@ void LegacyPage::LoadPrefs()
           }
         }
 
-        // Disable the Options menu item if appropriate
+  // 该隐藏的话就把「选项」菜单项禁用掉
         regKey.setBool("DisableOptions", !allowProperties);
       }
 
@@ -224,8 +223,8 @@ void LegacyPage::LoadPrefs()
 
         regKey.setBool("DisableLocalInputs", key.getBool("LocalInputsDisabled", false));
 
-        // *** ignore polling preferences
-        // PollUnderCursor, PollForeground, OnlyPollConsole, OnlyPollOnEvent
+  // *** 轮询相关的配置先忽略
+  // PollUnderCursor、PollForeground、OnlyPollConsole、OnlyPollOnEvent
         regKey.setBool("UseHooks", !key.getBool("PollFullScreen", false));
 
         if (key.isValue("AllowShutdown"))

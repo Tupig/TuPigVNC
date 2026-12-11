@@ -36,7 +36,7 @@ bool
 rfb::win32::IsSafeWM(HWND window, UINT msg, WPARAM wParam, LPARAM lParam) {
   bool result = true;
   switch (msg) {
-    // - UNSAFE MESSAGES
+  // - 不安全的消息
   case WM_TIMER:
     result = lParam == 0;
     break;

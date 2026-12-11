@@ -1,4 +1,4 @@
-// Used by vncconfig.rc
+// 供 vncconfig.rc 使用
 
 #include <rfb_win32/resource.h>
 
@@ -80,7 +80,7 @@
 #define ID_CLOSE                        40002
 #define ID_ABOUT                        40003
 
-// Next default values for new objects
+// 新对象的默认值
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS

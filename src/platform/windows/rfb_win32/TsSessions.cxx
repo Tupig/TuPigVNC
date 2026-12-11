@@ -56,13 +56,13 @@ namespace win32 {
     if (sessionId == (DWORD)-1)
       sessionId = mySessionId.id;
 
-    // Try to reconnect our session to the console
+  // 试着把我们的会话重新连到控制台
     ConsoleSessionId console;
     vlog.info(_("Console session is %lu"), console.id);
     if (!WTSConnectSession(sessionId, console.id, (PTSTR)"", 0))
       throw core::win32_error(_("Unable to connect session to Console"), GetLastError());
 
-    // Lock the newly connected session, for security
+  // 出于安全考虑，把刚连上的会话锁住
     LockWorkStation();
   }
 

@@ -68,18 +68,18 @@ void SDisplayCorePolling::setScreenRect(const Rect& screenRect_) {
 void SDisplayCorePolling::flushUpdates() {
   vlog.write(120, "flushUpdates");
 
-  // Check for window movement
+    // 检查窗口有没有移动
   while (copyrect.processEvent()) {}
 
   if (pollNextStrip) {
-    // Poll the next strip of the screen (in Screen coordinates)
+    // 轮询屏幕的下一块（按屏幕坐标）
     pollNextStrip = false;
     Rect pollrect = screenRect;
     if (pollNextY >= pollrect.br.y) {
-      // Yes.  Reset the counter and return
+    // 到边界了。计数清零，返回
       pollNextY = pollrect.tl.y;
     } else {
-      // No.  Poll the next section
+    // 还没到。轮询下一段
       pollrect.tl.y = pollNextY;
       pollNextY += pollIncrementY;
       if (pollrect.br.y > pollNextY)

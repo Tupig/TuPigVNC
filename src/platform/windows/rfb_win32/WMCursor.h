@@ -18,9 +18,9 @@
 
 // -=- WMCursor.h
 
-// WMCursor provides a single API through which the cursor state can be obtained
-// The underlying implementation will use either GetCursorInfo, or use the
-// wm_hooks library if GetCursorInfo is not available.
+// WMCursor 提供一个统一的 API 来取得光标状态。
+// 底层实现要么用 GetCursorInfo，要么在 GetCursorInfo 不可用时用
+// wm_hooks 库。
 
 #ifndef __RFB_WIN32_WM_CURSOR_H__
 #define __RFB_WIN32_WM_CURSOR_H__

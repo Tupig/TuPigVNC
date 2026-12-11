@@ -25,7 +25,7 @@
 namespace rfb {
   namespace win32 {
 
-    // Allocate and/or manage LocalAlloc memory.
+  // 分配和/或管理 LocalAlloc 内存。
     struct LocalMem {
       LocalMem(int size) : ptr(LocalAlloc(LMEM_FIXED, size)) {
         if (!ptr) throw core::win32_error("LocalAlloc", GetLastError());

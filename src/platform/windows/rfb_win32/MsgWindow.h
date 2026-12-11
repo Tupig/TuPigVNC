@@ -18,8 +18,7 @@
 
 // -=- MsgWindow.h
 
-// Base-class for any hidden message-handling windows used in the rfb::win32
-// implementation.
+// rfb::win32 实现里用到的各种「隐藏消息处理窗口」的基类。
 
 #ifndef __RFB_WIN32_MSG_WINDOW_H__
 #define __RFB_WIN32_MSG_WINDOW_H__

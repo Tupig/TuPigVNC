@@ -18,17 +18,14 @@
 
 // -=- WMShatter.h
 //
-// WMShatter provides the IsSafeWM routine, which returns true iff the
-// supplied window message is safe to pass to DispatchMessage, or to
-// process in the window procedure.
+// WMShatter 提供 IsSafeWM 例程：传进来的窗口消息能安全地交给
+// DispatchMessage、或者在窗口过程里处理，它才返回 true。
 //
-// This is only required, of course, to avoid so-called "shatter" attacks
-// to be made against the VNC server, which take advantage of the noddy
-// design of the Win32 window messaging system.
+// 当然，这么干纯粹是为了防「shatter 攻击」打到 VNC 服务端上——那种
+// 攻击专挑 Win32 窗口消息系统设计上的幼稚之处下手。
 //
-// The API here is designed to hopefully be future proof, so that if they
-// ever come up with a proper way to determine whether a message is safe
-// or not then it can just be reimplemented here...
+// 这里的 API 设计得尽量面向未来：万一哪天他们想出了正经办法来判断
+// 消息安不安全，直接在这儿重写实现就行……
 
 #ifndef __RFB_WIN32_SHATTER_H__
 #define __RFB_WIN32_SHATTER_H__

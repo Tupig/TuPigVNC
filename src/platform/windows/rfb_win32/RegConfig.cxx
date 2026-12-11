@@ -79,14 +79,14 @@ void RegConfig::loadRegistryConfig(RegKey& key) {
 void RegConfig::processEvent(HANDLE /*event*/) {
   vlog.debug("Registry changed");
 
-  // Reinstate the registry change notifications
+  // 把注册表变更通知重新挂上
   ResetEvent(event);
   key.awaitChange(true, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, event);
 
-  // Load settings
+  // 加载设置
   loadRegistryConfig(key);
 
-  // Notify the callback, if supplied
+  // 有回调的话就通知它
   if (callback)
     callback->regConfigChanged();
 }

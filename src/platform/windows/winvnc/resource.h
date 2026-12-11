@@ -1,6 +1,6 @@
 //{{NO_DEPENDENCIES}}
-// Microsoft Developer Studio generated include file.
-// Used by winvnc.rc
+// Microsoft Developer Studio 生成的包含文件。
+// 供 winvnc.rc 使用
 //
 #define IDR_MANIFEST                    1
 #define IDI_ICON                        101
@@ -41,7 +41,7 @@
 #define ID_OPTIONS                      40006
 #define ID_DISABLE_NEW_CLIENTS          40007
 
-// Next default values for new objects
+// 新对象的默认值
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS

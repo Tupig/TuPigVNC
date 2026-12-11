@@ -18,9 +18,9 @@
 
 // CurrentUser.h
 
-// Helper class providing the session's logged on username, if
-// a user is logged on.  Also allows processes running under
-// XP/2K3 etc to masquerade as the logged on user for security
+// 辅助类：给出现在这个会话登录的用户名（如果有用户登录的话）。
+// 还让跑在 XP/2K3 等系统下的进程能冒充登录用户，用于安全相关的
+// 操作。
 // purposes
 
 #ifndef __RFB_WIN32_CURRENT_USER_H__
@@ -36,14 +36,13 @@ namespace rfb {
   namespace win32 {
 
     // CurrentUserToken
-    //   CurrentUserToken is a Handle containing the security token
+  // CurrentUserToken 是个句柄，里面装着安全令牌
     //   for the currently logged-on user, or null if no user is
     //   logged on.
     //
-    //   canImpersonate() tests whether there is a user token that is safe
-    //   to impersonate.
+  // canImpersonate() 测一下有没有可以安全冒充的用户令牌。
     //
-    //   noUserLoggedOn() tests whether there is *definitely* no user logged on.
+  // noUserLoggedOn() 测一下是不是**肯定**没有用户登录。
 
     struct CurrentUserToken : public Handle {
       CurrentUserToken();
@@ -52,11 +51,11 @@ namespace rfb {
     };
 
     // ImpersonateCurrentUser
-    //   Throws an exception on failure.
-    //   Succeeds (trivially) if process is not running as service.
-    //   Fails if CurrentUserToken is not valid.
-    //   Fails if cannot impersonate token.
-    //   Succeeds otherwise.
+    // 失败抛异常。
+    // 进程不是以服务身份跑的话（平凡地）成功。
+    // CurrentUserToken 无效就失败。
+    // 冒充不了令牌就失败。
+    // 其他情况成功。
 
     struct ImpersonateCurrentUser {
       ImpersonateCurrentUser();
@@ -65,15 +64,15 @@ namespace rfb {
     };
 
     // UserName
-    //   Returns the name of the user the thread is currently running as.
-    //   Raises a SystemException in case of error.
+  // 返回线程当前以哪个用户的身份跑。
+  // 出错抛 SystemException。
 
     struct UserName : public std::string {
       UserName();
     };
 
     // UserSID
-    //   Returns the SID of the currently logged-on user (i.e. the session user)
+  // 返回当前登录用户（也就是会话用户）的 SID
 
     struct UserSID : public Sid {
       UserSID();

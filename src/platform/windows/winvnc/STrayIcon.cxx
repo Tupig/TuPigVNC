@@ -110,10 +110,10 @@ public:
           HMENU trayMenu = GetSubMenu(menu, 0);
 
 
-          // Default item is Options, if available, or About if not
+  // 默认项是「选项」，没有的话就是「关于」
           SetMenuDefaultItem(trayMenu, ID_CONTR0L_PANEL, FALSE);
           
-          // Enable/disable options as required
+  // 按需要启用/禁用各选项
           EnableMenuItem(trayMenu, ID_OPTIONS, (!allowOptions ? MF_GRAYED : MF_ENABLED) | MF_BYCOMMAND);
           EnableMenuItem(trayMenu, ID_CONNECT, (!userKnown ? MF_GRAYED : MF_ENABLED) | MF_BYCOMMAND);
           EnableMenuItem(trayMenu, ID_CLOSE, (!allowClose ? MF_GRAYED : MF_ENABLED) | MF_BYCOMMAND);
@@ -121,12 +121,11 @@ public:
           thread.server.getClientsInfo(&LCInfo);
           CheckMenuItem(trayMenu, ID_DISABLE_NEW_CLIENTS, (LCInfo.getDisable() ? MF_CHECKED : MF_UNCHECKED) | MF_BYCOMMAND);
 
-          // SetForegroundWindow is required, otherwise Windows ignores the
-          // TrackPopupMenu because the window isn't the foreground one, on
-          // some older Windows versions...
+  // SetForegroundWindow 是必须的，否则某些老版本 Windows 上会
+  // 因为窗口不是前台窗口而忽略 TrackPopupMenu……
           SetForegroundWindow(getHandle());
 
-          // Display the menu
+  // 显示菜单
           POINT pos;
           GetCursorPos(&pos);
           TrackPopupMenu(trayMenu, 0, pos.x, pos.y, 0, getHandle(), nullptr);
@@ -136,7 +135,7 @@ public:
         return 0;
       }
     
-      // Handle tray icon menu commands
+  // 处理托盘图标菜单命令
     case WM_COMMAND:
       switch (LOWORD(wParam)) {
       case ID_CONTR0L_PANEL:
@@ -179,7 +178,7 @@ public:
       }
       return 0;
 
-      // Handle commands send by other processes
+  // 处理其他进程发来的命令
     case WM_COPYDATA:
       {
         COPYDATASTRUCT* command = (COPYDATASTRUCT*)lParam;

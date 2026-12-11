@@ -16,9 +16,8 @@
  * USA.
  */
 
-// DeviceContext base class, wrapping Windows HDC, plus some
-// helper classes tailored to particular types of DC, such as
-// window and device DCs.
+// DeviceContext 基类，包了一层 Windows HDC，还带了几个针对特定 DC
+// 类型（比如窗口 DC 和设备 DC）的辅助类。
 
 #ifndef __RFB_WIN32_DEVICECONTEXT_H__
 #define __RFB_WIN32_DEVICECONTEXT_H__
@@ -33,8 +32,7 @@ namespace rfb {
 
   namespace win32 {
 
-    // Base class, providing methods to get the bounding (clip) box,
-    // and the pixel format, and access to the HDC itself.
+  // 基类，提供取包围（裁剪）框、取像素格式、以及访问 HDC 本身的方法。
     class DeviceContext {
     public:
       DeviceContext() : dc(nullptr) {}
@@ -55,7 +53,7 @@ namespace rfb {
       ~DeviceDC();
     };
 
-    // Get a DC for a particular window's client area.
+  // 取某个窗口客户区的 DC。
     class WindowDC : public DeviceContext {
     public:
       WindowDC(HWND wnd);
@@ -64,15 +62,15 @@ namespace rfb {
       HWND hwnd;
     };
 
-    // Create a new DC, compatible with an existing one.
+  // 新建一个跟现有 DC 兼容的 DC。
     class CompatibleDC : public DeviceContext {
     public:
       CompatibleDC(HDC existing);
       virtual ~CompatibleDC();
     };
 
-    // Create a new DC, compatible with an existing one, and
-    // select the specified bitmap into it.
+  // 新建一个跟现有 DC 兼容的 DC，
+  // 并把指定位图选进去。
     class BitmapDC : public CompatibleDC {
     public:
       BitmapDC(HDC hdc, HBITMAP hbitmap);

@@ -18,8 +18,8 @@
 #ifndef WINVNCCONF_CONNECTIONS
 #define WINVNCCONF_CONNECTIONS
 
-// FIXME: The implementation should be moved to Connections.cxx so we
-//        don't have all of these #includes polluting everything
+// FIXME: 实现应该挪到 Connections.cxx 里去，
+// 免得这么一堆 #include 污染得到处都是
 
 #include <vector>
 

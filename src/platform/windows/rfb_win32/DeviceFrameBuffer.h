@@ -18,10 +18,10 @@
 
 // -=- DeviceFrameBuffer.h
 //
-// The DeviceFrameBuffer class encapsulates the pixel data of a supplied
-// Device Context Handle (HDC)
+// DeviceFrameBuffer 类把「给定设备上下文句柄（HDC）」的像素数据
+// 封装起来
 
-// *** THIS INTERFACE NEEDS TIDYING TO SEPARATE COORDINATE SYSTEMS BETTER ***
+// *** 这个接口得整理一下，把不同的坐标系分清楚
 
 #ifndef __RFB_WIN32_DEVICE_FRAME_BUFFER_H__
 #define __RFB_WIN32_DEVICE_FRAME_BUFFER_H__
@@ -44,49 +44,44 @@ namespace rfb {
 
     // -=- DeviceFrameBuffer interface
 
-    // DeviceFrameBuffer is passed an HDC referring to a window or to
-    // the entire display.  It may also be passed a rectangle specifying
-    // the Device-relative coordinates of the actual rectangle to treat
-    // as the desktop.
+// 构造 DeviceFrameBuffer 时传一个 HDC，它指向某个窗口或整个显示。
+// 还可以传一个矩形，指定「设备相对坐标」里哪块才是要当成桌面的
+// 实际矩形。
 
-    // Coordinate systems start getting really annoying here.  There are
-    // three different "origins" to which coordinates might be relative:
-    //
-    // Desktop - VNC coordinates, top-left always (0,0)
-    // Device - DC coordinates.  Top-left *usually (0,0) but could be other.
-    // Window - coordinates relative to the specified sub-rectangle within
-    //          the supplied DC.
-    // Screen - Coordinates relative to the entire Windows virtual screen.
-    //          The virtual screen includes all monitors that are part of
-    //          the Windows desktop.
+// 坐标系的坑到这儿就开始烦人了。坐标可能有三种不同的「原点」：
+//
+// Desktop - VNC 坐标，左上角永远是 (0,0)
+// Device - 设备上下文坐标。左上角**通常**是 (0,0)，但也可能是别的。
+// Window - 相对于所给 DC 里指定子矩形的坐标。
+// Screen - 相对于整个 Windows 虚拟屏幕的坐标。虚拟屏幕包含所有
+//          属于 Windows 桌面的显示器。
 
-    // The data member is made to point to an internal mirror of the
-    // current display data.  Individual rectangles or regions of the
-    // buffer can be brought up to date by calling the grab functions.
+// data 成员指向当前显示数据的内部镜像。调 grab 系列函数可以把
+// 缓冲里单独的矩形或区域刷新到最新。
 
     class DeviceFrameBuffer : public DIBSectionBuffer {
     public:
       DeviceFrameBuffer(HDC deviceContext, const core::Rect& area_={});
       virtual ~DeviceFrameBuffer();
 
-      // - FrameBuffer overrides
+    // - FrameBuffer 的覆写
 
       virtual void grabRect(const core::Rect& rect);
       void grabRegion(const core::Region& region) override;
 
-      // - DeviceFrameBuffer specific methods
+    // - DeviceFrameBuffer 专有方法
 
       void setCursor(HCURSOR c, VNCServer* server);
 
-      // Set whether grabRect should ignore errors or throw exceptions
-      // Only set this if you are sure you'll capture the errors some other way!
+    // 设 grabRect 出错时该忽略还是抛异常。
+    // 只有确定你会用别的方式捕获错误时才这么设！
       void setIgnoreGrabErrors(bool ie) {ignoreGrabErrors=ie;}
       
       static core::BoolParameter useCaptureBlt;
 
     protected:
-      // Translate supplied Desktop coordinates into Device-relative coordinates
-      // This translation may have been affected at start-time by the supplied sub-rect.
+    // 把给的桌面坐标翻译成设备相对坐标。
+    // 这个平移可能受启动时传入的子矩形影响。
       core::Point desktopToDevice(const core::Point p) const {return p.translate(deviceCoords.tl);}
 
       HDC device;

@@ -19,7 +19,7 @@
 
 // -=- Dialog.cxx
 
-// Base-class for any Dialog classes we might require
+// 我们可能用到的各种 Dialog 类的基类
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
@@ -215,7 +215,7 @@ PropSheet::~PropSheet() {
 }
 
 
-// For some reason, DLGTEMPLATEEX isn't defined in the Windows headers - go figure...
+// 不知为何 Windows 头文件里没定义 DLGTEMPLATEEX——去他的……
 struct DLGTEMPLATEEX {
   WORD dlgVer;
   WORD signature;
@@ -231,8 +231,8 @@ struct DLGTEMPLATEEX {
 
 static int CALLBACK removeCtxtHelp(HWND /*hwnd*/, UINT message, LPARAM lParam) {
   if (message == PSCB_PRECREATE) {
-    // Remove the context-help style, to remove the titlebar ? button
-    // *** Nasty hack to cope with new & old dialog template formats...
+  // 去掉上下文帮助样式，好去掉标题栏上的 ? 按钮
+  // *** 为了兼容新旧两种对话框模板格式，搞了个恶心的 hack……
     if (((DLGTEMPLATEEX*)lParam)->signature == 0xffff)
       ((DLGTEMPLATEEX*)lParam)->style &= ~DS_CONTEXTHELP;
     else
@@ -249,7 +249,7 @@ bool PropSheet::showPropSheet(HWND owner_, bool showApply, bool showCtxtHelp, bo
 
   HPROPSHEETPAGE* hpages = new HPROPSHEETPAGE[count];
   try {
-    // Create the PropertSheet page GDI objects.
+  // 创建属性页的 GDI 对象。
     std::list<PropSheetPage*>::iterator pspi;
     int i = 0;
     for (pspi=pages.begin(); pspi!=pages.end(); pspi++) {
@@ -258,7 +258,7 @@ bool PropSheet::showPropSheet(HWND owner_, bool showApply, bool showCtxtHelp, bo
       i++;
     }
  
-    // Initialise and create the PropertySheet itself
+  // 初始化并创建属性表本身
     PROPSHEETHEADER header;
     header.dwSize = sizeof(PROPSHEETHEADER); // Requires comctl32.dll 4.71 or greater, ie IE 4 or later
     header.dwFlags = PSH_MODELESS | (showApply ? 0 : PSH_NOAPPLYNOW) | (showCtxtHelp ? 0 : PSH_USECALLBACK);
@@ -317,7 +317,7 @@ bool PropSheet::showPropSheet(HWND owner_, bool showApply, bool showCtxtHelp, bo
       try {
         if (owner_)
           EnableWindow(owner_, FALSE);
-        // Run the PropertySheet
+  // 跑属性表
         MSG msg;
         while (GetMessage(&msg, nullptr, 0, 0)) {
           if (!PropSheet_IsDialogMessage(handle, &msg))
@@ -342,7 +342,7 @@ bool PropSheet::showPropSheet(HWND owner_, bool showApply, bool showCtxtHelp, bo
     handle = nullptr;
     alreadyShowing = false;
 
-    // Clear up the pages' GDI objects
+  // 清理各页面的 GDI 对象
     for (pspi=pages.begin(); pspi!=pages.end(); pspi++)
       (*pspi)->setPropSheet(nullptr);
     delete [] hpages; hpages = nullptr;

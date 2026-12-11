@@ -18,9 +18,8 @@
 
 // -=- Service.h
 //
-// Win32 service-mode code.
-// Derive your service from this code and let it handle the annoying Win32
-// service API.
+// Win32 服务模式代码。
+// 从这段代码派生出你的服务，让它去处理那些烦人的 Win32 服务 API。
 
 #ifndef __RFB_WIN32_SERVICE_H__
 #define __RFB_WIN32_SERVICE_H__
@@ -35,7 +34,7 @@ namespace rfb {
     // -=- Service
     //
 
-    // Application base-class for services.
+  // 服务的应用基类。
 
     class Service {
     public:
@@ -49,21 +48,21 @@ namespace rfb {
       void setStatus(DWORD status);
       void setStatus();
 
-      // - Start the service, having initialised it
+  // - 初始化完之后启动服务
       void start();
 
-      // - Service main procedure - override to implement a service
+  // - 服务主过程——覆写它来实现服务
       virtual DWORD serviceMain(int argc, char* argv[]) = 0;
 
-      // - Service control notifications
+  // - 服务控制通知
 
-      // To get notified when the OS is shutting down
+  // 操作系统要关机时收到通知
       virtual void osShuttingDown() {};
 
-      // To get notified when the service parameters change
+  // 服务参数变化时收到通知
       virtual void readParams() {};
 
-      // To cause the serviceMain() routine to return
+  // 让 serviceMain() 例程返回
       virtual void stop() {};
 
     public:
@@ -95,9 +94,8 @@ namespace rfb {
     bool initEventLogLogger(const char* srcname);
 
     // -=- Routines to register/unregister the service
-    //     These routines also take care of registering the required
-    //     event source information, etc.
-    // *** should really accept char argv
+  // 这些例程还负责登记所需的事件源信息等等。
+  // *** 真该接受 char 型 argv
 
     bool registerService(const char* name, const char* display,
                          const char* desc, int argc, char** argv);

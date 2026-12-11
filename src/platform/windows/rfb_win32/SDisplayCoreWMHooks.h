@@ -18,13 +18,10 @@
 
 // -=- SDisplayCoreWMHooks.h
 //
-// SDisplayCore implementation that uses WMHooks to capture changes to
-// the display.
-// Whenever changes are detected, the SDisplay's updateEvent is signalled,
-// so that it can perform housekeeping tasks (like ensuring the currently
-// active desktop is the correct one), before flushing changes from the
-// Core to the VNC Server.  The SDisplay will clip the changes before they
-// reach the VNC Server.
+// SDisplayCore 的一种实现：用 WMHooks 抓取显示上的变化。
+// 一检测到变化就通知 SDisplay 的 updateEvent，这样它就能先做些
+// 杂活（比如确认当前活跃桌面是对的），然后再把变化从 Core 冲给
+// VNC 服务端。变化到 VNC 服务端之前，SDisplay 会先裁剪一遍。
 
 
 #ifndef __RFB_SDISPLAY_CORE_WMHOOKS_H__
@@ -42,17 +39,17 @@ namespace rfb {
       SDisplayCoreWMHooks(SDisplay* display, UpdateTracker* ut);
       ~SDisplayCoreWMHooks();
 
-      // - Called by SDisplay to flush updates to the specified tracker
+  // - 由 SDisplay 调用来把更新冲给指定的跟踪器
       void flushUpdates() override;
 
       const char* methodName() const override { return "VNC Hooks"; }
 
     protected:
-      // - MsgWindow overrides
-      //   processMessage is used to service the cursor & polling timers
+  // - MsgWindow 的覆写
+  // processMessage 用来服务光标定时器和轮询定时器
       LRESULT processMessage(UINT msg, WPARAM wParam, LPARAM lParam) override;
 
-      // - Hooking subcomponents used to track the desktop state
+  // - 用来跟踪桌面状态的钩子子组件
       WMHooks hooks;
       WMPoller poller;
       IntervalTimer cursorTimer;

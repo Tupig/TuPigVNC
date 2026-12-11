@@ -26,15 +26,14 @@
 namespace rfb {
   namespace win32 {
 
-    // Define rfb::win32::AppName somewhere in the application.
-    // The MsgBox function will use the specified application name
-    // as the prefix for the message box title.
-    // Message box titles are based on the (standard Win32) flags
-    // passed to the MsgBox helper function.
+// 在应用的某个地方定义 rfb::win32::AppName。
+// MsgBox 函数会把指定的应用名当成消息框标题的前缀。
+// 消息框标题（基于标准 Win32 的）取决于传给 MsgBox 辅助函数的
+// 那些标志。
 
     extern const char* AppName;
 
-    // Wrapper around Win32 MessageBox()
+// 包了一层 Win32 MessageBox()
     static int MsgBox(HWND parent, const char* msg, UINT flags) {
       const char* msgType = nullptr;
       UINT tflags = flags & 0x70;

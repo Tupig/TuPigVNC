@@ -19,8 +19,7 @@
 
 // -=- RegConfig.h
 
-// Class which monitors the registry and reads in the registry settings
-// whenever they change, or are added or removed.
+// 监控注册表的类：设置一变、或者被添加/删除，就把注册表设置读进来。
 
 #ifndef __RFB_WIN32_DIALOG_H__
 #define __RFB_WIN32_DIALOG_H__
@@ -35,10 +34,9 @@ namespace rfb {
 
   namespace win32 {
 
-    // Dialog - A simple Win32 Dialog box.  A derived class of Dialog overrides the
-    // initDialog(), command() and ok() methods to take appropriate action.  A
-    // simple dialog box can be displayed by creating a Dialog object and calling
-    // show().
+    // Dialog - 一个简单的 Win32 对话框。派生类覆写 initDialog()、
+    // command() 和 ok() 来做具体的事。建个 Dialog 对象、调 show()
+    // 就能弹出个简单对话框。
 
     class Dialog {
     public:
@@ -46,46 +44,42 @@ namespace rfb {
       Dialog(HINSTANCE inst);
       virtual ~Dialog();
 
-      // showDialog() displays the dialog box.  It returns when it has been dismissed,
-      // returning true if "OK" was pressed, false otherwise.  The resource
-      // argument identifies the dialog resource (often a MAKEINTRESOURCE macro
-      // expansion), and owner is an optional window handle - the corresponding
-      // window is disabled while the dialog box is displayed.
+      // showDialog() 显示对话框。它会在对话框被关掉时返回，按下
+      // 「确定」返回 true，否则返回 false。resource 参数指定对话框
+      // 资源（通常是 MAKEINTRESOURCE 宏展开），owner 是可选的窗口
+      // 句柄——对话框显示期间，对应窗口会被禁用。
 
       bool showDialog(const char* resource, HWND owner=nullptr);
 
-      // initDialog() is called upon receipt of the WM_INITDIALOG message.
+      // 收到 WM_INITDIALOG 消息时调 initDialog()。
 
       virtual void initDialog() {}
 
-      // onCommand() is called upon receipt of a WM_COMMAND message item other than IDOK
-      // or IDCANCEL.  It should return true if the command has been handled.
+      // 收到除 IDOK 或 IDCANCEL 之外的 WM_COMMAND 消息项时调
+      // onCommand()。命令处理了就返回 true。
 
       virtual bool onCommand(int /*item*/, int /*cmd*/) { return false; }
 
-      // onHelp() is called upon receipt of a WM_MENU message.  This indicates that
-      // context-specific help should be displayed, for a dialog control, for example.
-      // It should return true if the command has been handled.
+      // 收到 WM_MENU 消息时调 onHelp()。这表示该显示上下文相关的
+      // 帮助了，比如某个对话框控件的帮助。命令处理了就返回 true。
 
       virtual bool onHelp(int /*item*/) { return false; }
 
-      // onOk() is called when the OK button is pressed.  The hwnd argument is the
-      // dialog box's window handle.
+      // 按下「确定」按钮时调 onOk()。hwnd 参数是对话框的窗口句柄。
 
       virtual bool onOk() { return true; }
 
-      // Read the states of items
+      // 读控件的状态
       bool isItemChecked(int id);
       int getItemInt(int id);
       const char *getItemString(int id);
       
-      // Set the states of items
+      // 设控件的状态
       void setItemChecked(int id, bool state);
       void setItemInt(int id, int value);
       void setItemString(int id, const char* s);
 
-      // enableItem is used to grey out an item, making it inaccessible, or to
-      // re-enable it.
+      // enableItem 用来把控件置灰（让它点不了），或者重新启用。
       void enableItem(int id, bool state);
 
     protected:
@@ -97,10 +91,9 @@ namespace rfb {
       bool alreadyShowing;
     };
 
-    // PropertySheetPage 
-    // Class used to define property pages within a PropertySheet.
-    // Each page is associated with a particular dialog resource, indicated by
-    // the "id" parameter supplied to the constructor.
+    // PropertySheetPage
+    // 用来在 PropertySheet 里定义属性页的类。
+    // 每个页面都关联一个对话框资源，由传给构造函数的 "id" 参数指定。
 
     class PropSheetPage;
 
@@ -109,19 +102,19 @@ namespace rfb {
       PropSheet(HINSTANCE inst, const char* title, std::list<PropSheetPage*> pages, HICON icon=nullptr);
       virtual ~PropSheet();
 
-      // Display the PropertySheet
+      // 显示属性表
       bool showPropSheet(HWND owner, bool showApply = false, bool showCtxtHelp = false, bool capture=false);
       
-      // Calls initDialog again for each page that has already had it called.
-      // Note: If a page hasn't been seen yet, it won't have been called.
-      // Note: This must only be called while the property sheet is visible.
+      // 对每个已经调过 initDialog 的页面再调一次。
+      // 注意：还没显示过的页面不会被调。
+      // 注意：只能在属性表可见时调。
       void reInitPages();
 
-      // Calls onOk for each page that has had initDialog called, and returns
-      // false if any one of them returns false, or true otherwise.  ALL the
-      // onOk() methods will be called, even if one of them fails.
-      // Note: If a page hasn't been seen yet, it won't have been called.
-      // Note: This must only be called while the property sheet is visible.
+      // 对每个已经调过 initDialog 的页面调 onOk，只要有任何一个返回
+      // false 就返回 false，否则返回 true。**所有** onOk() 都会被调，
+      // 即使其中某个失败了。
+      // 注意：还没显示过的页面不会被调。
+      // 注意：只能在属性表可见时调。
       bool commitPages();
 
       friend class PropSheetPage;

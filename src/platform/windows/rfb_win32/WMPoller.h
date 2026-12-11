@@ -18,12 +18,10 @@
 
 // -=- WMPoller.h
 //
-// Polls the foreground window.  If the pollOnlyConsoles flag is set,
-// then checks the window class of the foreground window first and
-// only polls it if it's a console.
-// If the pollAllWindows flag is set then iterates through visible
-// windows, and polls the visible bits.  If pollOnlyConsoles is also
-// set then only visible parts of console windows will be polled.
+// 轮询前台窗口。pollOnlyConsoles 标志置上的话，
+// 先检查前台窗口的窗口类，只有是控制台才轮询它。
+// pollAllWindows 标志置上的话，就遍历可见窗口、轮询可见的部分。
+// pollOnlyConsoles 也置上的话，就只轮询控制台窗口的可见部分。
 
 #ifndef __RFB_WIN32_WM_POLLER_H__
 #define __RFB_WIN32_WM_POLLER_H__

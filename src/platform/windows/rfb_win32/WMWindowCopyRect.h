@@ -18,11 +18,9 @@
 
 // -=- WMWindowCopyRect.h
 //
-// Helper class which produces copyRect actions by monitoring the location
-// of the current foreground window.
-// Whenever processEvent is called, the foreground window's position is
-// recalculated and a copy event flushed to the supplied UpdateTracker
-// if appropriate.
+// 辅助类：通过监视当前前台窗口的位置来产生 copyRect 动作。
+// 每次调 processEvent 都会重新算一遍前台窗口的位置，合适的话
+// 就把拷贝事件冲给指定的 UpdateTracker。
 
 #ifndef __RFB_WIN32_WM_WINDOW_COPYRECT_H__
 #define __RFB_WIN32_WM_WINDOW_COPYRECT_H__

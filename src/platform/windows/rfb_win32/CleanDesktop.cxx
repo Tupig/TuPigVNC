@@ -44,7 +44,7 @@ static core::LogWriter vlog("CleanDesktop");
 
 struct ActiveDesktop {
   ActiveDesktop() : handle(nullptr) {
-    // - Contact Active Desktop
+  // - 联系活动桌面
     HRESULT result = CoCreateInstance(CLSID_ActiveDesktop, nullptr, CLSCTX_INPROC_SERVER,
                                       IID_IActiveDesktop, (PVOID*)&handle);
     if (result != S_OK)
@@ -56,7 +56,7 @@ struct ActiveDesktop {
   }
 
   // enableItem
-  //   enables or disables the Nth Active Desktop item
+// 启用或禁用第 N 个活动桌面项
   bool enableItem(int i, bool enable_) {
     COMPONENT item;
     memset(&item, 0, sizeof(item));
@@ -72,33 +72,33 @@ struct ActiveDesktop {
   }
   
   // enable
-  //   Attempts to enable/disable Active Desktop, returns true if the setting changed,
-  //   false otherwise.
-  //   If Active Desktop *can* be enabled/disabled then that is done.
-  //   If Active Desktop is always on (XP/2K3) then instead the individual items are
-  //   disabled, and true is returned to indicate that they need to be restored later.
+// 试着启用/禁用活动桌面。设置变了返回 true，
+// 否则返回 false。
+// 活动桌面**能**启用/禁用的话就直接做。
+// 活动桌面永远开着（XP/2K3）的话，改成禁用各个项，并返回 true
+// 表示以后需要恢复。
   bool enable(bool enable_) {
     bool modifyComponents = false;
 
     vlog.debug("ActiveDesktop::enable");
 
-    // - Firstly, try to disable Active Desktop entirely
+  // - 先试试整个禁掉活动桌面
     HRESULT hr;
     COMPONENTSOPT adOptions;
     memset(&adOptions, 0, sizeof(adOptions));
     adOptions.dwSize = sizeof(adOptions);
 
-    // Attempt to actually disable/enable AD
+  // 试着真正禁掉/启用 AD
     hr = handle->GetDesktopItemOptions(&adOptions, 0);
     if (hr == S_OK) {
-      // If Active Desktop is already in the desired state then return false (no change)
-      // NB: If AD is enabled AND restoreItems is set then we regard it as disabled...
+  // 活动桌面已经在想要的状态了，就返回 false（没变）
+  // 注意：如果 AD 启用了**并且** restoreItems 置上了，我们就当它是禁用状态……
       if (((adOptions.fActiveDesktop==0) && restoreItems.empty()) == (enable_==false))
         return false;
       adOptions.fActiveDesktop = enable_;
       hr = handle->SetDesktopItemOptions(&adOptions, 0);
     }
-    // Apply the change, then test whether it actually took effect
+  // 应用改动，然后测一下到底生效了没
     if (hr == S_OK)
       hr = handle->ApplyChanges(AD_APPLY_REFRESH);
     if (hr == S_OK)
@@ -111,15 +111,15 @@ struct ActiveDesktop {
     }
 
     if (enable_) {
-      // - We are re-enabling Active Desktop.  If there are components in restoreItems
-      //   then restore them!
+  // - 我们正在重新启用活动桌面。restoreItems 里有组件的话
+  //   就把它们恢复回去！
       std::set<int>::const_iterator i;
       for (i=restoreItems.begin(); i!=restoreItems.end(); i++) {
         enableItem(*i, true);
       }
       restoreItems.clear();
     } else if (modifyComponents) {
-      // - Disable all currently enabled items, and add the disabled ones to restoreItems
+  // - 禁用所有当前启用的项，把禁用的那些加进 restoreItems
       int itemCount = 0;
       hr = handle->GetDesktopItemCount(&itemCount, 0);
       if (hr != S_OK) {
@@ -132,7 +132,7 @@ struct ActiveDesktop {
       }
     }
 
-    // - Apply whatever changes we have made, but DON'T save them!
+  // - 应用我们做过的改动，但**别**保存！
     hr = handle->ApplyChanges(AD_APPLY_REFRESH);
     return hr == S_OK;
   }
@@ -239,7 +239,7 @@ void CleanDesktop::disableEffects() {
     } else {
       SysParamsInfo(SPI_SETUIEFFECTS, 0, (PVOID)FALSE, SPIF_SENDCHANGE);
 
-      // We *always* restore UI effects overall, since there is no Windows GUI to do it
+// UI 效果我们**总是**恢复，因为 Windows GUI 里没地方做这事
       uiEffects = TRUE;
     }
     restoreEffects = true;

@@ -18,8 +18,7 @@
 
 // Security.h
 
-// Wrapper classes for a few Windows NT security structures/functions
-// that are used by VNC
+// VNC 用到的一些 Windows NT 安全结构体/函数的包装类
 
 #ifndef __RFB_WIN32_SECURITY_H__
 #define __RFB_WIN32_SECURITY_H__
@@ -47,7 +46,7 @@ namespace rfb {
                      DWORD inherit=0);
     };
 
-    // Helper class for building access control lists
+  // 构建访问控制列表用的辅助类
     struct AccessEntries {
       AccessEntries();
       ~AccessEntries();
@@ -63,7 +62,7 @@ namespace rfb {
       int entry_count;
     };
 
-    // Helper class for handling SIDs
+  // 处理 SID 用的辅助类
     struct Sid : std::vector<uint8_t> {
       Sid() {}
       operator PSID() const {return (PSID)data();}
@@ -93,26 +92,26 @@ namespace rfb {
       FromToken(HANDLE h);
     };
 
-    // Helper class for handling & freeing ACLs
+  // 处理和释放 ACL 用的辅助类
     struct AccessControlList : public LocalMem {
       AccessControlList(int size) : LocalMem(size) {}
       AccessControlList(PACL acl_=nullptr) : LocalMem(acl_) {}
       operator PACL() {return (PACL)ptr;}
     };
 
-    // Create a new ACL based on supplied entries and, if supplied, existing ACL 
+  // 按给的条目（以及给的话，现有 ACL）新建一个 ACL
     PACL CreateACL(const AccessEntries& ae, PACL existing_acl=nullptr);
 
-    // Helper class for memory-management of self-relative SecurityDescriptors
+  // 自相对安全描述符的内存管理辅助类
     struct SecurityDescriptorPtr : LocalMem {
       SecurityDescriptorPtr(int size) : LocalMem(size) {}
       SecurityDescriptorPtr(PSECURITY_DESCRIPTOR sd_=nullptr) : LocalMem(sd_) {}
       PSECURITY_DESCRIPTOR takeSD() {return (PSECURITY_DESCRIPTOR)takePtr();}
     };
 
-    // Create a new self-relative Security Descriptor, owned by SYSTEM/Administrators,
-    //   with the supplied DACL and no SACL.  The returned value can be assigned
-    //   to a SecurityDescriptorPtr to be managed.
+    // 新建一个自相对安全描述符，所有者是 SYSTEM/Administrators，
+    // DACL 用给的、SACL 为空。返回值可以赋给 SecurityDescriptorPtr
+    // 来管理。
     PSECURITY_DESCRIPTOR CreateSdWithDacl(const PACL dacl);
 
   }

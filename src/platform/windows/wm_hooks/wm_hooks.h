@@ -18,10 +18,10 @@
 
 // -=- wm_hooks.h
 //
-// Window Message Hooks Dynamic Link library
+// 窗口消息钩子动态链接库
 //
-// This interface is used by the WMHooks class in rfb_win32 to hook the
-// windows on the desktop and receive notifications of changes in their
+// 这个接口给 rfb_win32 里的 WMHooks 类用，用来挂住桌面上的窗口，
+// 接收它们变化的通知。
 // state.
 
 #ifndef __WM_HOOKS_H__
@@ -47,22 +47,17 @@ extern "C"
   // -=- Display update hooks
   //
 
-  // - WM_Hooks_Install
-  // Add the current thread to the list of threads that will receive
-  // notifications of changes to the display.
-  // If thread is NULL then the entire display will be hooked.
-  // If thread is !NULL and then the specified
-  // thread will be hooked.
-  // Each thread may only register one hook at a time.
-  // The call will fail (return FALSE) if the thread already has hooks
-  // set, or if the hooks cannot be set, or some other error occurs.
+// - WM_Hooks_Install
+// 把当前线程加进「接收显示变化通知」的线程列表。
+// thread 为 NULL 表示挂整个显示。thread 非 NULL 表示只挂指定线程。
+// 每个线程同时只能注册一个钩子。
+// 线程已经挂了钩子、或者挂不上、或者别的错误，调用会失败（返回 FALSE）。
 
   DLLEXPORT BOOL WM_Hooks_Install(DWORD owner, DWORD thread);
 
-  // - WM_Hooks_Remove
-  // Removes any hook set by the current thread.
-  // The return indicates whether anything went wrong removing the hooks,
-  // that might cause problems later.
+// - WM_Hooks_Remove
+// 移除当前线程挂的钩子。
+// 返回值表示移除过程中有没有出岔子，出了的话以后可能有问题。
 
   DLLEXPORT BOOL WM_Hooks_Remove(DWORD owner);
 
@@ -70,13 +65,13 @@ extern "C"
   // -=- User input hooks
   //
 
-  // - WM_Hooks_EnableRealInputs
-  // If TRUE is passed, then "real" input is enabled, otherwise it is disabled.
+// - WM_Hooks_EnableRealInputs
+// 传 TRUE 启用「真实」输入，否则禁用。
 
   DLLEXPORT BOOL WM_Hooks_EnableRealInputs(BOOL pointer, BOOL keyboard);
 
-  // - WM_Hooks_EnableSynthInputs
-  // If TRUE is passed, then synthetic inputs are enabled, otherwise disabled.
+// - WM_Hooks_EnableSynthInputs
+// 传 TRUE 启用合成输入，否则禁用。
 
   DLLEXPORT BOOL WM_Hooks_EnableSynthInputs(BOOL pointer, BOOL keyboard);
 
@@ -84,15 +79,15 @@ extern "C"
   // -=- Cursor shape hooking
   //
 
-  // - WM_Hooks_EnableCursorShape
-  // If TRUE is passed, then hooks will produce notifications when cursor shape
+// - WM_Hooks_EnableCursorShape
+// 传 TRUE 的话，光标形状变化时钩子会发通知
   // changes.
 
   DLLEXPORT BOOL WM_Hooks_EnableCursorShape(BOOL enable);
 
 #ifdef _DEBUG
-  // - WM_Hooks_SetDiagnosticRange
-  // Select a range of messages that will be reported while hooks are active
+// - WM_Hooks_SetDiagnosticRange
+// 选一段消息范围，钩子活跃时报告这些消息
   DLLEXPORT void WM_Hooks_SetDiagnosticRange(UINT min, UINT max);
   DLLEXPORT UINT WM_Hooks_Diagnostic();
 #endif

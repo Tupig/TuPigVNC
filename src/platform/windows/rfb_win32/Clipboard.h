@@ -19,8 +19,7 @@
 
 // -=- Clipboard.h
 //
-// The Clipboard is used to set the system clipboard, and to get callbacks
-// when the system clipboard has changed.
+// Clipboard 用来设置系统剪贴板，并在系统剪贴板变化时收到回调。
 
 #ifndef __RFB_WIN32_CLIPBOARD_H__
 #define __RFB_WIN32_CLIPBOARD_H__
@@ -46,17 +45,17 @@ namespace rfb {
       Clipboard();
       ~Clipboard();
 
-      // - Set the notifier to use
+    // - 设置要用的通知器
       void setNotifier(Notifier* cbn) {notifier = cbn;}
 
-      // - Get the clipboard contents
+    // - 取剪贴板内容
       std::string getClipText();
 
-      // - Set the clipboard contents
+    // - 设置剪贴板内容
       void setClipText(const char* text);
 
     protected:
-      // - Internal MsgWindow callback
+    // - 内部 MsgWindow 回调
       LRESULT processMessage(UINT msg, WPARAM wParam, LPARAM lParam) override;
 
       Notifier* notifier;

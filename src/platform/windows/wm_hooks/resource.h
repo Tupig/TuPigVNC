@@ -1,9 +1,9 @@
 //{{NO_DEPENDENCIES}}
-// Microsoft Developer Studio generated include file.
-// Used by wm_hooks.rc
+// Microsoft Developer Studio 生成的包含文件。
+// 供 wm_hooks.rc 使用
 //
 
-// Next default values for new objects
+// 新对象的默认值
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS

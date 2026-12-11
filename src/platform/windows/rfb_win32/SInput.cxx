@@ -18,8 +18,7 @@
 
 // -=- SInput.cxx
 //
-// A number of routines that accept VNC input event data and perform
-// the appropriate actions under Win32
+// 一堆处理 VNC 输入事件数据、并在 Win32 上执行对应动作的例程
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
@@ -70,16 +69,15 @@ win32::SPointer::SPointer()
 void
 win32::SPointer::pointerEvent(const Point& pos, uint16_t buttonmask)
 {
-  // - We are specifying absolute coordinates
+  // - 我们用的是绝对坐标
   DWORD flags = MOUSEEVENTF_ABSOLUTE;
 
-  // - Has the pointer moved since the last event?
+  // - 上次事件之后指针动过吗？
   if (last_position != pos)
     flags |= MOUSEEVENTF_MOVE;
 
-  // - If the system swaps left and right mouse buttons then we must
-  //   swap them here to negate the effect, so that we do the actual
-  //   action we mean to do
+  // - 如果系统交换了鼠标左右键，我们得在这儿也交换回来，
+  // 这样实际做的才是我们想做的动作
   if (::GetSystemMetrics(SM_SWAPBUTTON)) {
     bool leftDown = buttonmask & 1;
     bool rightDown = buttonmask & 4;
@@ -110,16 +108,16 @@ win32::SPointer::pointerEvent(const Point& pos, uint16_t buttonmask)
 
   Rect primaryDisplay(0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN));
   if (primaryDisplay.contains(pos)) {
-    // mouse_event wants coordinates specified as a proportion of the
-    // primary display's size, scaled to the range 0 to 65535
+  // mouse_event 要的坐标是按主显示器尺寸比例算的，
+  // 缩放到 0 到 65535 的范围
     Point scaled;
     scaled.x = (pos.x * 65535) / (primaryDisplay.width()-1);
     scaled.y = (pos.y * 65535) / (primaryDisplay.height()-1);
     ::mouse_event(flags, scaled.x, scaled.y, data, 0);
   } else {
-    // The event lies outside the primary monitor.  Under Win2K, we can just use
-    // SendInput, which allows us to provide coordinates scaled to the virtual desktop.
-    // SendInput is available on all multi-monitor-aware platforms.
+  // 事件落在主显示器外面了。Win2K 下我们可以直接用 SendInput，
+  // 它能接受按虚拟桌面缩放的坐标。所有支持多显示器的平台都有
+  // SendInput。
     INPUT evt;
     evt.type = INPUT_MOUSE;
     Point vPos(pos.x-GetSystemMetrics(SM_XVIRTUALSCREEN),
@@ -146,8 +144,7 @@ BoolParameter rfb::win32::SKeyboard::rawKeyboard("RawKeyboard",
   _("Send keyboard events straight through and avoid mapping them to "
     "the current keyboard layout"), false);
 
-// The keysymToAscii table transforms a couple of awkward keysyms into their
-// ASCII equivalents.
+// keysymToAscii 表把几个难搞的 keysym 转成它们的 ASCII 等价物。
 struct  keysymToAscii_t {
   uint32_t keysym;
   uint8_t ascii;
@@ -232,8 +229,8 @@ latin1ToDeadChars_t latin1ToDeadChars[] = {
   { XK_otilde, XK_asciitilde, XK_o },
 };
 
-// doKeyboardEvent wraps the system keybd_event function and attempts to find
-// the appropriate scancode corresponding to the supplied virtual keycode.
+// doKeyboardEvent 包了一层系统 keybd_event，并试着找出跟给定虚拟
+// 键码对应的扫描码。
 
 inline void doKeyboardEvent(BYTE vkCode, DWORD flags) {
   vlog.debug("vkCode 0x%x flags 0x%lx", vkCode, flags);
@@ -261,8 +258,8 @@ inline void doScanCodeEvent(BYTE scancode, bool down) {
   vlog.debug("SendInput ScanCode: 0x%x Flags: 0x%lx %s", scancode,
              evt.ki.dwFlags, down ? "Down" : "Up");
 
-  // Windows has some bug where it doesn't look up scan code 0x45
-  // properly, so we need to help it out
+  // Windows 有个 bug，查扫描码 0x45 的时候不对，
+  // 所以得帮它一把
   if (evt.ki.wScan == 0x45) {
     evt.ki.dwFlags &= ~KEYEVENTF_SCANCODE;
     if (evt.ki.dwFlags & KEYEVENTF_EXTENDEDKEY)
@@ -275,12 +272,10 @@ inline void doScanCodeEvent(BYTE scancode, bool down) {
     vlog.error("SendInput %lu", GetLastError());
 }
 
-// KeyStateModifier is a class which helps simplify generating a "fake" press
-// or release of shift, ctrl, alt, etc.  An instance of the class is created
-// for every key which may need to be pressed or released.  Then either press()
-// or release() may be called to make sure that the corresponding key is in the
-// right state.  The destructor of the class automatically reverts to the
-// previous state.
+// KeyStateModifier 这个类用来简化「假装按下或松开 shift、ctrl、alt
+// 等等」。每个可能需要按下或松开的键都建一个实例，然后调 press() 或
+// release() 保证对应键处于正确状态。类的析构函数会自动恢复成原来的
+// 状态。
 
 class KeyStateModifier {
 public:
@@ -313,8 +308,8 @@ public:
 };
 
 
-// doKeyEventWithModifiers() generates a key event having first "pressed" or
-// "released" the shift, ctrl or alt modifiers if necessary.
+// doKeyEventWithModifiers() 生成一个键事件，必要时先把 shift、ctrl
+// 或 alt 修饰键「按下」或「松开」。
 
 void doKeyEventWithModifiers(BYTE vkCode, BYTE modifierState, bool down)
 {
@@ -342,8 +337,8 @@ win32::SKeyboard::SKeyboard()
     extendedMap[keymap[i].keysym] = keymap[i].extended;
   }
 
-  // Find dead characters for the current keyboard layout
-  // XXX how could we handle the keyboard layout changing?
+  // 找出当前键盘布局的死键
+  // XXX 键盘布局切换了怎么办？
   BYTE keystate[256];
   memset(keystate, 0, 256);
   for (unsigned int j = 0; j < sizeof(latin1DeadChars); j++) {
@@ -369,19 +364,19 @@ win32::SKeyboard::SKeyboard()
 
 void win32::SKeyboard::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
 {
-  // If scan code is available use that directly as windows uses
-  // compatible scancodes
+  // 有扫描码就直接用扫描码，因为 Windows 用的是
+  // 兼容的扫描码
   if (keycode && rawKeyboard) {
-    // However NumLock incorrectly has the extended bit set
+  // 但 NumLock 的扩展位是错的
     if (keycode == 0x45)
       keycode = 0xc5;
 
-    // And Pause uses NumLock's proper code, except when Control is
+  // 而 Pause 用的是 NumLock 的正确码，除非按着 Control
     // also pressed (i.e. when it is generating Break)
     if ((keycode == 0xc6) && !(GetAsyncKeyState(VK_CONTROL) & 0x8000))
       keycode = 0x45;
 
-    // And PrintScreen uses a different code than Alt+PrintScreen (SysRq)
+  // 还有 PrintScreen 的码跟 Alt+PrintScreen（SysRq）不一样
     if ((keycode == 0x54) && !(GetAsyncKeyState(VK_MENU) & 0x8000))
       keycode = 0xb7;
 
@@ -407,11 +402,10 @@ void win32::SKeyboard::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
   if ((keysym >= 32 && keysym <= 126) ||
       (keysym >= 160 && keysym <= 255))
   {
-    // ordinary Latin-1 character
+      // 普通的 Latin-1 字符
 
     if (deadKeyAware) {
-      // Detect dead chars and generate the dead char followed by space so
-      // that we'll end up with the original char.
+      // 检测死键，生成「死键加空格」，这样结果就是原来的字符
       for (unsigned int i = 0; i < deadChars.size(); i++) {
         if (keysym == deadChars[i]) {
           SHORT dc = VkKeyScan(keysym);
@@ -433,7 +427,7 @@ void win32::SKeyboard::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
     SHORT s = VkKeyScan(keysym);
     if (s == -1) {
       if (down) {
-        // not a single keypress - try synthesizing dead chars.
+      // 不是单次按键——试试合成死键
         for (unsigned int j = 0;
              j < sizeof(latin1ToDeadChars) / sizeof(latin1ToDeadChars_t);
              j++) {
@@ -472,7 +466,7 @@ void win32::SKeyboard::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
 
   } else {
 
-    // see if it's a recognised keyboard key, otherwise ignore it
+  // 看是不是认得出的键盘键，认不出就忽略
 
     if (vkMap.find(keysym) == vkMap.end()) {
       vlog.info(_("Ignoring unknown keysym 0x%x"), keysym);

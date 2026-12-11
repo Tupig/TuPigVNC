@@ -18,9 +18,8 @@
 
 // -=- Win32Util.h
 
-// Miscellaneous but useful Win32 API utility functions & classes.
-// In particular, a set of classes which wrap GDI objects,
-// and some to handle palettes.
+// 杂七杂八但挺有用的 Win32 API 工具函数和类。
+// 特别是一组包 GDI 对象的类，还有一些处理调色板的。
 
 #ifndef __RFB_WIN32_GDIUTIL_H__
 #define __RFB_WIN32_GDIUTIL_H__
@@ -37,14 +36,13 @@ namespace rfb {
       char *buf;
     };
 
-    // Center the window to a rectangle, or to a parent window.
-    // Optionally, resize the window to lay within the rect or parent window
-    // If the parent window is NULL then the working area if the window's
-    // current monitor is used instead.
+  // 把窗口居中到某个矩形或父窗口上。
+  // 还可以顺便把窗口缩放到能放进矩形/父窗口里。
+  // 父窗口是 NULL 的话，改用窗口当前所在显示器的工作区。
     void centerWindow(HWND handle, const RECT& r);
     void centerWindow(HWND handle, HWND parent);
 
-    // resizeWindow resizes a window about its center
+  // resizeWindow 绕窗口中心缩放
     void resizeWindow(HWND handle, int width, int height);
 
   };

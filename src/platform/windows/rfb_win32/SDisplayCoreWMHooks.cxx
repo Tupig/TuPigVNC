@@ -66,15 +66,15 @@ LRESULT SDisplayCoreWMHooks::processMessage(UINT msg, WPARAM wParam, LPARAM lPar
 }
 
 void SDisplayCoreWMHooks::flushUpdates() {
-  // Poll any visible console windows
+    // 轮询所有可见的控制台窗口
   if (pollConsoles) {
     pollConsoles = false;
     poller.processEvent();
   }
 
-  // Check for updates from the hooks
+    // 从钩子取更新
   hooks.getUpdates(updateTracker);
 
-  // Check for updates from the polling Core
+    // 从轮询 Core 取更新
   SDisplayCorePolling::flushUpdates();
 }

@@ -41,7 +41,7 @@ rfb::win32::WMCopyRect::WMCopyRect() : ut(nullptr), fg_window(nullptr) {
 
 bool
 rfb::win32::WMCopyRect::processEvent() {
-  // See if the foreground window has moved
+  // 看看前台窗口动了没
   HWND window = GetForegroundWindow();
   if (window) {
     RECT wrect;
@@ -49,9 +49,9 @@ rfb::win32::WMCopyRect::processEvent() {
       Rect winrect(wrect.left, wrect.top, wrect.right, wrect.bottom);
       if (fg_window == window) {
         if (fg_window_rect.tl != winrect.tl && ut) {
-          // Window has moved - mark both the previous and new position as changed
-          // (we can't use add_copied() here because we aren't that properly synced
-          // with the actual state of the framebuffer)
+    // 窗口动了——把原位置和新位置都标记成已变更
+    // （这儿不能用 add_copied()，因为我们对帧缓冲的实际状态
+    // 没有同步得那么准）
           ut->add_changed(winrect);
           ut->add_changed(fg_window_rect);
         }

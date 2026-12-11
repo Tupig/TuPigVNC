@@ -18,8 +18,7 @@
 
 // -=- RegConfig.h
 
-// Class which monitors the registry and reads in the registry settings
-// whenever they change, or are added or removed.
+// 监控注册表的类：设置一变、或者被添加/删除，就把注册表设置读进来。
 
 #ifndef __RFB_WIN32_REG_CONFIG_H__
 #define __RFB_WIN32_REG_CONFIG_H__
@@ -39,11 +38,10 @@ namespace rfb {
       RegConfig(EventManager* em);
       ~RegConfig();
 
-      // Specify the registry key to read Configuration items from
+    // 指定从哪个注册表键读配置项
       bool setKey(const HKEY rootkey, const char* keyname);
 
-      // Support for a callback, run in the RegConfig host thread whenever
-      // the registry configuration changes
+    // 支持回调：注册表配置一变就在 RegConfig 宿主线程里跑
       class Callback {
       public:
         virtual ~Callback() {}
@@ -51,10 +49,10 @@ namespace rfb {
       };
       void setCallback(Callback* cb) { callback = cb; }
 
-      // Read entries from the specified key into the Configuration
+    // 把指定键里的条目读进 Configuration
       static void loadRegistryConfig(RegKey& key);
     protected:
-      // EventHandler interface and trigger event
+    // EventHandler 接口和触发事件
       void processEvent(HANDLE event) override;
 
       EventManager* eventMgr;
@@ -68,7 +66,7 @@ namespace rfb {
       RegConfigThread();
       ~RegConfigThread();
 
-      // Start the thread, reading from the specified key
+    // 启动线程，从指定的键读
       bool start(const HKEY rootkey, const char* keyname);
     protected:
       void worker();

@@ -24,7 +24,7 @@
 namespace rfb {
   namespace win32 {
 
-    // Get the computer name
+  // 取计算机名
     struct ComputerName {
       ComputerName() {
         ULONG namelength = MAX_COMPUTERNAME_LENGTH+1;

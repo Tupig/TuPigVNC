@@ -59,13 +59,13 @@ void LaunchProcess::start(HANDLE userToken, bool createConsole) {
 
   snprintf(desktopName, 256, "WinSta0\\%s", buf);
 
-  // - Create storage for the process startup information
+  // - 给进程启动信息分配存储
   STARTUPINFO sinfo;
   memset(&sinfo, 0, sizeof(sinfo));
   sinfo.cb = sizeof(sinfo);
   sinfo.lpDesktop = desktopName;
 
-  // - Concoct a suitable command-line
+  // - 拼一条合适的命令行
   std::string exePath;
   if (exeName.find('\\') == std::string::npos) {
     ModuleFileName filename;
@@ -77,10 +77,10 @@ void LaunchProcess::start(HANDLE userToken, bool createConsole) {
     exePath = exeName;
   }
 
-  // - Start the process
-  // Note: We specify the exe's precise path in the ApplicationName parameter,
-  //       AND include the name as the first part of the CommandLine parameter,
-  //       because CreateProcess doesn't make ApplicationName argv[0] in C programs.
+  // - 启动进程
+  // 注意：我们在 ApplicationName 参数里给了 exe 的精确路径，
+  // **同时**又把名字当成 CommandLine 的第一部分，因为 C 程序里
+  // CreateProcess 不会把 ApplicationName 当成 argv[0]。
   std::string cmdLine;
   cmdLine = (std::string)"\"" + exeName + "\" " + params;
   DWORD flags = createConsole ? CREATE_NEW_CONSOLE : CREATE_NO_WINDOW;
@@ -99,7 +99,7 @@ void LaunchProcess::start(HANDLE userToken, bool createConsole) {
   if (!success)
     throw core::win32_error("Unable to launch process", GetLastError());
 
-  // Wait for it to finish initialising
+  // 等它初始化完
   WaitForInputIdle(procInfo.hProcess, 15000);
 }
 

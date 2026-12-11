@@ -77,10 +77,10 @@ BOOL CALLBACK enumDesktops(LPTSTR lpszDesktop, LPARAM lParam) {
 
 CurrentUserToken::CurrentUserToken() {
   if (isServiceProcess()) {
-    // Try to get the user token using the Terminal Services APIs
+  // 试着用终端服务 API 拿到用户令牌
     WTSQueryUserToken(-1, &h);
   } else {
-    // Try to open the security token for the User-Mode process
+  // 试着打开用户模式进程的安全令牌
     if (!OpenProcessToken(GetCurrentProcess(), GENERIC_ALL, &h)) {
       DWORD err = GetLastError();
       if (err != ERROR_CALL_NOT_IMPLEMENTED)

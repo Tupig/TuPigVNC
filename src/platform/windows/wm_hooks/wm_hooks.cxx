@@ -18,7 +18,7 @@
 
 // -=- wm_hooks.cxx
 //
-// Window Message Hooks Dynamic Link library
+// 窗口消息钩子动态链接库
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
@@ -204,16 +204,16 @@ void ProcessWindowMessage(UINT msg, HWND wnd, WPARAM wParam, LPARAM /*lParam*/) 
     break;
 
 	case WM_PAINT:
-    // *** could improve this
+					// *** 这里还能改进
     NotifyWindowClientArea(wnd, msg);
     break;
 
-    // Handle pop-up menus appearing
+							// 处理弹出菜单出现
   case 482:
     NotifyWindow(wnd, 482);
     break;
 
-    // Handle pop-up menus having items selected
+							// 处理弹出菜单里选中了项
 	case 485:
 		{
 			HANDLE prop = GetProp(wnd, (LPCTSTR) (intptr_t) ATOM_Popup_Selection);
@@ -243,7 +243,7 @@ void ProcessWindowMessage(UINT msg, HWND wnd, WPARAM wParam, LPARAM /*lParam*/) 
 			HRGN region;
 			region = CreateRectRgn(0, 0, 0, 0);
 
-			// Get the affected region
+					// 取受影响的区域
 			if (GetUpdateRgn(hWnd, region, FALSE) != ERROR)
 			{
 				int buffsize;
@@ -251,13 +251,13 @@ void ProcessWindowMessage(UINT msg, HWND wnd, WPARAM wParam, LPARAM /*lParam*/) 
 				RGNDATA *buff;
 				POINT TopLeft;
 
-				// Get the top-left point of the client area
+					// 取客户区的左上角
 				TopLeft.x = 0;
 				TopLeft.y = 0;
 				if (!ClientToScreen(hWnd, &TopLeft))
 					break;
 
-				// Get the size of buffer required
+					// 取需要的缓冲大小
 				buffsize = GetRegionData(region, 0, 0);
 				if (buffsize != 0)
 				{
@@ -265,12 +265,12 @@ void ProcessWindowMessage(UINT msg, HWND wnd, WPARAM wParam, LPARAM /*lParam*/) 
 					if (buff == nullptr)
 						break;
 
-					// Now get the region data
+					// 现在取区域数据
 					if(GetRegionData(region, buffsize, buff))
 					{
 						for (x=0; x<(buff->rdh.nCount); x++)
 						{
-							// Obtain the rectangles from the list
+							// 从列表里取出各个矩形
 							RECT *urect = (RECT *) (((BYTE *) buff) + sizeof(RGNDATAHEADER) + (x * sizeof(RECT)));
 							SendDeferredUpdateRect(
 								hWnd,
@@ -286,7 +286,7 @@ void ProcessWindowMessage(UINT msg, HWND wnd, WPARAM wParam, LPARAM /*lParam*/) 
 				}
 			}
 
-			// Now free the region
+			// 现在把区域释放掉
 			if (region != nullptr)
 				DeleteObject(region);
 		}
@@ -331,7 +331,7 @@ LRESULT CALLBACK HookDialogMessage(int nCode, WPARAM wParam, LPARAM lParam) {
 // - WM_Hooks_Install
 
 BOOL WM_Hooks_Install(DWORD owner, DWORD thread) {
-  // - Are there already hooks set?
+	// - 已经挂过钩子了吗？
   if (hook_owner) {
     if (!PostThreadMessage(hook_owner, WM_HK_PingThread, 0, 0)) {
       WM_Hooks_Remove(hook_owner);
@@ -340,7 +340,7 @@ BOOL WM_Hooks_Install(DWORD owner, DWORD thread) {
     }
   }
 
-  // - Initialise the hooks
+	// - 初始化钩子
   hook_owner = owner;
   hook_target = thread;
 

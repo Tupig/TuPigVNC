@@ -39,14 +39,14 @@ namespace winvnc {
     rfb::SConnection* getConn() {return conn;}
     bool isAccepted() const {return approve;}
   protected:
-    // Thread methods
+  // 线程方法
     void worker();
 
     // Dialog methods (protected)
     void initDialog() override;
     BOOL dialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) override;
 
-    // Custom internal methods
+  // 自定的内部方法
     void setCountdownLabel();
 
     std::thread* thread;

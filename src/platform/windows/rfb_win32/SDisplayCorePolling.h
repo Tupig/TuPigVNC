@@ -18,10 +18,9 @@
 
 // -=- SDisplayCorePolling.h
 //
-// SDisplayCore implementation that simply polls the screen, in sections,
-// in order to detect changes.  This Core will signal the SDisplay's
-// updateEvent regularly, causing it to call the Core back to propagate
-// changes to the VNC Server.
+// SDisplayCore 的一种实现：就是分块轮询屏幕来检测变化。
+// 这个 Core 会定期通知 SDisplay 的 updateEvent，让它回调 Core，
+// 把变化传给 VNC 服务端。
 
 
 #ifndef __RFB_SDISPLAY_CORE_POLLING_H__
@@ -39,23 +38,23 @@ namespace rfb {
       SDisplayCorePolling(SDisplay* display, UpdateTracker* ut, int pollIntervalMs=50);
       ~SDisplayCorePolling();
 
-      // - Called by SDisplay to inform Core of the screen size
+  // - 由 SDisplay 调用来把屏幕尺寸告诉 Core
       void setScreenRect(const core::Rect& screenRect_) override;
 
-      // - Called by SDisplay to flush updates to the specified tracker
+  // - 由 SDisplay 调用来把更新冲给指定的跟踪器
       void flushUpdates() override;
 
       const char* methodName() const override { return "Polling"; }
 
     protected:
-      // - MsgWindow overrides
-      //   processMessage is used to service the cursor & polling timers
+  // - MsgWindow 的覆写
+  // processMessage 用来服务光标定时器和轮询定时器
       LRESULT processMessage(UINT msg, WPARAM wParam, LPARAM lParam) override;
 
-      // - Hooking subcomponents used to track the desktop state
+  // - 用来跟踪桌面状态的钩子子组件
       WMCopyRect copyrect;
 
-      // - Background full screen polling fields
+  // - 后台全屏轮询相关的字段
       IntervalTimer pollTimer;
       static const unsigned int pollTimerId;
       core::Rect screenRect;
@@ -64,7 +63,7 @@ namespace rfb {
       int pollIncrementY;
       bool pollNextStrip;
 
-      // - Handle back to the owning SDisplay, and to the UpdateTracker to flush to
+  // - 指回拥有它的 SDisplay 的句柄，以及要冲给谁（UpdateTracker）
       SDisplay* display;
       UpdateTracker* updateTracker;
     };

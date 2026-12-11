@@ -41,10 +41,10 @@ bool AboutDialog::showDialog() {
 }
 
 void AboutDialog::initDialog() {
-  // Set the build time field
+  // 设置编译时间字段
   SetWindowText(GetDlgItem(handle, BuildTime), BUILD_TIMESTAMP);
 
-  // Get our executable's version info
+  // 取我们可执行文件的版本信息
   FileVersionInfo verInfo;
 
   SetWindowText(GetDlgItem(handle, Version), verInfo.getVerString("ProductVersion"));

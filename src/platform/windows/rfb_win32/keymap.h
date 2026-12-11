@@ -16,15 +16,14 @@
  * USA.
  */
 
-// keymap.h - this file is shared between SInput.cxx and CKeyboard.cxx
+// keymap.h - 这个文件由 SInput.cxx 和 CKeyboard.cxx 共用
 //
-// Mapping of X keysyms to and from Windows VK codes.  Ordering here must be
-// such that when we look up a Windows VK code we get the preferred X keysym.
-// Going the other way there is no problem because an X keysym always maps to
-// exactly one Windows VK code.  This map only contain keys which are not the
-// normal keys for printable ASCII characters.  For example it does not contain
-// VK_SPACE (note that things like VK_ADD are for the plus key on the keypad,
-// not on the main keyboard).
+// X keysym 和 Windows VK 码之间的双向映射。这里的顺序有讲究：
+// 查 Windows VK 码时必须能拿到**首选**的那个 X keysym。反过来查没
+// 问题，因为一个 X keysym 永远只对应一个 Windows VK 码。
+// 这张表只包含「不是可打印 ASCII 字符的常规键」的那些键。比如它不
+// 包含 VK_SPACE（注意 VK_ADD 之类是键盘右边小键盘的加号，不是主
+// 键盘上的）。
 
 struct keymap_t {
   uint32_t keysym;
@@ -42,7 +41,7 @@ static keymap_t keymap[] = {
   { XK_Escape,           VK_ESCAPE, 0 },
   { XK_Delete,           VK_DELETE, 1 },
 
-  // Cursor control & motion
+// 光标控制与移动
 
   { XK_Home,             VK_HOME, 1 },
   { XK_Left,             VK_LEFT, 1 },
@@ -53,7 +52,7 @@ static keymap_t keymap[] = {
   { XK_Page_Down,        VK_NEXT, 1 },
   { XK_End,              VK_END, 1 },
 
-  // Misc functions
+// 杂项功能键
 
   { XK_Select,           VK_SELECT, 0 },
   { XK_Print,            VK_SNAPSHOT, 0 },
@@ -62,7 +61,7 @@ static keymap_t keymap[] = {
   { XK_Help,             VK_HELP, 0 },
   { XK_Break,            VK_CANCEL, 1 },
 
-  // Auxiliary Functions - must come before XK_KP_F1, etc
+// 辅助功能键——必须排在 XK_KP_F1 之类前面
 
   { XK_F1,               VK_F1, 0 },
   { XK_F2,               VK_F2, 0 },
@@ -89,7 +88,7 @@ static keymap_t keymap[] = {
   { XK_F23,              VK_F23, 0 },
   { XK_F24,              VK_F24, 0 },
 
-  // Keypad Functions, keypad numbers
+// 小键盘功能键、小键盘数字
 
   { XK_KP_Tab,           VK_TAB, 0 },
   { XK_KP_Enter,         VK_RETURN, 1 },
@@ -137,13 +136,13 @@ static keymap_t keymap[] = {
   { XK_Meta_L,           VK_MENU, 0 },
   { XK_Meta_R,           VK_MENU, 1 },
 
-  // Left & Right Windows keys & Windows Menu Key
+// 左右 Windows 键和 Windows 菜单键
 
   { XK_Super_L,          VK_LWIN, 0 },
   { XK_Super_R,          VK_RWIN, 0 },
   { XK_Menu,             VK_APPS, 0 },
 
-  // Japanese stuff - almost certainly wrong...
+// 日文相关——几乎肯定是错的……
 
   { XK_Kanji,            VK_KANJI, 0 },
   { XK_Kana_Shift,       VK_KANA, 0 },

@@ -1,4 +1,4 @@
-// ListViewControl.h: interface for the ListViewControl class.
+// ListViewControl.h：ListViewControl 类的接口。
 //
 //////////////////////////////////////////////////////////////////////
 

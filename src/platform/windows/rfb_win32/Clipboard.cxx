@@ -96,11 +96,11 @@ Clipboard::getClipText() {
   wchar_t* clipdata;
   std::string utf8;
 
-  // Open the clipboard
+  // 打开剪贴板
   if (!OpenClipboard(getHandle()))
     return nullptr;
 
-  // Get the clipboard data
+  // 取剪贴板数据
   cliphandle = GetClipboardData(CF_UNICODETEXT);
   if (!cliphandle) {
     CloseClipboard();
@@ -113,10 +113,10 @@ Clipboard::getClipText() {
     return nullptr;
   }
 
-  // Convert it to UTF-8
+  // 转成 UTF-8
   utf8 = utf16ToUTF8(clipdata);
 
-  // Release the buffer and close the clipboard
+  // 释放缓冲并关闭剪贴板
   GlobalUnlock(cliphandle);
   CloseClipboard();
 
@@ -129,26 +129,26 @@ Clipboard::setClipText(const char* text) {
 
   try {
 
-    // - Firstly, we must open the clipboard
+  // - 首先得打开剪贴板
     if (!OpenClipboard(getHandle()))
       throw core::win32_error(_("Unable to open clipboard"), GetLastError());
 
-    // - Convert the supplied clipboard text into UTF-16 format with CRLF
+  // - 把传进来的剪贴板文本转成 UTF-16，换行用 CRLF
     std::string filtered(convertCRLF(text));
     std::wstring utf16(utf8ToUTF16(filtered.c_str()));
 
-    // - Allocate global memory for the data
+  // - 给数据分配全局内存
     clip_handle = ::GlobalAlloc(GMEM_MOVEABLE, (utf16.size() + 1) * 2);
 
     wchar_t* data = (wchar_t*) GlobalLock(clip_handle);
     wcscpy(data, utf16.c_str());
     GlobalUnlock(clip_handle);
 
-    // - Next, we must clear out any existing data
+  // - 接着得把现有数据清掉
     if (!EmptyClipboard())
       throw core::win32_error(_("Unable to empty clipboard"), GetLastError());
 
-    // - Set the new clipboard data
+  // - 设好新的剪贴板数据
     if (!SetClipboardData(CF_UNICODETEXT, clip_handle))
       throw core::win32_error(_("Unable to set clipboard"), GetLastError());
     clip_handle = nullptr;
@@ -158,7 +158,7 @@ Clipboard::setClipText(const char* text) {
     vlog.debug("%s", e.what());
   }
 
-  // - Close the clipboard
+  // - 关闭剪贴板
   if (!CloseClipboard())
     vlog.debug("Unable to close Win32 clipboard: %lu", GetLastError());
   else

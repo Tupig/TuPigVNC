@@ -83,7 +83,7 @@ processParams(int argc, char* argv[]) {
 
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE /*prev*/, char* /*cmdLine*/, int /*cmdShow*/) {
 
-  // Configure debugging output
+  // 配置调试输出
 #ifdef _DEBUG
   AllocConsole();
   freopen("CONIN$","rb",stdin);
@@ -97,23 +97,23 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE /*prev*/, char* /*cmdLine*/, int /*
 
   try {
     try {
-      // Process command-line args
+  // 处理命令行参数
       int argc = __argc;
       char** argv = __argv;
       processParams(argc, argv);
 
-      /* *** Required if we wish to use IP address control
+  // *** 想用 IP 地址控件的话必须调这个
       INITCOMMONCONTROLSEX icce;
       icce.dwSize = sizeof(icce);
       icce.dwICC = ICC_INTERNET_CLASSES;
       InitCommonControlsEx(&icce);
       */
 
-      // Create the required configuration registry key
+  // 创建需要的配置注册表键
       RegKey rootKey;
       rootKey.createKey(configKey, "Software\\TuPigVNC\\WinVNC4");
   
-      // Override whatever security it already had (NT only)
+  // 覆盖它原有的安全设置（仅 NT）
       bool warnOnChangePassword = false;
       try {
         AccessEntries access;
@@ -126,11 +126,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE /*prev*/, char* /*cmdLine*/, int /*
           access.addEntry(userSID, KEY_ALL_ACCESS, GRANT_ACCESS);
         AccessControlList acl(CreateACL(access));
 
-        // Set the DACL, and don't allow the key to inherit its parent's DACL
+  // 设好 DACL，别让这个键继承父键的 DACL
         rootKey.setDACL(acl, false);
       } catch (core::win32_error& e) {
-        // Something weird happens on NT 4.0 SP5 but I can't reproduce it on other
-        // NT 4.0 service pack revisions.
+  // NT 4.0 SP5 上会出怪事，但别的 NT 4.0 服务包版本上
+  // 我复现不出来。
         if (e.err == ERROR_INVALID_PARAMETER) {
           MsgBox(nullptr,
                  _("Windows reported an error trying to secure the VNC "
@@ -139,17 +139,17 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE /*prev*/, char* /*cmdLine*/, int /*
                  MB_ICONWARNING | MB_OK);
         } else if (e.err != ERROR_CALL_NOT_IMPLEMENTED &&
                    e.err != ERROR_NOT_LOGGED_ON) {
-          // If the call is not implemented, ignore the error and continue
+  // 这个调用没实现的话，忽略错误继续
           throw;
         }
         warnOnChangePassword = true;
       }
 
-      // Start a RegConfig thread, to load in existing settings
+  // 起一个 RegConfig 线程，把现有设置读进来
       RegConfigThread config;
       config.start(configKey, "Software\\TuPigVNC\\WinVNC4");
 
-      // Build the dialog
+  // 构建对话框
       std::list<PropSheetPage*> pages;
       SecPage auth(rootKey); pages.push_back(&auth);
       auth.setWarnPasswdInsecure(warnOnChangePassword);
@@ -160,10 +160,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE /*prev*/, char* /*cmdLine*/, int /*
       HookingPage hooks(rootKey); pages.push_back(&hooks);
       LegacyPage legacy(rootKey, configKey == HKEY_CURRENT_USER); pages.push_back(&legacy);
 
-      // Load the default icon to use
+  // 加载要用的默认图标
       HICON icon = (HICON)LoadImage(inst, MAKEINTRESOURCE(IDI_ICON), IMAGE_ICON, 0, 0, LR_SHARED);
 
-      // Create the PropertySheet handler
+  // 创建属性表处理程序
       const char* propSheetTitle = _("VNC server properties (service-mode)");
       if (configKey == HKEY_CURRENT_USER)
         propSheetTitle = _("VNC server properties (user-mode)");

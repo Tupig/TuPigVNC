@@ -19,7 +19,7 @@
 
 // -=- DeviceFrameBuffer.cxx
 //
-// The DeviceFrameBuffer class encapsulates the pixel data of the system
+// DeviceFrameBuffer 类把系统显示的像素数据封装起来
 // display.
 
 #ifdef HAVE_CONFIG_H
@@ -56,7 +56,7 @@ DeviceFrameBuffer::DeviceFrameBuffer(HDC deviceContext, const Rect& wRect)
     ignoreGrabErrors(false)
 {
 
-  // -=- Firstly, let's check that the device has suitable capabilities
+  // -=- 先检查设备能力够不够
 
   int capabilities = GetDeviceCaps(device, RASTERCAPS);
   if (!(capabilities & RC_BITBLT)) {
@@ -73,17 +73,17 @@ DeviceFrameBuffer::DeviceFrameBuffer(HDC deviceContext, const Rect& wRect)
 
   // -=- Get the display dimensions and pixel format
 
-  // Get the display dimensions
+  // 取显示尺寸
   deviceCoords = DeviceContext::getClipBox(device);
   if (!wRect.is_empty())
     deviceCoords = wRect.translate(deviceCoords.tl);
   int w = deviceCoords.width();
   int h = deviceCoords.height();
 
-  // We can't handle uneven widths :(
+  // 宽度不是偶数的话我们处理不了 :(
   if (w % 2) w--;
 
-  // Configure the underlying DIB to match the device
+  // 把底层 DIB 配成跟设备一致
   initBuffer(DeviceContext::getPF(device), w, h);
 }
 
@@ -99,7 +99,7 @@ void
 DeviceFrameBuffer::grabRect(const Rect &rect) {
   BitmapDC tmpDC(device, bitmap);
 
-  // Map the rectangle coords from VNC Desktop-relative to device relative - usually (0,0)
+  // 把矩形坐标从「VNC 桌面相对」映射到「设备相对」——通常是 (0,0)
   Point src = desktopToDevice(rect.tl);
 
   if (!::BitBlt(tmpDC, rect.tl.x, rect.tl.y,
@@ -126,7 +126,7 @@ DeviceFrameBuffer::grabRegion(const Region &rgn) {
 
 void DeviceFrameBuffer::setCursor(HCURSOR hCursor, VNCServer* server)
 {
-  // - If hCursor is null then there is no cursor - clear the old one
+  // - hCursor 是空的话就是没有光标，把旧的清掉
 
   if (hCursor == nullptr) {
     server->setCursor(0, 0, {}, nullptr);
@@ -138,7 +138,7 @@ void DeviceFrameBuffer::setCursor(HCURSOR hCursor, VNCServer* server)
     int width, height;
     std::vector<uint8_t> buffer;
 
-    // - Get the size and other details about the cursor.
+  // - 取光标的尺寸和其他细节
 
     IconInfo iconInfo((HICON)hCursor);
 
@@ -160,7 +160,7 @@ void DeviceFrameBuffer::setCursor(HCURSOR hCursor, VNCServer* server)
     Point hotspot(iconInfo.xHotspot, iconInfo.yHotspot);
 
     if (iconInfo.hbmColor) {
-      // Colour cursor
+    // 彩色光标
 
       BITMAPV5HEADER bi;
       BitmapDC dc(device, iconInfo.hbmColor);
@@ -182,13 +182,13 @@ void DeviceFrameBuffer::setCursor(HCURSOR hCursor, VNCServer* server)
                      buffer.data(), (LPBITMAPINFO)&bi, DIB_RGB_COLORS))
         throw core::win32_error("GetDIBits", GetLastError());
 
-      // We may not get the RGBA order we want, so shuffle things around
+    // 拿到的 RGBA 顺序可能不是我们要的，得挪一下
       int ridx, gidx, bidx, aidx;
 
       ridx = __builtin_ffs(bi.bV5RedMask) / 8;
       gidx = __builtin_ffs(bi.bV5GreenMask) / 8;
       bidx = __builtin_ffs(bi.bV5BlueMask) / 8;
-      // Usually not set properly
+    // 通常没设对
       aidx = 6 - ridx - gidx - bidx;
 
       if ((bi.bV5RedMask != ((unsigned)0xff << ridx*8)) ||
@@ -233,27 +233,26 @@ void DeviceFrameBuffer::setCursor(HCURSOR hCursor, VNCServer* server)
           int bit = 7 - x % 8;
 
           if (!(andMask[byte_] & (1 << bit))) {
-            // Valid pixel, so make it opaque
+      // 有效像素，做成不透明
             rwbuffer[3] = 0xff;
 
-            // Black or white?
+      // 黑还是白？
             if (xorMask[byte_] & (1 << bit))
               rwbuffer[0] = rwbuffer[1] = rwbuffer[2] = 0xff;
             else
               rwbuffer[0] = rwbuffer[1] = rwbuffer[2] = 0;
           } else if (xorMask[byte_] & (1 << bit)) {
-            // Replace any XORed pixels with black, because RFB doesn't support
-            // XORing of cursors.  XORing is used for the I-beam cursor, which is most
-            // often used over a white background, but also sometimes over a black
-            // background.  We set the XOR'd pixels to black, then draw a white outline
-            // around the whole cursor.
+      // 把 XOR 过的像素都换成黑色，因为 RFB 不支持光标 XOR。
+      // XOR 是给 I 型光标用的，那种光标最常见于白色背景上，
+      // 但有时也出现在黑色背景上。我们把 XOR 过的像素设成黑色，
+      // 然后给整个光标描一圈白边。
 
             rwbuffer[0] = rwbuffer[1] = rwbuffer[2] = 0;
             rwbuffer[3] = 0xff;
 
             doOutline = true;
           } else {
-            // Transparent pixel
+      // 透明像素
             rwbuffer[0] = rwbuffer[1] = rwbuffer[2] = rwbuffer[3] = 0;
           }
 
@@ -264,33 +263,32 @@ void DeviceFrameBuffer::setCursor(HCURSOR hCursor, VNCServer* server)
       if (doOutline) {
         vlog.debug("Drawing cursor outline!");
 
-        // The buffer needs to be slightly larger to make sure there
-        // is room for the outline pixels
+  // 缓冲得稍微大一点，好给描边的像素留位置
         std::vector<uint8_t> outline((static_cast<size_t>(width) + 2)*(height + 2)*4);
         memset(outline.data(), 0, (static_cast<size_t>(width) + 2)*(height + 2)*4);
 
-        // Pass 1, outline everything
+  // 第一遍，给所有东西描边
         uint8_t* in = buffer.data();
         uint8_t* out = outline.data() + (width+2)*4 + 4;
         for (int y = 0; y < height; y++) {
           for (int x = 0; x < width; x++) {
-            // Visible pixel?
+    // 可见像素？
             if (in[3] > 0) {
-              // Outline above...
+    // 上面描边……
               memset(out - (width+2)*4 - 4, 0xff, 4 * 3);
-              // ...besides...
+    // ……旁边……
               memset(out - 4, 0xff, 4 * 3);
-              // ...and above
+    // ……再上面
               memset(out + (width+2)*4 - 4, 0xff, 4 * 3);
             }
             in += 4;
             out += 4;
           }
-          // outline is slightly larger
+    // 描边稍微大一圈
           out += 2*4;
         }
 
-        // Pass 2, overwrite with actual cursor
+  // 第二遍，用真正的光标盖上去
         in = buffer.data();
         out = outline.data() + (width+2)*4 + 4;
         for (int y = 0; y < height; y++) {

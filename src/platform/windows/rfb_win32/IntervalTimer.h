@@ -18,7 +18,7 @@
 
 // -=- IntervalTimer.h
 //
-// Simple wrapper for standard Win32 timers
+// 标准 Win32 定时器的简单包装
 
 #ifndef __RFB_WIN32_INTERVAL_TIMER_H__
 #define __RFB_WIN32_INTERVAL_TIMER_H__

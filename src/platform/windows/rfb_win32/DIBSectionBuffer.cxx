@@ -78,7 +78,7 @@ void DIBSectionBuffer::initBuffer(const PixelFormat& pf, int w, int h) {
     bi.mask.green = format.pixelFromRGB(0, (uint16_t)~0, 0);
     bi.mask.blue = format.pixelFromRGB(0, 0, (uint16_t)~0);
 
-    // Create a DIBSection to draw into
+  // 建一个 DIBSection 往里画
     if (device)
       new_bitmap = ::CreateDIBSection(device, (BITMAPINFO*)&bi.bmiHeader, iUsage,
                                       (void**)&new_data, nullptr, 0);
@@ -99,7 +99,7 @@ void DIBSectionBuffer::initBuffer(const PixelFormat& pf, int w, int h) {
   if (new_bitmap && bitmap) {
     vlog.debug("Preserving bitmap contents");
 
-    // Copy the contents across
+  // 把内容拷过去
     if (device) {
       BitmapDC src_dev(device, bitmap);
       BitmapDC dest_dev(device, new_bitmap);
@@ -113,7 +113,7 @@ void DIBSectionBuffer::initBuffer(const PixelFormat& pf, int w, int h) {
   }
   
   if (bitmap) {
-    // Delete the old bitmap
+  // 删掉旧的位图
     DeleteObject(bitmap);
     bitmap = nullptr;
     setBuffer(0, 0, nullptr, 0);
@@ -125,16 +125,16 @@ void DIBSectionBuffer::initBuffer(const PixelFormat& pf, int w, int h) {
     int redShift, greenShift, blueShift;
     int new_stride;
 
-    // Set up the new bitmap
+  // 把新位图设好
     bitmap = new_bitmap;
 
-    // Determine the *actual* DIBSection format
+  // 确定 DIBSection 的**实际**格式
     DIBSECTION ds;
     if (!GetObject(bitmap, sizeof(ds), &ds))
       throw core::win32_error("GetObject", GetLastError());
 
-    // Correct the "stride" of the DIB
-    // *** This code DWORD aligns each row - is that right???
+  // 修正 DIB 的「行跨度」
+  // *** 这段代码是按 DWORD 对齐每一行的——对吗？？？
     new_stride = w;
     int bytesPerRow = new_stride * format.bpp/8;
     if (bytesPerRow % 4) {
@@ -145,15 +145,15 @@ void DIBSectionBuffer::initBuffer(const PixelFormat& pf, int w, int h) {
 
     setBuffer(w, h, new_data, new_stride);
 
-    // Calculate the PixelFormat for the DIB
+  // 算出 DIB 的 PixelFormat
     bpp = depth = ds.dsBm.bmBitsPixel;
 
-    // Get the truecolour format used by the DIBSection
+  // 取 DIBSection 用的真彩色格式
     initMaxAndShift(ds.dsBitfields[0], &redMax, &redShift);
     initMaxAndShift(ds.dsBitfields[1], &greenMax, &greenShift);
     initMaxAndShift(ds.dsBitfields[2], &blueMax, &blueShift);
 
-    // Calculate the effective depth
+  // 算出实际位深
     depth = 0;
     Pixel bits = ds.dsBitfields[0] | ds.dsBitfields[1] | ds.dsBitfields[2];
     while (bits) {

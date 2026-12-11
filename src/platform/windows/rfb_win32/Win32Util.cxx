@@ -41,26 +41,26 @@ namespace win32 {
 
 
 FileVersionInfo::FileVersionInfo(const char* filename) {
-  // Get executable name
+  // 取可执行文件名
   ModuleFileName exeName;
   if (!filename)
     filename = exeName.buf;
 
-  // Attempt to open the file, to cause Access Denied, etc, errors
-  // to be correctly reported, since the GetFileVersionInfoXXX calls lie...
+  // 先试着打开文件，好让「拒绝访问」之类的错误能正确报出来，
+  // 因为 GetFileVersionInfoXXX 那些调用会撒谎……
   {
     Handle file(CreateFile(filename, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
 	  if (file.h == INVALID_HANDLE_VALUE)
       throw core::win32_error("Failed to open file", GetLastError());
   }
 
-  // Get version info size
+  // 取版本信息大小
   DWORD handle;
   int size = GetFileVersionInfoSize((char*)filename, &handle);
   if (!size)
     throw core::win32_error("GetVersionInfoSize failed", GetLastError());
 
-  // Get version info
+  // 取版本信息
   buf = new char[size];
   if (!GetFileVersionInfo((char*)filename, handle, size, buf))
     throw core::win32_error("GetVersionInfo failed", GetLastError());
@@ -81,7 +81,7 @@ const char* FileVersionInfo::getVerString(const char* name, DWORD langId) {
   std::string infoName;
   infoName = format("\\StringFileInfo\\%s\\%s", langIdStr.c_str(), name);
 
-  // Locate the required version string within the version info
+  // 在版本信息里找到需要的版本字符串
   char* buffer = nullptr;
   UINT length = 0;
   if (!VerQueryValue(buf, infoName.c_str(), (void**)&buffer, &length)) {

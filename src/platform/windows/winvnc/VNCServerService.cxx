@@ -44,7 +44,7 @@ using namespace win32;
 // 出现「装的是 TuPigVNC，服务却叫 winvnc4」这种对不上的情况。
 const char* winvnc::VNCServerService::Name = "TuPigVNCServer";
 
-// SendSAS is not available until Windows 7, and missing from MinGW
+  // Windows 7 之前没有 SendSAS，MinGW 里也缺
 static HMODULE sasLibrary = nullptr;
 typedef void (WINAPI *SendSAS_proto)(BOOL AsUser);
 static SendSAS_proto _SendSAS = nullptr;
@@ -59,9 +59,8 @@ VNCServerService::VNCServerService()
     if (sasLibrary != nullptr)
       _SendSAS = (SendSAS_proto)(void*)GetProcAddress(sasLibrary, "SendSAS");
   }
-  // - Set the service-mode logging defaults
-  //   These will be overridden by the Log option in the
-  //   registry, if present.
+  // - 设好服务模式的日志默认值
+  // 注册表里如果有 Log 选项的话会覆盖这些
   logParams.setParam("*:EventLog:0,Connections:EventLog:100");
 }
 
@@ -108,7 +107,7 @@ BOOL GetSessionUserTokenWin(OUT LPHANDLE lphUserToken)
 }
 
 //////////////////////////////////////////////////////////////////////////////
-// START the app as system 
+  // 以 system 身份启动应用
 HANDLE LaunchProcessWin(DWORD /*dwSessionId*/)
 {
     HANDLE hProcess = nullptr;
@@ -140,8 +139,8 @@ DWORD VNCServerService::serviceMain(int /*argc*/, char* /*argv*/ [])
     ConsoleSessionId OlddwSessionId;
 
     HANDLE hProcess = nullptr;
-    //We use this event to notify the program that the session has changed
-    //The program need to end so the service can restart the program in the correct session
+  // 我们用这个事件通知程序「会话变了」
+  // 程序得结束，好让服务能在正确的会话里重启它
     //wait_for_existing_process();
     HANDLE testevent[2] = { stopServiceEvent, sessionEventCad };
     setStatus(SERVICE_RUNNING);
@@ -150,7 +149,7 @@ DWORD VNCServerService::serviceMain(int /*argc*/, char* /*argv*/ [])
         DWORD dwEvent = WaitForMultipleObjects(2, testevent, FALSE, 1000);
         switch (dwEvent) 
         { 
-        //stopServiceEvent, exit while loop
+    // stopServiceEvent，退出 while 循环
         case WAIT_OBJECT_0 + 0: 
             setStatus(SERVICE_STOP_PENDING);
             break; 

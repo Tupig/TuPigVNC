@@ -30,8 +30,8 @@ namespace winvnc {
   class AddNewClientDialog : public rfb::win32::Dialog {
   public:
     AddNewClientDialog() : Dialog(GetModuleHandle(nullptr)) {}
-    // - Show the dialog and return true if OK was clicked,
-    //   false in case of error or Cancel
+  // - 显示对话框，点了「确定」返回 true，
+  // 出错或者点了「取消」返回 false
     virtual bool showDialog() {
       return Dialog::showDialog(MAKEINTRESOURCE(IDD_ADD_NEW_CLIENT));
     }

@@ -42,7 +42,7 @@ using namespace win32;
 static LogWriter vlog("Service");
 
 
-// - Internal service implementation functions
+// - 服务内部实现函数
 
 Service* service = nullptr;
 bool runAsService = false;
@@ -147,7 +147,7 @@ Service::~Service() {
 }
 
 
-// Find out whether this process is running as the WinVNC service
+// 看看当前进程是不是以 WinVNC 服务的身份在跑算
 bool thisIsService() {
   return service && (service->status.dwCurrentState != SERVICE_STOPPED);
 }
@@ -155,7 +155,7 @@ bool thisIsService() {
 
 // -=- Desktop handling code
 
-// Switch the current thread to the specified desktop
+// 把当前线程切到指定的桌面
 static bool
 switchToDesktop(HDESK desktop) {
   HDESK old_desktop = GetThreadDesktop(GetCurrentThreadId());
@@ -168,7 +168,7 @@ switchToDesktop(HDESK desktop) {
   return true;
 }
 
-// Determine whether the thread's current desktop is the input one
+// 判断线程当前桌面是不是输入桌面
 static bool
 inputDesktopSelected() {
   HDESK current = GetThreadDesktop(GetCurrentThreadId());
@@ -204,10 +204,10 @@ inputDesktopSelected() {
   return result;
 }
 
-// Switch the current thread into the input desktop
+// 把当前线程切进输入桌面
 static bool
 selectInputDesktop() {
-  // - Open the input desktop
+  // - 打开输入桌面
   HDESK desktop = OpenInputDesktop(0, FALSE,
 		DESKTOP_CREATEMENU | DESKTOP_CREATEWINDOW |
 		DESKTOP_ENUMERATE | DESKTOP_HOOKCONTROL |
@@ -218,7 +218,7 @@ selectInputDesktop() {
     return false;
   }
 
-  // - Switch into it
+  // - 切进去
   if (!switchToDesktop(desktop)) {
     CloseDesktop(desktop);
     return false;
@@ -282,7 +282,7 @@ public:
     WORD type = EVENTLOG_INFORMATION_TYPE;
     if (level == 0) type = EVENTLOG_ERROR_TYPE;
     if (!ReportEvent(eventlog, type, 0, VNC4LogMessage, nullptr, 2, 0, strings, nullptr)) {
-      // *** It's not at all clear what is the correct behaviour if this fails...
+      // *** 这一步失败的话该怎样，完全没谱……
       printf(_("Failed to write to event log: %ld\n"), GetLastError());
     }
   }
@@ -310,14 +310,14 @@ bool rfb::win32::registerService(const char* name,
                                  int argc, char** argv) {
   int i;
 
-  // - Initialise the default service parameters
+  // - 初始化默认服务参数
   const char* defaultcmdline;
   defaultcmdline = "-service";
 
-  // - Get the full pathname of our executable
+  // - 取我们可执行文件的完整路径
   ModuleFileName buffer;
 
-  // - Add the supplied extra parameters to the command line
+  // - 把附带的多余参数加到命令行上
   std::string cmdline;
   cmdline = format("\"%s\" %s", buffer.buf, defaultcmdline);
   for (i=0; i<argc; i++) {
@@ -326,14 +326,14 @@ bool rfb::win32::registerService(const char* name,
     cmdline += "\"";
   }
     
-  // - Register the service
+  // - 注册服务
 
-  // - Open the SCM
+  // - 打开服务控制管理器
   ServiceHandle scm = OpenSCManager(nullptr, nullptr, SC_MANAGER_CREATE_SERVICE);
   if (!scm)
     throw core::win32_error(_("Unable to open Service Control Manager"), GetLastError());
 
-  // - Add the service
+  // - 添加服务
   ServiceHandle handle = CreateService(scm,
     name, display, SC_MANAGER_ALL_ACCESS,
     SERVICE_WIN32_OWN_PROCESS | SERVICE_INTERACTIVE_PROCESS,
@@ -342,11 +342,11 @@ bool rfb::win32::registerService(const char* name,
   if (!handle)
     throw core::win32_error(_("Unable to create service"), GetLastError());
 
-  // - Set a description
+  // - 设个描述
   SERVICE_DESCRIPTION sdesc = {(LPTSTR)desc};
   ChangeServiceConfig2(handle, SERVICE_CONFIG_DESCRIPTION, &sdesc);
 
-  // - Register the event log source
+  // - 注册事件日志源
   RegKey hk, hk2;
 
   hk2.createKey(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Services\\EventLog\\Application");
@@ -373,19 +373,19 @@ bool rfb::win32::registerService(const char* name,
 }
 
 bool rfb::win32::unregisterService(const char* name) {
-  // - Open the SCM
+  // - 打开服务控制管理器
   ServiceHandle scm = OpenSCManager(nullptr, nullptr, SC_MANAGER_CREATE_SERVICE);
   if (!scm)
     throw core::win32_error(_("Unable to open Service Control Manager"), GetLastError());
 
-  // - Create the service
+  // - 创建服务
   ServiceHandle handle = OpenService(scm, name, SC_MANAGER_ALL_ACCESS);
   if (!handle)
     throw core::win32_error(_("Unable to locate the service"), GetLastError());
   if (!DeleteService(handle))
     throw core::win32_error(_("Unable to remove the service"), GetLastError());
 
-  // - Register the event log source
+  // - 注册事件日志源
   RegKey hk;
   hk.openKey(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Services\\EventLog\\Application");
   hk.deleteKey(name);
@@ -400,17 +400,17 @@ bool rfb::win32::unregisterService(const char* name) {
 
 bool rfb::win32::startService(const char* name) {
 
-  // - Open the SCM
+  // - 打开服务控制管理器
   ServiceHandle scm = OpenSCManager(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (!scm)
     throw core::win32_error(_("Unable to open Service Control Manager"), GetLastError());
 
-  // - Locate the service
+  // - 定位服务
   ServiceHandle handle = OpenService(scm, name, SERVICE_START);
   if (!handle)
     throw core::win32_error(_("Unable to open the service"), GetLastError());
 
-  // - Start the service
+  // - 启动服务
   if (!StartService(handle, 0, nullptr))
     throw core::win32_error(_("Unable to start the service"), GetLastError());
 
@@ -420,17 +420,17 @@ bool rfb::win32::startService(const char* name) {
 }
 
 bool rfb::win32::stopService(const char* name) {
-  // - Open the SCM
+  // - 打开服务控制管理器
   ServiceHandle scm = OpenSCManager(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (!scm)
     throw core::win32_error(_("Unable to open Service Control Manager"), GetLastError());
 
-  // - Locate the service
+  // - 定位服务
   ServiceHandle handle = OpenService(scm, name, SERVICE_STOP);
   if (!handle)
     throw core::win32_error(_("Unable to open the service"), GetLastError());
 
-  // - Start the service
+  // - 启动服务
   SERVICE_STATUS status;
   if (!ControlService(handle, SERVICE_CONTROL_STOP, &status))
     throw core::win32_error(_("Unable to stop the service"), GetLastError());
@@ -441,17 +441,17 @@ bool rfb::win32::stopService(const char* name) {
 }
 
 DWORD rfb::win32::getServiceState(const char* name) {
-  // - Open the SCM
+  // - 打开服务控制管理器
   ServiceHandle scm = OpenSCManager(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (!scm)
     throw core::win32_error(_("Unable to open Service Control Manager"), GetLastError());
 
-  // - Locate the service
+  // - 定位服务
   ServiceHandle handle = OpenService(scm, name, SERVICE_INTERROGATE);
   if (!handle)
     throw core::win32_error(_("Unable to open the service"), GetLastError());
 
-  // - Get the service status
+  // - 取服务状态
   SERVICE_STATUS status;
   if (!ControlService(handle, SERVICE_CONTROL_INTERROGATE, (SERVICE_STATUS*)&status))
     throw core::win32_error(_("Unable to query the service"), GetLastError());

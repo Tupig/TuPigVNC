@@ -62,7 +62,7 @@ namespace rfb {
         regKey.setBool("PollConsoleWindows", isItemChecked(IDC_POLLCONSOLES));
         regKey.setBool("UseCaptureBlt", isItemChecked(IDC_CAPTUREBLT));
 
-        // *** LEGACY compatibility ***
+  // *** 老版本兼容
         regKey.setBool("UseHooks", isItemChecked(IDC_USEHOOKS));
         return true;
       }

@@ -18,9 +18,8 @@
 
 // -=- DIBSectionBuffer.h
 
-// A DIBSectionBuffer acts much like a standard PixelBuffer, but is associated
-// with a particular window on-screen and can be drawn into that window if
-// required, using the standard Win32 drawing operations.
+// DIBSectionBuffer 用起来很像标准 PixelBuffer，但它关联着屏幕上的
+// 某个具体窗口，需要的话可以用标准 Win32 绘图操作直接画进那个窗口。
 
 #ifndef __RFB_WIN32_DIB_SECTION_BUFFER_H__
 #define __RFB_WIN32_DIB_SECTION_BUFFER_H__

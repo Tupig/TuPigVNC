@@ -60,7 +60,7 @@ PixelFormat DeviceContext::getPF(HDC dc) {
     throw core::win32_error(_("Unable to determine device pixel format"), GetLastError());
   }
 
-  // Set the initial format information
+  // 设置初始的格式信息
   trueColour = bi.bmiHeader.biBitCount > 8;
   bigEndian = 0;
   bpp = bi.bmiHeader.biBitCount;
@@ -68,13 +68,13 @@ PixelFormat DeviceContext::getPF(HDC dc) {
   if (trueColour) {
     DWORD rMask=0, gMask=0, bMask=0;
 
-    // Which true colour format is the DIB section using?
+  // DIB 区用的是哪种真彩色格式？
     switch (bi.bmiHeader.biCompression) {
     case BI_RGB:
-      // Default RGB layout
+  // 默认 RGB 布局
       switch (bi.bmiHeader.biBitCount) {
       case 16:
-        // RGB 555 - High Colour
+  // RGB 555 - 高彩色
         vlog.info(_("16-bit high colour"));
         rMask = 0x7c00;
         bMask = 0x001f;
@@ -82,7 +82,7 @@ PixelFormat DeviceContext::getPF(HDC dc) {
         break;
       case 24:
       case 32:
-        // RGB 888 - True Colour
+  // RGB 888 - 真彩色
         vlog.info(_("24/32-bit high colour"));
         rMask = 0xff0000;
         gMask = 0x00ff00;
@@ -94,7 +94,7 @@ PixelFormat DeviceContext::getPF(HDC dc) {
       };
       break;
     case BI_BITFIELDS:
-      // Custom RGB layout
+  // 自定义 RGB 布局
       rMask = bi.mask.red;
       gMask = bi.mask.green;
       bMask = bi.mask.blue;
@@ -103,12 +103,12 @@ PixelFormat DeviceContext::getPF(HDC dc) {
       break;
     };
 
-    // Convert the data we just retrieved
+  // 转换刚取到的数据
     initMaxAndShift(rMask, &redMax, &redShift);
     initMaxAndShift(gMask, &greenMax, &greenShift);
     initMaxAndShift(bMask, &blueMax, &blueShift);
 
-    // Calculate the depth from the colour shifts
+  // 从颜色偏移算出位深
     depth = 0;
     Pixel bits = rMask | gMask | bMask;
     while (bits) {
@@ -116,25 +116,25 @@ PixelFormat DeviceContext::getPF(HDC dc) {
       bits = bits >> 1;
     }
 
-    // Check that the depth & bpp are valid
+  // 检查位深和每像素位数是否有效
     if (depth > bpp) {
       vlog.error(_("Depth exceeds bits per pixel"));
       bpp = depth;
     }
 
-    // Correct the bits-per-pixel to something we're happy with
+  // 把每像素位数修正成我们能接受的
     if (bpp <= 16)
       bpp = 16;
     else if (bpp <= 32)
       bpp = 32;
   } else {
-    // Palettised format - depth reflects number of colours,
-    // but bits-per-pixel is ALWAYS 8
+  // 调色板格式——位深反映的是颜色数量，
+  // 但每像素位数**永远是** 8
     depth = bpp;
     if (bpp < 8)
       bpp = 8;
     vlog.info(_("%d-colour palettised"), 1<<depth);
-    // Aren't really used, but set them to keep the compiler happy
+  // 其实用不上，设一下让编译器高兴
     redMax = redShift = 0;
     greenMax = greenShift = 0;
     blueMax = blueShift = 0;
@@ -151,7 +151,7 @@ Rect DeviceContext::getClipBox() const {
 }
 
 Rect DeviceContext::getClipBox(HDC dc) {
-  // Get the display dimensions
+  // 取显示尺寸
   RECT cr;
   if (!GetClipBox(dc, &cr))
     throw core::win32_error("GetClipBox", GetLastError());

@@ -75,11 +75,12 @@ void SocketManager::addListener(network::SocketListener* sock_,
     if (event && (WSAEventSelect(sock_->getFd(), event, flags) == SOCKET_ERROR))
       throw core::socket_error("WSAEventSelect()", WSAGetLastError());
 
-    // requestAddressChangeEvents MUST happen after WSAEventSelect, so that the socket is non-blocking
+  // requestAddressChangeEvents 必须在 WSAEventSelect 之后调，
+  // 这样套接字才是非阻塞的
     if (acn)
       requestAddressChangeEvents(sock_);
 
-    // addEvent is the last thing we do, so that the event is NOT registered if previous steps fail
+  // addEvent 放在最后做，这样前面几步失败了事件就不会登记上
     if (!event || !addEvent(event, this))
       throw std::runtime_error(_("Unable to add listening socket"));
   } catch (std::exception& e) {
@@ -168,8 +169,8 @@ void SocketManager::setDisable(VNCServer* srvr, bool disable)
   for (i=listeners.begin(); i!=listeners.end(); i++) {
     if (i->second.server == srvr) {
       i->second.disable = disable;
-      // There might be multiple sockets for the same server, so
-      // continue iterating
+  // 同一个服务端可能有多个套接字，所以
+  // 继续往下遍历
       found = true;
     }
   }
@@ -211,10 +212,10 @@ void SocketManager::processEvent(HANDLE event) {
   if (listeners.count(event)) {
     ListenInfo li = listeners[event];
 
-    // Accept an incoming connection
+    // 接受一个进来的连接
     vlog.debug("Accepting incoming connection");
 
-    // What kind of event is this?
+    // 这是什么类型的事件？
     WSANETWORKEVENTS network_events;
     WSAEnumNetworkEvents(li.sock->getFd(), event, &network_events);
     if (network_events.lNetworkEvents & FD_ACCEPT) {
@@ -238,24 +239,24 @@ void SocketManager::processEvent(HANDLE event) {
     ConnInfo ci = connections[event];
 
     try {
-      // Process data from an active connection
+    // 处理活跃连接发来的数据
 
       WSANETWORKEVENTS network_events;
       long eventMask;
 
-      // Fetch why this event notification triggered
+    // 查一下这个事件通知为什么被触发
       if (WSAEnumNetworkEvents(ci.sock->getFd(), event, &network_events) == SOCKET_ERROR)
         throw core::socket_error(_("Unable to get socket events"), WSAGetLastError());
 
-      // Cancel event notification for this socket
+    // 取消这个套接字的事件通知
       if (WSAEventSelect(ci.sock->getFd(), event, 0) == SOCKET_ERROR)
         throw core::socket_error(_("Unable to disable socket events"), WSAGetLastError());
 
-      // Reset the event object
+    // 重置事件对象
       WSAResetEvent(event);
 
 
-      // Call the socket server to process the event
+    // 调套接字服务端处理事件
       if (network_events.lNetworkEvents & FD_WRITE) {
         ci.server->processSocketWriteEvent(ci.sock);
       }
@@ -263,8 +264,8 @@ void SocketManager::processEvent(HANDLE event) {
         ci.server->processSocketReadEvent(ci.sock);
       }
 
-      // Re-instate the required socket event
-      // If the read event is still valid, the event object gets set here
+    // 重新登记需要的套接字事件
+    // 读事件仍然有效的话，事件对象会在这里被置上
       eventMask = FD_READ | FD_CLOSE;
       if (ci.sock->outStream().hasBufferedData())
         eventMask |= FD_WRITE;

@@ -18,7 +18,7 @@
 
 // -=- CView.h
 
-// An instance of the CView class is created for each VNC viewer connection.
+// 每个 VNC 查看器连接都建一个 CView 类的实例。
 
 #ifndef __RFB_WIN32_TRAY_ICON_H__
 #define __RFB_WIN32_TRAY_ICON_H__

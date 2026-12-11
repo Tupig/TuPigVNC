@@ -18,11 +18,10 @@
 
 // -=- WMNotifier.h
 //
-// The WMNotifier is used to get callbacks indicating changes in the state
-// of the system, for instance in the size/format/palette of the display.
-// The WMNotifier contains a Win32 window, which receives notifications of
-// system events and stores them.  Whenever processEvent is called, any
-// incoming events are processed and the appropriate notifier called.
+// WMNotifier 用来接收「系统状态变了」的回调，比如显示器的
+// 尺寸/格式/调色板变了。
+// WMNotifier 里有个 Win32 窗口，负责接收系统事件的通知并存起来。
+// 每次调 processEvent，就把进来的事件处理掉，并调对应的通知器。
 
 #ifndef __RFB_WIN32_NOTIFIER_H__
 #define __RFB_WIN32_NOTIFIER_H__
@@ -54,7 +53,7 @@ namespace rfb {
       void setNotifier(Notifier* wmn) {notifier=wmn;}
 
     protected:
-      // - Internal MsgWindow callback
+    // - 内部 MsgWindow 回调
       LRESULT processMessage(UINT msg, WPARAM wParam, LPARAM lParam) override;
 
       Notifier* notifier;

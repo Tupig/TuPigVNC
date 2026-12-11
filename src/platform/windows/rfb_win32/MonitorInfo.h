@@ -16,7 +16,7 @@
  * USA.
  */
 
-// Helper class used to obtain information about a particular monitor.
+// 辅助类：用来取某块显示器的信息。
 
 
 #ifndef __RFB_WIN32_MONITORINFO_H__
@@ -27,24 +27,23 @@
 namespace rfb {
   namespace win32 {
 
-    // Structure containing info on the monitor nearest the window.
+  // 存「离窗口最近的那块显示器」信息的结构体。
     struct MonitorInfo : MONITORINFOEXA {
-      // Constructor: Obtains monitor info for the monitor that has the
-      //   greatest overlap with the supplied window or rectangle.
+  // 构造函数：取「跟给的窗口或矩形重叠最多」那块显示器的信息。
       MonitorInfo(HWND hwnd);
       MonitorInfo(const RECT& r);
 
-      // Constructor: Obtains monitor info for the name monitor.  Monitor
-      //   names should be those obtained from the MonitorInfo
-      //   szDevice field, and usually look like "\\.\DISPLAY<n>"
+  // 构造函数：取指定名字那块显示器的信息。显示器名字应该用
+  // MonitorInfo 的 szDevice 字段里拿到的，通常是 "\\.\DISPLAY<n>"
+  // 这种形式
       MonitorInfo(const char* devName);
 
-      // Move the specified window to reside on the monitor.
+  // 把指定窗口移到某块显示器上。
       void moveTo(HWND handle);
 
-      // Clip the specified rectangle or window to the monitor's working area.
-      //   The rectangle/window is moved so that as much as possible resides
-      //   on the working area of the monitor, and is then intersected with it.
+  // 把指定矩形或窗口裁剪到显示器的工作区内。
+  // 会挪动矩形/窗口，让它尽可能多地落在显示器工作区里，
+  // 然后再跟工作区求交。
       void clipTo(HWND handle);
       void clipTo(RECT* r);
     };

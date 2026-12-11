@@ -26,10 +26,10 @@
 namespace winvnc {
 
   // -=- ManagedListener
-  //     Wrapper class which simplifies the management of a listening socket
-  //     on a specified port, attached to a SocketManager and VNCServer.
-  //     Reopens sockets & reconfigures filters & callbacks as appropriate.
-  //     Handles addition/removal of Listeners from SocketManager internally.
+// 包装类：简化「在指定端口上监听套接字」的管理，
+// 挂到 SocketManager 和 VNCServer 上。
+// 按需重开套接字、重新配置过滤器和回调。
+// 内部负责 Listeners 在 SocketManager 里的添加和移除。
 
   class ManagedListener {
   public:

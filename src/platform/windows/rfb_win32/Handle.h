@@ -16,7 +16,7 @@
  * USA.
  */
 
-// Wrapper for Win32 HANDLEs that can/must be CloseHandle()d.
+// Win32 HANDLE 的包装类，这些句柄能/必须用 CloseHandle() 关掉。
 
 #ifndef __RFB_WIN32_HANDLE_H__
 #define __RFB_WIN32_HANDLE_H__

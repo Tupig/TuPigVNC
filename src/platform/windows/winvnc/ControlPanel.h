@@ -1,4 +1,4 @@
-// ControlPanel.h: interface for the ControlPanel class.
+// ControlPanel.h：ControlPanel 类的接口。
 //
 //////////////////////////////////////////////////////////////////////
 

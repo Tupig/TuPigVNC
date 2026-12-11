@@ -59,7 +59,7 @@ static bool close_console = false;
 
 //
 // -=- processParams
-//     Read in the command-line parameters and interpret them.
+  // 读入并解释命令行参数。
 //
 
 static void programInfo() {
@@ -233,7 +233,7 @@ static void processParams(int argc, char** argv) {
           continue;
         }
 
-        // Nope.  Show them usage and don't run the server
+    // 不行。给他们看用法，别跑服务端了
         runServer = false;
         programUsage();
         break;
@@ -254,7 +254,7 @@ int WINAPI WinMain(HINSTANCE /*inst*/, HINSTANCE /*prevInst*/, char* /*cmdLine*/
   int result = 0;
 
   try {
-    // - Initialise the available loggers
+  // - 初始化可用的日志器
     //freopen("\\\\drupe\\tjr\\WinVNC4.log","ab",stderr);
 #ifdef _DEBUG
     AllocConsole();
@@ -279,19 +279,19 @@ int WINAPI WinMain(HINSTANCE /*inst*/, HINSTANCE /*prevInst*/, char* /*cmdLine*/
     }
     rfb::win32::initEventLogLogger(VNCServerService::Name);
 
-    // - By default, just log errors to stderr
+  // - 默认只把错误记到 stderr
     
 
-    // - Print program details and process the command line
+  // - 打印程序信息并处理命令行
     programInfo();
 
 	int argc = __argc;
 	char **argv = __argv;
     processParams(argc, argv);
 
-    // - Run the server if required
+  // - 需要的话跑服务端
     if (runServer) {
-      // Start the network subsystem and run the server
+  // 启动网络子系统并跑服务端
       VNCServerWin32 server;
       result = server.run();
     } else if (runAsService) {

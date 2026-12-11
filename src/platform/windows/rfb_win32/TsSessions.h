@@ -16,9 +16,8 @@
  * USA.
  */
 
-// Windows version-independent Terminal Services Session discovery
-// and manipulation API.  This code will eventually be replaced
-// by the full TS-compatibility scheme.
+// 跟 Windows 版本无关的终端服务会话发现与操作 API。
+// 这段代码最终会被完整的 TS 兼容方案取代。
 
 #ifndef __RFB_WIN32_TSSESSIONS_H__
 #define __RFB_WIN32_TSSESSIONS_H__
@@ -33,25 +32,24 @@ namespace rfb {
       DWORD id;
     };
 
-    // Session Id for a given process
+  // 取指定进程的会话 ID
     struct ProcessSessionId : SessionId {
       ProcessSessionId(DWORD processId = -1);
     };
 
-    // Session Id for current process
+  // 当前进程的会话 ID
     extern ProcessSessionId mySessionId;
 
-    // Current console Session Id
+  // 当前控制台会话的 ID
     struct ConsoleSessionId : SessionId {
       ConsoleSessionId();
     };
 
-    // Check whether the process is in the Console session at present
+  // 检查进程当前是不是在控制台会话里
     bool inConsoleSession();
 
-    // Make the specified session the Console session.
-    //   If sessionId is -1 then the process' session is
-    //   made the Console session.
+  // 把指定会话设成控制台会话。
+  // sessionId 是 -1 的话，把进程自己的会话设成控制台会话。
     void setConsoleSession(DWORD sessionId = -1);
 
   };

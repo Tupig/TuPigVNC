@@ -44,7 +44,7 @@ static IntParameter timeout("QueryConnectTimeout",
                             10, 0, INT_MAX);
 
 
-// - Visible methods
+  // - 可见方法
 
 QueryConnectDialog::QueryConnectDialog(rfb::SConnection* conn_,
                                        VNCServerWin32* s)
@@ -65,7 +65,7 @@ void QueryConnectDialog::startDialog() {
 }
 
 
-// - Thread overrides
+  // - 线程覆写
 
 void QueryConnectDialog::worker() {
   countdown = timeout;
@@ -81,7 +81,7 @@ void QueryConnectDialog::worker() {
 }
 
 
-// - Dialog overrides
+  // - 对话框覆写
 
 void QueryConnectDialog::initDialog() {
   const char* userName;

@@ -18,8 +18,8 @@
 #ifndef WINVNCCONF_AUTHENTICATION
 #define WINVNCCONF_AUTHENTICATION
 
-// FIXME: The implementation should be moved to Authentication.cxx so we
-//        don't have all of these #includes polluting everything
+// FIXME: 实现应该挪到 Authentication.cxx 里去，
+// 免得这么一堆 #include 污染得到处都是
 
 #include <windows.h>
 #include <commctrl.h>

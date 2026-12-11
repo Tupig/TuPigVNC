@@ -17,9 +17,8 @@
  */
 
 /*
- * This file contains resource IDs shared between various Windows binaries.
- * If you are adding new resource ID ensure it doesn't conflict with per-binary
- * resource IDs.
+// 这个文件里是各个 Windows 二进制程序之间共享的资源 ID。
+// 加新资源 ID 时，一定要确认它不会跟各二进制程序自己的资源 ID 冲突。
  */
 
 #ifndef __RFB_WIN32_RESOURCE_H__

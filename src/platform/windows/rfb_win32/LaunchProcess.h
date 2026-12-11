@@ -18,8 +18,7 @@
 
 // -=- LaunchProcess.h
 
-// Helper class to launch a names process from the same directory as
-// the current process executable resides in.
+// 辅助类：从「当前进程可执行文件所在目录」启动一个指定名字的进程。
 
 #ifndef __RFB_WIN32_LAUNCHPROCESS_H__
 #define __RFB_WIN32_LAUNCHPROCESS_H__
@@ -37,24 +36,20 @@ namespace rfb {
       LaunchProcess(const char* exeName_, const char* params);
       ~LaunchProcess();
 
-      // start() starts the specified process with the supplied
-      //   command-line.
-      //   If userToken is INVALID_HANDLE_VALUE then starts the process
-      //   as the current user, otherwise as the specified user.
-      //   If createConsole is true then CREATE_CONSOLE_WINDOW is passed
-      //   as an extra flag to the process creation call.
+    // start() 用给的命令行启动指定进程。
+    // userToken 是 INVALID_HANDLE_VALUE 的话，以当前用户身份启动，
+    // 否则以指定用户身份启动。
+    // createConsole 为 true 的话，进程创建时多传一个
+    // CREATE_CONSOLE_WINDOW 标志。
       void start(HANDLE userToken, bool createConsole=false);
 
-      // Detach from the child process. After detaching from a child
-      //   process, no other methods should be called on the object
-      //   that started it
+    // 跟子进程脱离。脱离之后，就不该再对「启动它的那个对象」
+    // 调任何方法了
       void detach();
 
-      // Wait for the process to quit, up to the specified timeout, and
-      //   close the handles to it once it has quit.
-      //   If the process quits within the timeout then true is returned
-      //   and returnCode is set. If it has not quit then false is returned.
-      //   If an error occurs then an exception will be thrown.
+    // 等进程退出，最多等到指定超时，退出后把它的句柄关掉。
+    // 超时之内退出了就返回 true，并把 returnCode 设好。没退出返回
+    // false。出错的话抛异常。
       bool await(DWORD timeoutMs=INFINITE);
 
       PROCESS_INFORMATION procInfo;

@@ -18,14 +18,12 @@
 
 // -=- SocketManager.h
 
-// Socket manager class for Win32.
-// Passed a network::SocketListener and a rfb::VNCServer when
-// constructed.  Uses WSAAsyncSelect to get notifications of network 
-// connection attempts.  When an incoming connection is received,
-// the manager will call rfb::VNCServer::addClient().  If
-// addClient returns true then the manager registers interest in
-// network events on that socket, and calls
-// rfb::VNCServer::processSocketEvent().
+// Win32 的套接字管理类。
+// 构造时传一个 network::SocketListener 和一个 rfb::VNCServer。
+// 用 WSAAsyncSelect 拿到网络连接尝试的通知。收到进来的连接时，
+// 管理器会调 rfb::VNCServer::addClient()。addClient 返回 true 的话，
+// 管理器就登记对这个套接字的网络事件感兴趣，并调
+// rfb::VNCServer::processSocketEvent()。
 
 #ifndef __RFB_WIN32_SOCKET_MGR_H__
 #define __RFB_WIN32_SOCKET_MGR_H__
@@ -48,27 +46,26 @@ namespace rfb {
       SocketManager();
       virtual ~SocketManager();
 
-      // AddressChangeNotifier callback interface
-      // If an object implementing this is passed to addListener then it will be
-      // called whenever the SocketListener's address list changes
+  // AddressChangeNotifier 回调接口
+  // 实现了它的对象传给 addListener 之后，只要 SocketListener 的
+  // 地址列表变了就会调它
       class AddressChangeNotifier {
       public:
         virtual ~AddressChangeNotifier() {}
         virtual void processAddressChange() = 0;
       };
 
-      // Add a listening socket.  Incoming connections will be added to the supplied
+  // 添加一个监听套接字。进来的连接会加进给的
       // VNCServer.
       void addListener(network::SocketListener* sock_,
                        VNCServer* srvr,
                        AddressChangeNotifier* acn = nullptr);
 
-      // Remove and delete a listening socket.
+  // 移除并删除一个监听套接字。
       void remListener(network::SocketListener* sock);
 
-      // Add an already-connected socket.  Socket events will cause the supplied
-      // VNCServer to be called.  The socket must ALREADY BE REGISTERED with
-      // the VNCServer.
+  // 添加一个已经连好的套接字。套接字事件会触发调给的那个
+  // VNCServer。这个套接字**必须已经**在 VNCServer 里登记过了。
       void addSocket(network::Socket* sock_, VNCServer* srvr, bool outgoing=true);
 
       bool getDisable(VNCServer* srvr);

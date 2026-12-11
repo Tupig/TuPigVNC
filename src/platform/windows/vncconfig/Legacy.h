@@ -53,7 +53,7 @@ namespace rfb {
               MsgBox(nullptr, "Imported VNC 3.3 settings successfully.",
                      MB_ICONINFORMATION | MB_OK);
 
-              // Sleep to allow RegConfig thread to reload settings
+  // 睡一会儿，好让 RegConfig 线程重新加载设置
               Sleep(1000);
               propSheet->reInitPages();
             }

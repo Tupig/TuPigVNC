@@ -78,15 +78,15 @@ VNCServerWin32::VNCServerWin32()
     config(&sockMgr), rfbSock(&sockMgr), trayIcon(nullptr),
     queryConnectDialog(nullptr)
 {
-  // Initialise the desktop
+  // 初始化桌面
   desktop.setStatusLocation(&isDesktopStarted);
   desktop.setQueryConnectionHandler(this);
 
-  // Register the desktop's event to be handled
+  // 把桌面的事件注册进来处理
   sockMgr.addEvent(desktop.getUpdateEvent(), &desktop);
   sockMgr.addEvent(desktop.getTerminateEvent(), this);
 
-  // Register the queued command event to be handled
+  // 把排队命令的事件注册进来处理
   sockMgr.addEvent(commandEvent, this);
   if (sessionEvent)
     sockMgr.addEvent(sessionEvent, this);
@@ -95,10 +95,10 @@ VNCServerWin32::VNCServerWin32()
 VNCServerWin32::~VNCServerWin32() {
   delete trayIcon;
 
-  // Stop the SDisplay from updating our state
+  // 让 SDisplay 别再更新我们的状态
   desktop.setStatusLocation(nullptr);
 
-  // Join the Accept/Reject dialog thread
+  // 等接受/拒绝对话框线程结束
   if (queryConnectDialog)
     delete queryConnectDialog;
 }
@@ -115,14 +115,14 @@ void VNCServerWin32::processAddressChange() {
   if (isServiceProcess())
     prefix = "TuPigVNC 服务端（系统服务）：";
 
-  // Fetch the list of addresses
+  // 取地址列表
   std::list<std::string> addrs;
   if (rfbSock.isListening())
     addrs = TcpListener::getMyAddresses();
   else
     addrs.push_front("未在监听");
 
-  // Build the new tip
+  // 拼出新的提示文本
   std::list<std::string>::iterator i, next_i;
   std::string toolTip(prefix);
   for (i=addrs.begin(); i!= addrs.end(); i=next_i) {
@@ -132,13 +132,13 @@ void VNCServerWin32::processAddressChange() {
       toolTip += ",";
   }
 
-  // Pass the new tip to the tray icon
+  // 把新提示传给托盘图标
   vlog.info(_("Refreshing system tray icon"));
   trayIcon->setToolTip(toolTip.c_str());
 }
 
 void VNCServerWin32::regConfigChanged() {
-  // -=- Make sure we're listening on the right ports.
+  // -=- 确保我们监听在正确的端口上。
   rfbSock.setServer(&vncServer);
   rfbSock.setPort(port_number, localHost);
 
@@ -157,27 +157,27 @@ int VNCServerWin32::run() {
     runServer = true;
   }
 
-  // - Create the tray icon (if possible)
+  // - 创建托盘图标（可能建不出来）
   if (showTrayIcon)
 	  trayIcon = new STrayIconThread(*this, IDI_ICON, IDI_CONNECTED,
                                  IDI_ICON_DISABLE, IDI_CONNECTED_DISABLE,
                                  IDR_TRAY);
 
-  // - Register for notification of configuration changes
+  // - 注册配置变更通知
   config.setCallback(this);
   if (isServiceProcess())
     config.setKey(HKEY_LOCAL_MACHINE, RegConfigPath);
   else
     config.setKey(HKEY_CURRENT_USER, RegConfigPath);
 
-  // - Set the address-changed handler for the RFB socket
+  // - 给 RFB 套接字设好地址变更处理
   rfbSock.setAddressChangeNotifier(this);
 
   int result = 0;
   try {
     vlog.debug("Entering message loop");
 
-    // - Run the server until we're told to quit
+  // - 让服务端跑起来，直到有人叫我们退出
     MSG msg;
     while (runServer) {
       result = sockMgr.getMessage(&msg, nullptr, 0, 0);
@@ -283,23 +283,23 @@ void VNCServerWin32::processEvent(HANDLE event_) {
   ResetEvent(event_);
 
   if (event_ == commandEvent.h) {
-    // If there is no command queued then return immediately
+  // 没排队的命令就直接返回
     {
       const std::lock_guard<std::mutex> a(commandLock);
       if (command == NoCommand)
         return;
     }
 
-    // Perform the required command
+  // 执行要求的命令
     switch (command) {
 
     case DisconnectClients:
-      // Disconnect all currently active VNC viewers
+  // 断开所有当前活跃的 VNC 查看器
       vncServer.closeClients((const char*)commandData);
       break;
 
     case AddClient:
-      // Make a reverse connection to a VNC viewer
+  // 向某个 VNC 查看器发起反向连接
       sockMgr.addSocket((network::Socket*)commandData, &vncServer);
       break;
   case GetClientsInfo:
@@ -310,8 +310,8 @@ void VNCServerWin32::processEvent(HANDLE event_) {
     break;
 
     case QueryConnectionComplete:
-      // The Accept/Reject dialog has completed
-      // Get the result, then clean it up
+  // 接受/拒绝对话框完成了
+  // 取结果，然后清理掉
       vncServer.approveConnection(queryConnectDialog->getConn(),
                                   queryConnectDialog->isAccepted(),
                                   "本机用户拒绝了这次连接");
@@ -323,7 +323,7 @@ void VNCServerWin32::processEvent(HANDLE event_) {
       vlog.error(_("Unknown command %d queued"), command);
     };
 
-    // Clear the command and signal completion
+  // 清空命令并发出完成信号
     {
       std::unique_lock<std::mutex> lock(commandLock);
       command = NoCommand;
