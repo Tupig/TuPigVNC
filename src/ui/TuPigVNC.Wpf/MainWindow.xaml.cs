@@ -138,7 +138,24 @@ public partial class MainWindow : Window
         };
         // 更新说明的可用空间变了就重排（窗口缩放、下载区展开），
         // 按块序号恢复阅读位置。
-        ReleaseNotes.SizeChanged += (_, _) => RepaginateRelease();
+        //
+        // 还必须重算窗口高度：RichTextBox 的文档是**异步排版**的，首屏
+        // 时 DesiredSize 只有头部高度（实测 AboutPage.Desired=273），
+        // 文档真正排完才涨到 553。之前这里只重排页、不重算窗口，窗口
+        // 停在矮的那一版，更新说明和分页器底部被裁掉一截（实测差 280
+        // DIP，正好是 ReleaseNotesPanel 的高度）。
+        //
+        // 重入保护：RepaginateRelease 里会换新文档，换文档又会触发一次
+        // SizeChanged。不挡住就会 RepaginateRelease → SizeChanged →
+        // RepaginateRelease 转圈。
+        ReleaseNotes.SizeChanged += (_, _) =>
+        {
+            if (_repaginating) return;
+            _repaginating = true;
+            try { RepaginateRelease(); }
+            finally { _repaginating = false; }
+            QueueWindowFit();
+        };
         DownloadArea.SizeChanged += (_, _) => RepaginateRelease();
         if (options is not null) ApplyCommandLine(options);
     }
@@ -1342,6 +1359,13 @@ public partial class MainWindow : Window
     private void ShrinkAfterOverlay() => QueueWindowFit();
 
     private bool _fitPending;
+
+    /// <summary>
+    /// 正在重排更新说明页。换文档会触发 <c>ReleaseNotes.SizeChanged</c>，
+    /// 而 SizeChanged 处理函数里又要重排——必须挡住重入，否则死循环。
+    /// </summary>
+    private bool _repaginating;
+
     private Rect _lastWorkArea;
     /* 首开宽度只收一次：收成实测最小宽度；之后用户手动拉宽不强行收回。 */
     private bool _initialWidthApplied;
@@ -1353,6 +1377,9 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
             _fitPending = false;
+            // 换文档后 WPF 的测量是异步的，先强制跑一轮布局，
+            // 否则 AdaptWindowHeight 量到的还是上一页的高度。
+            UpdateLayout();
             AdaptWindowHeight();
         }));
     }
@@ -1433,11 +1460,14 @@ public partial class MainWindow : Window
         double Measure(FrameworkElement element, double width)
         {
             if (element.Visibility == Visibility.Collapsed) return 0;
+            // 必须先 InvalidateMeasure 再 Measure：
+            // Measure() 只在「测量脏」时才重新算，DesiredSize 是上次的缓存。
+            // 之前把 Invalidate 放在后面，本次调用拿到的永远是上一轮的值
+            // ——换文档后窗口高度缩不回去（实测翻回第 1 页仍是 681）。
+            element.InvalidateMeasure();
             // Measure 的宽度是控件所在的整个格子，WPF 会自己扣外边距。
             element.Measure(new Size(Math.Max(0, width), double.PositiveInfinity));
-            double height = element.DesiredSize.Height;
-            element.InvalidateMeasure();
-            return height;
+            return element.DesiredSize.Height;
         }
 
         double navWidth = MainArea.ColumnDefinitions[0].ActualWidth;
@@ -1481,8 +1511,13 @@ public partial class MainWindow : Window
         }
         // 记录列表不能按无限高度测量：最小空间由导航和详情决定。
         double fitted = Math.Min(limit, Math.Ceiling(chrome + pageContent));
-        MinHeight = fitted;
+        // MinHeight 必须先放开再设 Height：MinHeight 只增不减的话，
+        // 翻到长页把 MinHeight 撑到 681 后，翻回短页想缩到 401 会被
+        // MinHeight 挡住（实测窗口停在 681 缩不回去）。
+        // 先清成 0，设完 Height 再按新值收紧。
+        MinHeight = 0;
         if (Math.Abs(fitted - Height) > 0.5) Height = fitted;
+        MinHeight = fitted;
         if (Top + fitted > _lastWorkArea.Bottom)
             Top = Math.Max(_lastWorkArea.Top, _lastWorkArea.Bottom - fitted);
     }
@@ -1561,7 +1596,12 @@ public partial class MainWindow : Window
                 + (NoticePanel.Visibility == Visibility.Visible ? NoticePanel.ActualHeight : 0)
                 + StatusBarRow.ActualHeight;
             double download = DownloadArea.Visibility == Visibility.Visible ? DownloadArea.ActualHeight : 0;
-            double pager = ReleasePager.ActualHeight > 0 ? ReleasePager.ActualHeight : 0;
+            // 分页器高度必须用固定值，不能读 ActualHeight：
+            // 首屏时控件还没渲染，ActualHeight 是 0；翻过页之后变成 17。
+            // 同一个内容算出两个不同页高，翻回第 1 页窗口高度就回不去
+            // （实测 401 → 681）。用布局里写死的数值，两边一致。
+            const double ReleasePagerHeight = 17; // 对应 XAML 里分页器的行高
+            double pager = ReleasePager.Visibility == Visibility.Visible ? ReleasePagerHeight : 0;
             double limit = Math.Min(MaxHeight, GetWindowWorkArea().Height);
             double available = limit - chrome - AboutPage.Margin.Top - AboutPage.Margin.Bottom
                 - header - download - pager;
@@ -1663,8 +1703,20 @@ public partial class MainWindow : Window
         return doc;
     }
 
-    private void RenderReleaseDocument(IReadOnlyList<MarkdownBlock> blocks) =>
+    private void RenderReleaseDocument(IReadOnlyList<MarkdownBlock> blocks)
+    {
         ReleaseNotes.Document = BuildReleaseDocument(blocks);
+        // 换文档后必须让整条测量链失效。
+        //
+        // RichTextBox 换 Document 不会自动让父级重新测量：DesiredSize 还停在
+        // 上一个文档的高度。实测翻回短页（8 个块）窗口仍是 681（长页的高度），
+        // 比长页还高——因为 RichTextBox 记住了上一次的渲染尺寸。
+        // 三层都失效，再强制同步布局，拿到新文档的真实高度。
+        ReleaseNotes.InvalidateMeasure();
+        ReleaseNotesPanel.InvalidateMeasure();
+        AboutPage.InvalidateMeasure();
+        AboutPage.UpdateLayout();
+    }
 
     private void UpdateReleasePager()
     {
@@ -1712,6 +1764,11 @@ public partial class MainWindow : Window
         // 每页内容高度不同：第 2 页比第 1 页高时，不重算窗口高度就会
         // 把底部挤出窗口（分页器看着像消失、上一页点不到）；比它矮时
         // 底部留一大块空白。翻页后按新页内容重收窗口。
+        //
+        // 必须先让 AboutPage 失效：AdaptWindowHeight 量的是 DesiredSize，
+        // 而换文档后 WPF 还没重新测量，拿到的还是上一页的高度
+        // （实测翻回第 1 页仍停在 681，缩不回去）。
+        AboutPage.InvalidateMeasure();
         QueueWindowFit();
     }
 
@@ -1722,6 +1779,7 @@ public partial class MainWindow : Window
         RenderReleaseDocument(_releasePages[_releasePage]);
         UpdateReleasePager();
         // 同上：翻页后按当前页内容重算窗口高度，保证贴合、不裁切。
+        AboutPage.InvalidateMeasure();
         QueueWindowFit();
     }
 
