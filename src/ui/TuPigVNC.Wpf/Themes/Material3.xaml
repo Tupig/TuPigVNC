@@ -1,4 +1,4 @@
-<!-- TuPigVNC · 紧凑工作台主题。颜色、圆角和状态样式与 .claude/design/workbench-preview.html 定稿 token 一致。 -->
+<!-- TuPigVNC · 紧凑工作台主题。颜色、圆角和状态样式统一由本文件的资源字典定义。 -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 

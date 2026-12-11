@@ -123,18 +123,7 @@ for (int i = 0; i < vec.size(); ++i) { }
 
 ### 国际化
 
-所有面向用户的字符串必须用 `_()` 包裹（gettext）：
-
-```cpp
-fl_alert(_("Update failed: %s"), error.c_str());
-```
-
-翻译文件位于 `src/i18n/zh_CN.po`，修改后运行：
-
-```bash
-xgettext ... # 提取新字符串
-msgmerge -U src/i18n/zh_CN.po src/i18n/tupigvnc.pot
-```
+本项目**不做多语言**（2026-12-11 拍板）。面向用户的字符串直接写中文，不要用 gettext 的 `_()` 包裹（`i18n.h` 里 `_()` 仍保留为恒等宏，仅为兼容既有 include，不含翻译逻辑）：
 
 ## 提交规范
 

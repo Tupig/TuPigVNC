@@ -134,7 +134,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force tmp/vcpkg/binary-cache
           vcpkg install --triplet x64-windows-static `
-            zlib libjpeg-turbo pixman fltk nettle "gettext[tools]"
+            zlib libjpeg-turbo pixman nettle
 
       # 依赖装完立即保存缓存：actions/cache 的 post 默认 success()，
       # 后续编译失败时不会保存，导致每次重装五十分钟依赖。
@@ -173,7 +173,6 @@ jobs:
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
             -DCMAKE_C_COMPILER_LAUNCHER=sccache `
             -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
-            -DENABLE_NLS=ON `
             -DENABLE_H264=ON `
             -DENABLE_AUDIO=ON `
             -DENABLE_GNUTLS=OFF `
@@ -543,7 +542,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force tmp/vcpkg/binary-cache
           vcpkg install --triplet x64-windows-static `
-            zlib libjpeg-turbo pixman fltk nettle "gettext[tools]"
+            zlib libjpeg-turbo pixman nettle
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
@@ -563,7 +562,6 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$vcpkg/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
-            -DENABLE_NLS=OFF `
             -DENABLE_H264=ON `
             -DENABLE_AUDIO=ON `
             -DENABLE_GNUTLS=OFF `

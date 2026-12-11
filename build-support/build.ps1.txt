@@ -1,8 +1,7 @@
 $ErrorActionPreference = 'Stop'
 # 参数从环境变量读取（由 build.cmd 设置）
 #
-# 这里故意没有 -Test / -Coverage：产品仓库 = 正式环境，不含任何测试接线。
-# 维护者跑测试用 .claude/scripts/run-tests.ps1（.claude/ 不入库）。
+# 产品仓库 = 正式环境，不含任何测试接线（无 -Test / -Coverage）。
 $Installer = ($env:BUILD_INSTALLER -eq '1')
 $Clean     = ($env:BUILD_CLEAN -eq '1')
 $Target    = if ($env:BUILD_TARGET) { $env:BUILD_TARGET } else { '' }
@@ -196,7 +195,6 @@ function Invoke-NativeConfigure {
         "-DCMAKE_TOOLCHAIN_FILE=$(ConvertTo-CMakePath (Join-Path $vcpkgRoot 'scripts/buildsystems/vcpkg.cmake'))"
         '-DVCPKG_TARGET_TRIPLET=x64-windows-static'
         '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded'
-        '-DENABLE_NLS=ON'
         '-DENABLE_H264=ON'
         '-DENABLE_AUDIO=ON'
         '-DENABLE_GNUTLS=OFF'
@@ -262,10 +260,7 @@ function Invoke-NativeConfigure {
 function Invoke-NativeBuild {
     Write-Host '=== 编译原生核心 DLL ===' -ForegroundColor Cyan
 
-    # 产品构建只编 TuPigVNC.Core。单元测试不在产品里（2026-12-10 老板
-    # 指示：测试挪到 tmp/tests 不入库），CTest 一段不再从产品构建树找
-    # tests/unit——原生单测改为独立构建树 tmp/build/native-tests，
-    # 只在 -Test 时配置编译（见 Invoke-UnitTests）。
+    # 产品构建只编 TuPigVNC.Core，不含任何测试目标。
     # Visual Studio 生成器是多配置的，必须显式 --config Release
     # （Ninja 生成器靠 CMAKE_BUILD_TYPE，VS 生成器不认那个变量）。
     & $cmakeExe --build $nativeBuildDir --config Release --target TuPigVNC.Core --parallel
@@ -515,11 +510,11 @@ function Invoke-Installer {
     }
 
     # 走 CMake 的 installer 目标，不要直接调 ISCC。
-    # 原因：安装包依赖 i18n 的 .mo 翻译文件、被控端 TuPigVNCServer.exe、
-    # wm_hooks.dll 等产物，这些由各自的目标生成。CMake 的 installer
-    # add_custom_target 已经声明了 DEPENDS，会自动按顺序构建它们
-    # （见 build-support/release/CMakeLists.txt）；直接调 ISCC 会因
-    # 缺少 {#TUPIGVNC_*} 定义、缺 .mo 文件而失败。CI 也是这么走的。
+    # 原因：安装包依赖被控端 TuPigVNCServer.exe、wm_hooks.dll 等产物，
+    # 这些由各自的目标生成。CMake 的 installer add_custom_target 已经
+    # 声明了 DEPENDS，会自动按顺序构建它们（见
+    # build-support/release/CMakeLists.txt）；直接调 ISCC 会因缺少
+    # {#TUPIGVNC_*} 定义而失败。CI 也是这么走的。
     #
     # 必须传 --config Release：VS 生成器是多配置的，不传就编 Debug。
     # Debug 下 /WX（警告视为错误）会把 C4267/C4996 这类警告升成错误，

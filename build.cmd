@@ -16,8 +16,7 @@ rem   build.cmd -Clean          wipe tmp\build\ first
 rem   build.cmd -Target Core    build only the native core
 rem   build.cmd -Target Wpf     build only the WPF frontend
 rem
-rem Tests are NOT built here: the product repo carries no test wiring
-rem (decided 2026-12-10). Maintainers run .claude/scripts/run-tests.ps1.
+rem This repo is the production environment: no test wiring of any kind.
 rem ============================================================================
 setlocal EnableDelayedExpansion
 

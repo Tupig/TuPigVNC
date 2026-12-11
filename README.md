@@ -133,7 +133,7 @@
 
 ```bat
 vcpkg install --triplet x64-windows-static ^
-  zlib libjpeg-turbo pixman fltk nettle "gettext[tools]"
+  zlib libjpeg-turbo pixman nettle
 ```
 
 ### 2. 配置与编译
@@ -147,7 +147,6 @@ cmake ^
   -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%/scripts/buildsystems/vcpkg.cmake ^
   -DVCPKG_TARGET_TRIPLET=x64-windows-static ^
   -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded ^
-  -DENABLE_NLS=ON ^
   -DENABLE_H264=ON ^
   -DENABLE_AUDIO=ON ^
   -DENABLE_GNUTLS=OFF ^
@@ -184,8 +183,7 @@ TuPigVNC/
 │   ├── vncviewer/     # FLTK 查看器主程序（vncviewer.exe）
 │   ├── contrib/       # 第三方兼容层（MSVC 兼容头等）
 │   ├── ui/            # WPF 前端与原生核心桥接
-│   ├── assets/        # 品牌图标、UI 图标与安全状态图
-│   └── i18n/          # gettext 翻译（zh_CN.po 等）
+│   └── assets/        # 品牌图标、UI 图标与安全状态图
 ├── build-support/
 │   ├── cmake/         # 自定义 CMake 模块
 │   └── release/       # 打包脚本：Inno Setup / DMG / tarball
@@ -194,7 +192,7 @@ TuPigVNC/
 └── tmp/               # 不入库的分类缓存与构建产物
 ```
 
-> 根目录的五个可见目录是 `src/`、`build-support/`、`doc/`、`tool/`、`tmp/`；文档分类见 [文档索引](doc/README.md)。贡献与安全说明放在 `.github/`，过程材料放在不入库的 `.claude/`。旧 `log/`、`TODO.md` 已本地归档，不再作为仓库入口。
+> 根目录的五个可见目录是 `src/`、`build-support/`、`doc/`、`tool/`、`tmp/`；文档分类见 [文档索引](doc/README.md)。贡献与安全说明放在 `.github/`。旧 `log/`、`TODO.md` 已本地归档，不再作为仓库入口。
 >
 > `User/` 与 `logs/` 是程序**运行时在安装目录下自动创建**的，源码仓库里没有它们。
 

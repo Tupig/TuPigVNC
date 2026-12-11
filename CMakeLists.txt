@@ -237,28 +237,8 @@ find_package(ZLIB REQUIRED)
 # Check for pixman
 find_package(Pixman REQUIRED)
 
-# Check for gettext
-trioption(ENABLE_NLS "Enable translation of program messages")
-if(ENABLE_NLS)
-  # Tools
-  if(ENABLE_NLS STREQUAL "AUTO")
-    find_package(Gettext)
-  else()
-    find_package(Gettext REQUIRED)
-  endif()
-
-  # Runtime library
-  if(ENABLE_NLS STREQUAL "AUTO")
-    find_package(Intl)
-  else()
-    find_package(Intl REQUIRED)
-  endif()
-
-  if(NOT GETTEXT_FOUND OR NOT INTL_FOUND)
-    message(WARNING "Gettext NOT found.  Native Language Support disabled.")
-    set(ENABLE_NLS 0)
-  endif()
-endif()
+# gettext/i18n 体系已于 2026-12-11 移除：产品不做多语言，提示与日志
+# 直接写中文字符串，不再需要 Gettext/Intl 依赖。
 
 trioption(ENABLE_H264 "Enable H.264 RFB encoding")
 if(ENABLE_H264)
@@ -468,9 +448,8 @@ if(UNIX AND NOT APPLE)
   endif()
 endif()
 
-# 测试不随产品构建（2026-12-10 老板指示）：单测挪到 tmp/tests，由 build.cmd -Test
-# 单独配置与运行；产品 CMake 不再探测 GTest。
-# find_package(GTest)
+# 本仓库是正式环境：不含任何测试源码、测试接线或 GTest 探测。
+# 单元测试由维护者在仓库外单独配置与运行，产品构建不依赖它们。
 
 # Generate config.h and make sure the source finds it
 configure_file(build-support/config.h.in config.h)
@@ -490,10 +469,6 @@ else()
   endif()
 endif()
 
-if(ENABLE_NLS)
-  add_subdirectory(src/i18n i18n)
-endif()
-
 # FLTK 查看器（BUILD_VIEWER / src/vncviewer 的 GUI 部分）已于 2026-12-11
 # 移除：产品是 WPF 前端 + 原生 Core，FLTK 那套从未进过发布目录和安装包
 # （三环证据见死代码审计）。src/vncviewer 只保留被 Core 复用的音频、
@@ -504,9 +479,6 @@ endif()
 
 # WinUI 3 前端用的原生核心 DLL（C ABI，供 C# P/Invoke 调用）。
 add_subdirectory(src/ui/TuPigVNC.Core ui/TuPigVNC.Core)
-
-# 2026-12-10 老板指示：测试不入产品仓库，挪到 tmp/tests（本地保留，不入库），
-# 产品提交里不再有 src/tests。原生单测构建走 build.cmd -Test（指向 tmp/tests）。
 
 # 安装包（Inno Setup 脚本)走主产品路径：WPF 客户端 + 被控端，
 # 和 FLTK 查看器（BUILD_VIEWER）无关。之前挂在 BUILD_VIEWER 下，

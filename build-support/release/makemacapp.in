@@ -43,12 +43,6 @@ install -m 755 $BINDIR/src/vncviewer/vncviewer "$APPROOT/Contents/MacOS/"
 install -m 644 $SRCDIR/src/assets/icons/tupigvnc.icns "$APPROOT/Contents/Resources/"
 install -m 644 $BINDIR/release/Info.plist "$APPROOT/Contents/"
 
-for lang in `cat "$SRCDIR/src/i18n/LINGUAS"`; do
-	mkdir -p "$APPROOT/Contents/Resources/locale/$lang/LC_MESSAGES"
-	install -m 644 $BINDIR/i18n/$lang.mo \
-		"$APPROOT/Contents/Resources/locale/$lang/LC_MESSAGES/tigervnc.mo"
-done
-
 install -m 644 $SRCDIR/LICENCE.TXT $TMPDIR/dmg/
 install -m 644 $SRCDIR/doc/README.rst $TMPDIR/dmg/
 

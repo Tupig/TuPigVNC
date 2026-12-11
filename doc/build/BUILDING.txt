@@ -74,7 +74,7 @@ pixman 静态库、Inno Setup 全部在 tool/ 内随仓库分发。
 在源码根目录执行（假设 vcpkg 位于 C:\vcpkg）：
 
   vcpkg install --triplet x64-windows-static ^
-    zlib libjpeg-turbo pixman fltk nettle "gettext[tools]"
+    zlib libjpeg-turbo pixman nettle
 
 -- 2. 配置与编译 --
 
@@ -83,7 +83,6 @@ pixman 静态库、Inno Setup 全部在 tool/ 内随仓库分发。
     -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%/scripts/buildsystems/vcpkg.cmake ^
     -DVCPKG_TARGET_TRIPLET=x64-windows-static ^
     -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded ^
-    -DENABLE_NLS=ON ^
     -DENABLE_H264=ON ^
     -DENABLE_AUDIO=ON ^
     -DENABLE_GNUTLS=OFF ^
@@ -252,12 +251,6 @@ Xvnc 通常基于系统提供的 X11 共享库构建，具体步骤因系统而�
 
 TLS 需要 GnuTLS，大多数 Linux 发行版和 Windows 的 MinGW 均提供该库。
 应避免使用 GnuTLS 2.12.x 以上、3.3.x 以下的版本（初始握手不兼容）。
-
-
-构建本地语言支持（NLS）
-=======================
-
-NLS 需要 gettext，大多数 Linux 发行版和 Windows 的 MinGW 均提供该库。
 
 
 安装 TuPigVNC

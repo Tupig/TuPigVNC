@@ -65,16 +65,6 @@ add_custom_target(installer
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
   VERBATIM)
 
-# 安装脚本的 [Files] 段用 FileRead 遍历 src/i18n/LINGUAS，引用
-# i18n\{lang}.mo。这些 .mo 由 translations 目标生成——clean 构建时
-# 若还没生成，iscc 会报 "Source file ... .mo does not exist" 中止。
-# translations 目标在 src/i18n 子目录（ENABLE_NLS 时存在），跨目录
-# 用 add_dependencies 建立依赖（DEPENDS 里写目标名会被当成本目录相对
-# 目标，ninja 找不到）。
-if(ENABLE_NLS)
-  add_dependencies(installer translations)
-endif()
-
 if(BUILD_WINVNC)
   set(TUPIGVNC_VNCCONFIG_EXE "$<TARGET_FILE:vncconfig>")
   configure_file(winvnc.iss.in winvnc.iss @ONLY)

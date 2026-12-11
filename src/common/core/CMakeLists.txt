@@ -30,12 +30,6 @@ if(UNIX)
   target_sources(core PRIVATE Logger_syslog.cxx)
 endif()
 
-if(ENABLE_NLS)
-  target_sources(core PRIVATE i18n.cxx)
-  target_include_directories(core SYSTEM PUBLIC ${Intl_INCLUDE_DIR})
-  target_link_libraries(core PRIVATE ${Intl_LIBRARIES})
-endif()
-
 if(WIN32)
   target_link_libraries(core PRIVATE ws2_32 winhttp bcrypt)
 elseif(APPLE)

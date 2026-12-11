@@ -23,3 +23,10 @@
 /tool/innosetup/** -text
 /tool/nuget/** -text
 /tool/vcpkg/** -text
+
+# tool/ 是入库的第三方离线依赖（CMake 4.4 源码树、vcpkg 端口定义、
+# Inno Setup 语言文件等），不是本项目的代码。GitHub 语言统计默认会把
+# 它们算进去——vcpkg 一个目录就有 3895 个 .cmake，直接把我们自己的
+# C++ 挤到第二名。标成 vendored 后 GitHub 跳过统计，语言栏才反映
+# 真实产品构成（C++ 约 68%、C# 约 16%、C 约 10%）。
+/tool/** linguist-vendored
