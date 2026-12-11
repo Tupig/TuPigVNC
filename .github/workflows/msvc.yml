@@ -178,7 +178,7 @@ jobs:
             -DENABLE_AUDIO=ON `
             -DENABLE_GNUTLS=OFF `
             -DENABLE_NETTLE=ON `
-            -DBUILD_VIEWER=ON `
+            -DBUILD_VIEWER=OFF `
             -S . -B tmp/build/ci-native
 
       - name: Build

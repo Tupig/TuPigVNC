@@ -202,7 +202,12 @@ function Invoke-NativeConfigure {
         '-DENABLE_GNUTLS=OFF'
         # nettle 提供 DH(30) 认证（macOS 屏幕共享只给这一种）。
         '-DENABLE_NETTLE=ON'
-        '-DBUILD_VIEWER=ON'
+        # 不编 FLTK 查看器（BUILD_VIEWER）。产品是 WPF 前端 + 原生 Core，
+        # FLTK 那套 GUI 只有 src/vncviewer 里一堆没人链接的 .cxx，
+        # 编出来也不进发布目录、不进安装包。关掉省一半编译时间。
+        # 注意 src/vncviewer 不能整目录删：AudioOutput*.cxx 三个文件
+        # 被 TuPigVNC.Core 复用（见该工程 CMakeLists）。
+        '-DBUILD_VIEWER=OFF'
         # 发布目录必须和 Invoke-WpfPublish 的 --output 一致（$publishDir =
         # tmp/build/publish）。CMake 的默认值是 ${CMAKE_BINARY_DIR}/publish，
         # 即 tmp/build/native/publish——和实际发布位置差一个 native 层级。
@@ -515,7 +520,12 @@ function Invoke-Installer {
     # add_custom_target 已经声明了 DEPENDS，会自动按顺序构建它们
     # （见 build-support/release/CMakeLists.txt）；直接调 ISCC 会因
     # 缺少 {#TUPIGVNC_*} 定义、缺 .mo 文件而失败。CI 也是这么走的。
-    & $cmakeExe --build $nativeBuildDir --target installer
+    #
+    # 必须传 --config Release：VS 生成器是多配置的，不传就编 Debug。
+    # Debug 下 /WX（警告视为错误）会把 C4267/C4996 这类警告升成错误，
+    # 构建直接炸；就算编过，打出来的也是 Debug 版运行库，和产品不一致。
+    # 之前只有 -Clean 后才会走到这条路径，所以一直没暴露。
+    & $cmakeExe --build $nativeBuildDir --config Release --target installer
     if ($LASTEXITCODE -ne 0) {
         throw "Inno Setup 编译失败（退出码 $LASTEXITCODE）"
     }
