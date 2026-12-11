@@ -7,12 +7,12 @@ using System.Text;
 namespace TuPigVNC.Wpf.Services;
 
 /// <summary>
-/// Standalone file document; does not configure a session or supply core defaults.
-/// Keys are case insensitive. Duplicate keys (including known aliases) are rejected,
-/// rather than using the native reader's last-successful-value behavior. Legacy keys
-/// are retained, not migrated or applied. Missing and empty values remain distinct.
-/// Unedited lines, order, spelling, BOM and line endings are preserved, except secrets.
-/// Limits deliberately reject oversized input instead of native 256-byte truncation.
+/// 独立的文件文档；不配置会话，也不提供核心默认值。
+/// 键不区分大小写。重复键（包括已知别名）会被拒绝，
+/// 而不是采用原生读取器最后一次成功读取的值。旧键
+/// 会保留，不会迁移或应用。缺失值和空值仍然有区别。
+/// 除机密外，未编辑的行、顺序、拼写、BOM 和换行符均会保留。
+/// 超过限制的输入会被拒绝，不采用原生的 256 字节截断方式。
 /// </summary>
 public sealed class VncConfiguration
 {
@@ -40,9 +40,9 @@ public sealed class VncConfiguration
         _ => key.ToUpperInvariant()
     };
 
-    // Secrets are intentionally excluded even when supplied through an unknown-key API.
-    // Unknown arbitrary fields cannot be classified by their value; callers must never
-    // put credentials in extension fields or comments.
+    // 即使通过未知键 API 提供机密，也会有意将其排除。
+    // 无法根据值对未知的任意字段分类；调用方绝不能
+    // 将凭据放入扩展字段或注释。
     private static bool Sensitive(string key)
     {
         string k = key.Replace("-", "").Replace("_", "").Replace(".", "");
@@ -128,12 +128,12 @@ public sealed class VncConfiguration
         return lines.FirstOrDefault(l => l.Key != null && Canonical(l.Key) == Canonical(key))?.Value;
     }
     public string? ServerName { get => Get("ServerName"); set => Set("ServerName", value); }
-    /// <summary>Full ordered text; no splitting, normalization or inferred security defaults.</summary>
+    /// <summary>完整的有序文本；不拆分、不规范化，也不推断安全默认值。</summary>
     public string? SecurityTypes { get => Get("SecurityTypes"); set => Set("SecurityTypes", value); }
     public int? GetInteger(string key) => Get(key) is { } value ? ParseInteger(value) : null;
     public bool? GetBoolean(string key) => Get(key) is { } value ? ParseBoolean(value) : null;
 
-    /// <summary>Null removes a key; empty remains an explicit empty value. Validation is transactional.</summary>
+    /// <summary>Null 删除键；空值仍保留为显式空值。验证以事务方式进行。</summary>
     public void Set(string key, string? value)
     {
         ValidateKey(key);
@@ -159,9 +159,9 @@ public sealed class VncConfiguration
     private string Render(IEnumerable<Line> source) => (bom ? "\uFEFF" : "") + string.Concat(source.Select(l => l.Text + l.Ending));
 
     /// <summary>
-    /// Writes and flushes a unique same-directory CreateNew file, then atomically replaces
-    /// an existing file (or moves without overwrite for a new file). No delete/copy fallback.
-    /// A failed commit leaves the original intact; cleanup never masks the original error.
+    /// 写入并刷新同目录下唯一的 CreateNew 文件，然后以原子操作替换
+    /// 已有文件（新文件则不覆盖地移动）。不回退到删除或复制。
+    /// 提交失败时原文件保持不变；清理过程不会掩盖原始错误。
     /// </summary>
     public void Save(string path)
     {
@@ -229,8 +229,8 @@ public sealed class VncConfiguration
         "0" or "OFF" or "FALSE" or "NO" => false,
         _ => throw new InvalidDataException("Invalid boolean value.")
     };
-    // Native integers use strtol(base 0): preserve decimal, octal and hex spelling,
-    // but reject whitespace, empty values, junk and overflow instead of coercing them.
+    // 原生整数使用 strtol(base 0)：保留十进制、八进制和十六进制的写法，
+    // 但拒绝空白、空值、无效内容和溢出，不强制转换。
     private static int ParseInteger(string value)
     {
         if (value.Length == 0) throw new InvalidDataException("Invalid integer.");

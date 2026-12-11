@@ -17,8 +17,7 @@
  * USA.
  */
 //
-// VNCServer - abstract interface implemented by the RFB library.  The back-end
-// code calls the relevant methods as appropriate.
+// VNCServer 是由 RFB 库实现的抽象接口，后端代码按需调用相应方法。
 
 #ifndef __RFB_VNCSERVER_H__
 #define __RFB_VNCSERVER_H__

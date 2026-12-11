@@ -37,7 +37,7 @@ using namespace std;
 
 static LogWriter vlog("AuthDialog");
 
-/* XXX: This class contains bunch of similar code to unix/vncviewer/CConn.cxx */
+/* XXX: 这个类有不少代码与 unix/vncviewer/CConn.cxx 类似 */
 SecurityPage::SecurityPage(Security *security_)
   : PropSheetPage(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDD_SECURITY)),
     security(security_) {
@@ -55,7 +55,7 @@ SecurityPage::initDialog()
 
   secTypes = security->GetEnabledSecTypes();
 
-  /* Process non-VeNCrypt sectypes */
+  /* 处理非 VeNCrypt 安全类型 */
   for (uint8_t type : secTypes) {
     switch (type) {
     case secTypeNone:
@@ -71,7 +71,7 @@ SecurityPage::initDialog()
 
   secTypesExt = security->GetEnabledExtSecTypes();
 
-  /* Process VeNCrypt subtypes */
+  /* 处理 VeNCrypt 子类型 */
   for (uint32_t type : secTypesExt) {
     switch (type) {
     case secTypePlain:

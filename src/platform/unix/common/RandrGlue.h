@@ -18,9 +18,9 @@
  */
 
 /*
-  This header defines an interface for X RandR operations. It is
-  implemented by a corresponding RandrGlue.c, either with internal
-  calls (for Xvnc/vncmodule.so) or Xlib calls (x0vncserver).
+  此头文件定义 X RandR 操作的接口，由对应的 RandrGlue.c 实现，
+  使用内部调用（用于 Xvnc/vncmodule.so）
+  或 Xlib 调用（用于 x0vncserver）。
  */
 
 #ifndef RANDR_GLUE_H

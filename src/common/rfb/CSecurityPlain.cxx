@@ -37,7 +37,7 @@ bool CSecurityPlain::processMsg()
 
   cc->getUserPasswd(&username, &password);
 
-  // Return the response to the server
+  // 返回给服务端的响应
   os->writeU32(username.size());
   os->writeU32(password.size());
   os->writeBytes((const uint8_t*)username.data(), username.size());

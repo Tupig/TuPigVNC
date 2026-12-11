@@ -18,7 +18,7 @@
  * USA.
  */
 //
-// CMsgHandler - class to handle incoming messages on the client side.
+// CMsgHandler - 客户端侧处理进来消息的类。
 //
 
 #ifndef __RFB_CMSGHANDLER_H__
@@ -40,8 +40,8 @@ namespace rfb {
 
   class CMsgHandler {
   public:
-    // The following methods are called as corresponding messages are
-    // read. A derived class must override these methods.
+    // 读到对应消息时会调用下面这些方法。
+    // 派生类必须重写它们。
 
     virtual void setDesktopSize(int w, int h) = 0;
     virtual void setExtendedDesktopSize(unsigned reason, unsigned result,

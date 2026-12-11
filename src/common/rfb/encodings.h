@@ -46,14 +46,14 @@ namespace rfb {
   const int pseudoEncodingQEMUKeyEvent = -258;
   const int pseudoEncodingQEMUAudio = -259;
 
-  // TightVNC-specific
+  // 假编码，表示「客户端没指定」
   const int pseudoEncodingLastRect = -224;
   const int pseudoEncodingQualityLevel0 = -32;
   const int pseudoEncodingQualityLevel9 = -23;
   const int pseudoEncodingCompressLevel0 = -256;
   const int pseudoEncodingCompressLevel9 = -247;
 
-  // TurboVNC-specific
+  // 大多数类型的字节序是 big-endian
   const int pseudoEncodingFineQualityLevel0 = -512;
   const int pseudoEncodingFineQualityLevel100 = -412;
   const int pseudoEncodingSubsamp1X = -768;
@@ -63,12 +63,12 @@ namespace rfb {
   const int pseudoEncodingSubsamp8X = -764;
   const int pseudoEncodingSubsamp16X = -763;
 
-  // VMware-specific
+  // 多数类型的字节序是 little-endian
   const int pseudoEncodingVMwareCursor = 0x574d5664;
   const int pseudoEncodingVMwareCursorPosition = 0x574d5666;
   const int pseudoEncodingVMwareLEDState = 0x574d5668;
 
-  // UltraVNC-specific
+  // 假编码，表示「没有编码」
   const int pseudoEncodingExtendedClipboard = 0xC0A1E5CE;
 
   int encodingNum(const char* name);

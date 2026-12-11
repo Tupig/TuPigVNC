@@ -19,7 +19,7 @@
 #define __RFB_MSGTYPES_H__
 
 namespace rfb {
-  // server to client
+  // 客户端到服务端的消息类型
 
   const int msgTypeFramebufferUpdate = 0;
   const int msgTypeSetColourMapEntries = 1;
@@ -30,7 +30,7 @@ namespace rfb {
 
   const int msgTypeServerFence = 248;
 
-  // client to server
+  // 服务端到客户端的消息类型
 
   const int msgTypeSetPixelFormat = 0;
   const int msgTypeFixColourMapEntries = 1;

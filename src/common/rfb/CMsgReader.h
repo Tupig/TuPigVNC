@@ -17,8 +17,8 @@
  * USA.
  */
 //
-// CMsgReader - class for reading RFB messages on the server side
-// (i.e. messages from client to server).
+// CMsgReader - 服务端读 RFB 消息的类
+// （也就是客户端发给服务端的消息）。
 //
 
 #ifndef __RFB_CMSGREADER_H__
@@ -41,7 +41,7 @@ namespace rfb {
 
     bool readServerInit();
 
-    // readMsg() reads a message, calling the handler as appropriate.
+    // readMsg() 读一条消息，按需要调用 handler。
     bool readMsg();
 
   protected:

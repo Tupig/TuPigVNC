@@ -18,7 +18,7 @@
  */
 
 //
-// XXX not thread-safe, because d3des isn't - do we need to worry about this?
+// 把密码混淆以后存在文件里
 //
 
 #ifdef HAVE_CONFIG_H

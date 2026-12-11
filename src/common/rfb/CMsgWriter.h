@@ -17,7 +17,7 @@
  * USA.
  */
 //
-// CMsgWriter - class for writing RFB messages on the server side.
+// CMsgWriter - 服务端写 RFB 消息的类。
 //
 
 #ifndef __RFB_CMSGWRITER_H__

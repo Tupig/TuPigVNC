@@ -18,8 +18,8 @@
 
 // -=- Input.h
 //
-// A number of routines that accept VNC-style input event data and perform
-// the appropriate actions under Win32
+// 接收 VNC 风格输入事件数据的一组函数，并执行
+// Win32 下对应的操作
 
 #ifndef __RFB_WIN32_INPUT_H__
 #define __RFB_WIN32_INPUT_H__
@@ -36,21 +36,21 @@ namespace rfb {
 
   namespace win32 {
 
-    // -=- Pointer event handling
+    // -=- 指针事件处理
 
     class SPointer {
     public:
       SPointer();
-      // - Create a pointer event at a the given coordinates, with the
-      //   specified button state.  The event must be specified using
-      //   Screen coordinates.
+      // - 在给定坐标创建指针事件，并设置指定的按键状态。
+      //   事件坐标必须使用
+      //   屏幕坐标。
       void pointerEvent(const core::Point& pos, uint16_t buttonmask);
     protected:
       core::Point last_position;
       uint16_t last_buttonmask;
     };
 
-    // -=- Keyboard event handling
+    // -=- 键盘事件处理
 
     class SKeyboard {
     public:

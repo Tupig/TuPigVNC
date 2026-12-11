@@ -34,7 +34,7 @@ in this Software without prior written authorization from The Open Group.
 #include "keysymdef.h"
 #include "KeysymStr.h"
 
-/* Change the name of this to avoid conflict with libX11 */
+/* 改个名字，避免和 libX11 冲突 */
 #define _XkeyTable _vncXkeyTable
 
 #define NEEDKTABLE

@@ -40,7 +40,7 @@ extern "C" {
 using namespace rfb;
 
 //
-// Special formats that libjpeg can have optimised code paths for
+// libjpeg 有优化代码路径的特殊格式
 //
 
 static const PixelFormat pfRGBX(32, 24, false, true, 255, 255, 255, 0, 8, 16);
@@ -49,7 +49,7 @@ static const PixelFormat pfXRGB(32, 24, false, true, 255, 255, 255, 8, 16, 24);
 static const PixelFormat pfXBGR(32, 24, false, true, 255, 255, 255, 24, 16, 8);
 
 //
-// Error manager implementation for the JPEG library
+// JPEG 库的错误管理器实现
 //
 
 struct JPEG_ERROR_MGR {
@@ -77,7 +77,7 @@ JpegOutputMessage(j_common_ptr dinfo)
 
 
 //
-// Source manager implementation for the JPEG library.
+// JPEG 库的源数据管理器实现。
 //
 
 struct JPEG_SRC_MGR {
@@ -121,7 +121,7 @@ JpegDecompressor::JpegDecompressor(void)
   err->pub.output_message = JpegOutputMessage;
 
   if(setjmp(err->jmpBuffer)) {
-    // this will execute if libjpeg has an error
+    // libjpeg 出错时就会执行到这里
     throw std::runtime_error(err->lastError);
   }
 
@@ -140,7 +140,7 @@ JpegDecompressor::JpegDecompressor(void)
 JpegDecompressor::~JpegDecompressor(void)
 {
   if(setjmp(err->jmpBuffer)) {
-    // this will execute if libjpeg has an error
+    // libjpeg 出错时就会执行到这里
     return;
   }
 
@@ -167,7 +167,7 @@ void JpegDecompressor::decompress(const uint8_t *jpegBuf,
   JSAMPROW * volatile rowPointer = nullptr;
 
   if(setjmp(err->jmpBuffer)) {
-    // this will execute if libjpeg has an error
+    // libjpeg 出错时就会执行到这里
     jpeg_abort_decompress(dinfo);
     if (dstBufIsTemp && dstBuf) delete[] dstBuf;
     if (rowPointer) delete[] rowPointer;
@@ -185,8 +185,8 @@ void JpegDecompressor::decompress(const uint8_t *jpegBuf,
   dstBufStride = stride;
 
 #ifdef JCS_EXTENSIONS
-  // Try to have libjpeg output directly to our native format
-  // libjpeg can only handle some "standard" formats
+  // 尽量让 libjpeg 直接输出成我们的原生格式
+  // libjpeg 只能处理某些「标准」格式
   if (pfRGBX == pf)
     dinfo->out_color_space = JCS_EXT_RGBX;
   else if (pfBGRX == pf)

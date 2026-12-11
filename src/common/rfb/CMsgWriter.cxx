@@ -156,7 +156,7 @@ void CMsgWriter::writeFence(uint32_t flags, unsigned len, const uint8_t data[])
 void CMsgWriter::writeKeyEvent(uint32_t keysym, uint32_t keycode, bool down)
 {
   if (!server->supportsQEMUKeyEvent || !keycode) {
-    /* This event isn't meaningful without a valid keysym */
+    /* 没有有效的 keysym，这个事件就没意义 */
     if (!keysym)
       return;
 
@@ -187,10 +187,10 @@ void CMsgWriter::writePointerEvent(const core::Point& pos,
   if (p.x >= server->width()) p.x = server->width() - 1;
   if (p.y >= server->height()) p.y = server->height() - 1;
 
-  /* The highest bit in buttonMask is never sent to the server */
+  /* buttonMask 的最高位永远不会发给服务端 */
   assert(!(buttonMask & 0x8000));
 
-  /* Only send extended pointerEvent message when needed */
+  /* 只在需要时才发扩展的 pointerEvent 消息 */
   extendedMouseButtons = buttonMask & 0x7f80;
 
   startMsg(msgTypePointerEvent);
@@ -209,8 +209,8 @@ void CMsgWriter::writePointerEvent(const core::Point& pos,
     os->writeU16(p.y);
     os->writeU8(higherBits);
   } else {
-    /* Marker bit must be set to 0, otherwise the server might confuse
-     * the marker bit with the highest bit in a normal PointerEvent
+    /* 标记位必须置 0，否则服务端可能把标记位
+     * 和普通 PointerEvent 里的最高位搞混
      * message.
     */
     buttonMask &= 0x7f;

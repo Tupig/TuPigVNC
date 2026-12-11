@@ -67,7 +67,7 @@ void Encoder::writeSolidRect(const PixelBuffer* pb, const Palette& palette)
 
   assert(palette.size() == 1);
 
-  // The Palette relies on implicit up and down conversion
+  // 调色板依赖隐式的高低转换
   switch (pb->getPF().bpp) {
   case 32:
     col32 = (uint32_t)palette.getColour(0);

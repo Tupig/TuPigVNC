@@ -18,8 +18,8 @@
  */
 
 //
-// JpegCompressor compresses RGB input into a JPEG image and stores it in
-// an underlying MemOutStream
+// JpegCompressor 把 RGB 输入压成 JPEG 图像，存进
+// 底层的 MemOutStream
 //
 
 #ifndef __RFB_JPEGCOMPRESSOR_H__

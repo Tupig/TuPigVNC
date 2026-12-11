@@ -76,12 +76,12 @@ VNCSConnectionST::VNCSConnectionST(VNCServerST* server_, network::Socket *s,
 
 VNCSConnectionST::~VNCSConnectionST()
 {
-  // If we reach here then VNCServerST is deleting us!
+  // 走到这里说明 VNCServerST 正在删掉我们！
   if (!closeReason.empty())
     vlog.info(_("Closing %s: %s"), getPeerEndpoint(),
               closeReason.c_str());
 
-  // Release any keys the client still had pressed
+  // 释放客户端还按着的所有按键
   while (!pressedKeys.empty()) {
     uint32_t keysym, keycode;
 
@@ -98,12 +98,11 @@ VNCSConnectionST::~VNCSConnectionST()
 }
 
 
-// SConnection methods
+// SConnection 的方法
 
 bool VNCSConnectionST::accessCheck(AccessRights ar) const
 {
-  // Reverse connections are user initiated, so they are implicitly
-  // allowed to bypass the query
+  // 反向连接由用户主动发起，因此隐式允许绕过查询
   if (reverseConnection)
     ar &= ~AccessNoQuery;
 
@@ -112,12 +111,11 @@ bool VNCSConnectionST::accessCheck(AccessRights ar) const
 
 void VNCSConnectionST::close(const char* reason)
 {
-  // Just shutdown the socket and mark our state as closing.  Eventually the
-  // calling code will call VNCServerST's removeSocket() method causing us to
-  // be deleted.
+  // 只关掉 socket 并把状态标成正在关闭。稍后调用方会调
+  // VNCServerST 的 removeSocket() 方法，那时我们才被删掉。
   SConnection::close(reason);
 
-  // Log the reason for the close
+  // 记录关闭原因
   if (closeReason.empty())
     closeReason = reason;
   else
@@ -125,7 +123,7 @@ void VNCSConnectionST::close(const char* reason)
 }
 
 
-// Methods called from VNCServerST
+// 由 VNCServerST 调用的方法
 
 bool VNCSConnectionST::init()
 {
@@ -141,23 +139,22 @@ bool VNCSConnectionST::init()
 
 void VNCSConnectionST::processSocketReadEvent()
 {
-  // Are we flushing remaining incoming data?
+  // 是不是正在把剩下的入站数据刷完？
   if (state() == RFBSTATE_CLOSING) {
     assert(getSock()->isShutdownWrite());
 
-    // Shouldn't really get called if we've already finished reading,
-    // but let's be lenient
+    // 读完之后本来不该再被调用，但这里放宽一点
     if (getSock()->isShutdownRead())
       return;
 
-    // Do a graceful close by waiting for the peer to close their end
+    // 优雅关闭：等对端先关它那一头
     while (true) {
       try {
         getInStream()->skip(getInStream()->avail());
         if (!getInStream()->hasData(1))
           break;
       } catch (std::exception&) {
-        // Handle both graceful close and resets
+        // 优雅关闭和连接重置都按这里处理
         getSock()->shutdownRead();
         break;
       }
@@ -169,8 +166,7 @@ void VNCSConnectionST::processSocketReadEvent()
   try {
     inProcessMessages = true;
 
-    // Get the underlying transport to build large packets if we send
-    // multiple small responses.
+    // 让底层传输层把多个小响应攒成大包再发。
     getOutStream()->cork(true);
 
     while (true) {
@@ -187,14 +183,13 @@ void VNCSConnectionST::processSocketReadEvent()
       }
     }
 
-    // Flush out everything in case we go idle after this.
+    // 全部刷出去，免得之后空闲下来还有残留。
     getOutStream()->cork(false);
 
     inProcessMessages = false;
 
-    // If there were anything requiring an update, try to send it here.
-    // We wait until now with this to aggregate responses and to give 
-    // higher priority to user actions such as keyboard and pointer events.
+    // 如果有需要发更新，就在这里发。拖到现在才发是为了合并多个响应，
+    // 同时让键盘、鼠标这类用户操作优先。
     writeFramebufferUpdate();
   } catch (rdr::end_of_stream&) {
     close(_("Clean disconnection"));
@@ -208,8 +203,7 @@ void VNCSConnectionST::processSocketWriteEvent()
   if (state() == RFBSTATE_CLOSING) return;
   try {
     getSock()->outStream().flush();
-    // Flushing the socket might release an update that was previously
-    // delayed because of congestion.
+    // 刷 socket 可能会放行之前因拥塞而延迟的更新。
     if (!getSock()->outStream().hasBufferedData())
       writeFramebufferUpdate();
   } catch (std::exception& e) {
@@ -226,11 +220,10 @@ void VNCSConnectionST::pixelBufferChange()
         (server->getPixelBuffer()->width() != client.width() ||
          server->getPixelBuffer()->height() != client.height()))
     {
-      // We need to clip the next update to the new size, but also add any
-      // extra bits if it's bigger.  If we wanted to do this exactly, something
-      // like the code below would do it, but at the moment we just update the
-      // entire new size.  However, we do need to clip the damagedCursorRegion
-      // because that might be added to updates in writeFramebufferUpdate().
+      // 下一次更新需要裁到新尺寸，变大的部分也要补上。要做到精确的话，
+      // 得像下面注释掉的代码那样写；目前直接整块按新尺寸更新。不过
+      // damagedCursorRegion 必须裁掉，因为 writeFramebufferUpdate() 里
+      // 它可能会被并进更新。
 
       //updates.intersect(server->pb->getRect());
       //
@@ -254,11 +247,10 @@ void VNCSConnectionST::pixelBufferChange()
         writer()->writeDesktopSize(reasonServer);
       }
 
-      // Drop any lossy tracking that is now outside the framebuffer
+      // 丢掉已经跑到帧缓冲外面的有损跟踪记录
       encodeManager.pruneLosslessRefresh(server->getPixelBuffer()->getRect());
     }
-    // Just update the whole screen at the moment because we're too lazy to
-    // work out what's actually changed.
+    // 暂时直接整屏更新——懒得算到底哪块变了。
     updates.clear();
     updates.add_changed(server->getPixelBuffer()->getRect());
     writeFramebufferUpdate();
@@ -367,21 +359,19 @@ void VNCSConnectionST::desktopReadyOrClose()
 
 bool VNCSConnectionST::getComparerState()
 {
-  // We interpret a low compression level as an indication that the client
-  // wants to prioritise CPU usage over bandwidth, and hence disable the
-  // comparing update tracker.
+  // 压缩级别低说明客户端宁可多耗 CPU 也要省带宽，因此关掉
+  // 对比式更新跟踪器。
   return (client.compressLevel == -1) || (client.compressLevel > 1);
 }
 
 
-// renderedCursorChange() is called whenever the server-side rendered cursor
-// changes shape or position.  It ensures that the next update will clean up
-// the old rendered cursor and if necessary draw the new rendered cursor.
+// 服务端渲染的光标形状或位置变化时会调 renderedCursorChange()。
+// 它保证下一次更新清掉旧光标，必要时再画上新光标。
 
 void VNCSConnectionST::renderedCursorChange()
 {
   if (state() != RFBSTATE_NORMAL) return;
-  // Are we switching between client-side and server-side cursor?
+  // 是不是在客户端光标和服务端光标之间切换？
   if (clientHasCursor == needRenderedCursor())
     setCursorOrClose();
   bool hasRenderedCursor = !damagedCursorRegion.is_empty();
@@ -393,24 +383,21 @@ void VNCSConnectionST::renderedCursorChange()
   }
 }
 
-// cursorPositionChange() is called whenever the cursor has changed position by
-// the server.  If the client supports being informed about these changes then
-// it will arrange for the new cursor position to be sent to the client.
+// 服务端把光标挪了位置会调 cursorPositionChange()。若客户端支持
+// 接收这类通知，就安排把新光标位置发给它。
 
 void VNCSConnectionST::cursorPositionChange()
 {
   setCursorPos();
 }
 
-// needRenderedCursor() returns true if this client needs the server-side
-// rendered cursor.  This may be because it does not support local cursor or
-// because the current cursor position has not been set by this client.
-// Unfortunately we can't know for sure when the current cursor position has
-// been set by this client.  We guess that this is the case when the current
-// cursor position is the same as the last pointer event from this client, or
-// if it is a very short time since this client's last pointer event (up to a
-// second).  [ Ideally we should do finer-grained timing here and make the time
-// configurable, but I don't think it's that important. ]
+// 若该客户端需要服务端渲染的光标，needRenderedCursor() 返回 true。
+// 原因可能是它不支持本地光标，或者当前光标位置不是这个客户端设的。
+// 麻烦的是我们没法确知光标位置到底是不是这个客户端设的。只能靠猜：
+// 当前光标位置和该客户端最近一次指针事件相同时，或者距它上次指针
+// 事件的时间极短（一秒以内）时，就认为是它设的。
+// [ 理想情况下这里该做更精细的计时并把时间做成可配置，
+//   不过我觉得没那么重要。 ]
 
 bool VNCSConnectionST::needRenderedCursor()
 {
@@ -431,20 +418,20 @@ void VNCSConnectionST::desktopReady()
   if (state() != RFBSTATE_CLIENT_READY)
     return;
 
-  // - Set the connection parameters appropriately
+  // - 把连接参数设好
   client.setDimensions(server->getPixelBuffer()->width(),
                        server->getPixelBuffer()->height(),
                        server->getScreenLayout());
   client.setName(server->getName());
   client.setLEDState(server->getLEDState());
   
-  // - Set the default pixel format
+  // - 设置默认像素格式
   client.setPF(server->getPixelBuffer()->getPF());
   char buffer[256];
   client.pf().print(buffer, 256);
   vlog.info(_("Server default pixel format: %s"), buffer);
 
-  // - Mark the entire display as "dirty"
+  // - 把整块显示区标成"脏"
   updates.add_changed(server->getPixelBuffer()->getRect());
 
   SConnection::desktopReady();
@@ -463,7 +450,7 @@ void VNCSConnectionST::approveConnectionOrClose(bool accept,
 
 
 
-// -=- Callbacks from SConnection
+// -=- 来自 SConnection 的回调
 
 void VNCSConnectionST::authSuccess()
 {
@@ -531,16 +518,16 @@ public:
   bool pressed;
 };
 
-// keyEvent() - record in the pressedKeys which keys were pressed.  Allow
-// multiple down events (for autorepeat), but only allow a single up event.
+// keyEvent() - 把按下的键记进 pressedKeys。允许重复的按下事件
+// （自动重复），但抬起事件只认一次。
 void VNCSConnectionST::keyEvent(uint32_t keysym, uint32_t keycode, bool down) {
   uint32_t lookup;
 
   if (rfb::Server::idleTimeout)
     idleTimer.start(core::secsToMillis(rfb::Server::idleTimeout));
   if (!accessCheck(AccessKeyEvents)) return;
-  // FIXME: This check isn't strictly needed, but we get a lot of
-  //        confusing debug logging without it
+  // TODO: 这个检查其实不是必需的，但没有它会打出大量
+  //       让人摸不着头脑的调试日志
   if (!rfb::Server::acceptKeyEvents) return;
 
   if (down)
@@ -550,7 +537,7 @@ void VNCSConnectionST::keyEvent(uint32_t keysym, uint32_t keycode, bool down) {
     vlog.debug("Key released: 0x%04x / XK_%s (0x%04x)",
                keycode, KeySymName(keysym), keysym);
 
-  // Avoid lock keys if we don't know the server state
+  // 不知道服务端状态时，别碰锁定键
   if ((server->getLEDState() == ledUnknown) &&
       ((keysym == XK_Caps_Lock) ||
        (keysym == XK_Num_Lock))) {
@@ -594,14 +581,14 @@ void VNCSConnectionST::keyEvent(uint32_t keysym, uint32_t keycode, bool down) {
         lock = server->getLEDState() & ledNumLock;
 
         if (shift) {
-          // We don't know the appropriate NumLock state for when Shift
-          // is pressed as it could be one of:
+          // 我们不知道 Shift 被按下时 NumLock 该是什么状态，
+          // 可能是下面这几种情况：
           //
-          // a) A Unix client where Shift negates NumLock
+          // a) Unix 客户端：Shift 会反转 NumLock
           //
-          // b) A Windows client where Shift only cancels NumLock
+          // b) Windows 客户端：Shift 只是取消 NumLock
           //
-          // c) A macOS client where Shift doesn't have any effect
+          // c) macOS 客户端：Shift 没有任何作用
           //
         } else if (lock == (number == shift)) {
           vlog.debug("Inserting fake NumLock to get in sync with client");
@@ -612,7 +599,7 @@ void VNCSConnectionST::keyEvent(uint32_t keysym, uint32_t keycode, bool down) {
     }
   }
 
-  // Turn ISO_Left_Tab into shifted Tab.
+  // 把 ISO_Left_Tab 转成带 Shift 的 Tab。
   VNCSConnectionSTShiftPresser shiftPresser(server);
   if (keysym == XK_ISO_Left_Tab) {
     if (!isShiftPressed())
@@ -620,15 +607,13 @@ void VNCSConnectionST::keyEvent(uint32_t keysym, uint32_t keycode, bool down) {
     keysym = XK_Tab;
   }
 
-  // We need to be able to track keys, so generate a fake index when we
-  // aren't given a keycode
+  // 得能跟踪按键，所以没给 keycode 时造一个假索引
   if (keycode == 0)
     lookup = 0x80000000 | keysym;
   else
     lookup = keycode;
 
-  // We force the same keysym for an already down key for the
-  // sake of sanity
+  // 已经按下的键强制沿用同一个 keysym，免得状态错乱
   if (pressedKeys.find(lookup) != pressedKeys.end())
     keysym = pressedKeys[lookup];
 

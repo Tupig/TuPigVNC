@@ -17,7 +17,7 @@
  * USA.
  */
 //
-// ClientParams - structure describing the current state of the remote client
+// ClientParams - 描述远端客户端当前状态的结构体
 //
 
 #ifndef __RFB_CLIENTPARAMS_H__
@@ -95,7 +95,7 @@ namespace rfb {
     uint32_t clipboardSize(unsigned int format) const;
     void setClipboardCaps(uint32_t flags, const uint32_t* lengths);
 
-    // Wrappers to check for functionality rather than specific
+    // 用来按功能而不是具体参数做判断的包装
     // encodings
     bool supportsLocalCursor() const;
     bool supportsCursorPosition() const;

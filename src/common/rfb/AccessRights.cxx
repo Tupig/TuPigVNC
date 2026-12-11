@@ -25,7 +25,7 @@
 namespace rfb
 {
 
-  // AccessRights values
+  // AccessRights 的取值
   const AccessRights AccessNone           = 0x0000;
   const AccessRights AccessView           = 0x0001;
   const AccessRights AccessKeyEvents      = 0x0002;

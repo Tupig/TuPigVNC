@@ -46,7 +46,7 @@ namespace rfb {
 
     void logStats();
 
-    // Hack to let ConnParams calculate the client's preferred encoding
+    // 小技巧，让 ConnParams 能算出客户端首选的编码
     static bool supported(int encoding);
 
     bool needsLosslessRefresh(const core::Region& req);
@@ -108,7 +108,7 @@ namespace rfb {
                      struct RectInfo *info, int maxColours);
 
   protected:
-    // Templated, optimised methods
+    // 模板化的优化方法
     template<class T>
     inline bool checkSolidTile(int width, int height,
                                const T* buffer, int stride,

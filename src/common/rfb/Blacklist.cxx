@@ -42,7 +42,7 @@ core::IntParameter initialTimeout("BlacklistTimeout",
                                     "a host is first black-listed"),
                                   10, 0, INT_MAX);
 
-// Sanity limit in case we are under some form of attack
+// 设置合理上限，防止遭受攻击时条目无限增长
 static const size_t MAXIMUM_ENTRIES = 65535;
 
 Blacklist::Blacklist() {
@@ -59,16 +59,16 @@ bool Blacklist::isBlackmarked(const char* name) {
 
   BlacklistMap::iterator i = blm.find(name);
   if (i == blm.end()) {
-    // Entry is not already black-marked.
-    // Create the entry unmarked, unblocked,
-    // with suitable defaults set.
+    // 该条目尚未被标记。
+    // 创建未标记、未封禁的条目，
+    // 并设置合适的默认值。
     BlacklistInfo bi;
     bi.marks = 1;
     bi.added = now;
     bi.blockUntil = 0;
     bi.blockTimeout = initialTimeout;
 
-    // Check that we aren't growing uncontrollably.
+    // 检查条目数量是否失控。
     if (blm.size() >= MAXIMUM_ENTRIES) {
       time_t oldestTime;
       BlacklistMap::iterator j, oldest;
@@ -89,26 +89,26 @@ bool Blacklist::isBlackmarked(const char* name) {
     i = blm.find(name);
   }
 
-  // Entry exists - has it reached the threshold yet?
+  // 条目已存在，是否已经达到阈值？
   if ((*i).second.marks >= threshold) {
-    // Yes - entry is blocked - has the timeout expired?        
+    // 已达到阈值，条目被封禁；封禁时间是否已过？
     if (now >= (*i).second.blockUntil) {
-      // Timeout has expired.  Reset timeout and allow
-      // a re-try.
+      // 封禁时间已过，重设超时时间并允许
+      // 再次尝试。
       (*i).second.blockUntil = now + (*i).second.blockTimeout;
       (*i).second.blockTimeout = (*i).second.blockTimeout * 2;
       return false;
     }
-    // Blocked and timeout still in effect - reject!
+    // 封禁仍在生效，拒绝连接！
     return true;
   }
 
-  // We haven't reached the threshold yet.
-  // Increment the black-mark counter but allow
-  // the entry to pass.
+  // 尚未达到阈值。
+  // 增加标记计数，但允许
+  // 该条目通过。
   (*i).second.marks++;
 
-  // Clean out any very old entries to free up memory
+  // 清理过期很久的条目，释放内存
   BlacklistMap::iterator j, next;
   for (j = blm.begin(); j != blm.end(); j = next) {
     time_t lastSeen;

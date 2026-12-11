@@ -17,8 +17,7 @@
  * USA.
  */
 //
-// Cursor - structure containing information describing
-//          the current cursor shape
+// Cursor - 描述当前光标形状的结构体
 //
 
 #ifndef __RFB_CURSOR_H__
@@ -44,12 +43,12 @@ namespace rfb {
     const core::Point& hotspot() const { return hotspot_; };
     const uint8_t* getBuffer() const { return data; };
 
-    // getBitmap() returns a monochrome version of the cursor
+    // getBitmap() 返回光标的单色版本
     std::vector<uint8_t> getBitmap() const;
-    // getMask() returns a simple mask version of the alpha channel
+    // getMask() 返回 alpha 通道的简单掩码版本
     std::vector<uint8_t> getMask() const;
 
-    // crop() crops the cursor down to the smallest possible size, based on the
+    // crop() 按实际内容把光标裁到最小尺寸
     // mask.
     void crop();
 

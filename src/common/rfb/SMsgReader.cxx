@@ -418,7 +418,7 @@ bool SMsgReader::readExtendedClipboard(int32_t len)
         vlog.error(_("Clipboard too large (%d bytes)"),
                    (unsigned)lengths[num]);
 
-        // Slowly (safely) drain away the data
+        // 慢慢（安全地）读完数据
         while (lengths[num] > 0) {
           size_t chunk;
 

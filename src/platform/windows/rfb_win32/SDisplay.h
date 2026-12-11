@@ -19,7 +19,7 @@
 
 // -=- SDisplay.h
 //
-// The SDisplay class encapsulates a system display.
+// SDisplay 类封装了系统显示。
 
 #ifndef __RFB_SDISPLAY_H__
 #define __RFB_SDISPLAY_H__
@@ -70,7 +70,7 @@ namespace rfb {
       SDisplay();
       virtual ~SDisplay();
 
-      // -=- SDesktop interface
+      // -=- SDesktop 接口
 
       void init(VNCServer* vs) override;
       void start() override;
@@ -84,25 +84,25 @@ namespace rfb {
                         uint16_t buttonmask) override;
       void keyEvent(uint32_t keysym, uint32_t keycode, bool down) override;
 
-      // -=- Clipboard events
+      // -=- 剪贴板事件
       
       void notifyClipboardChanged(bool available) override;
 
-      // -=- Display events
+      // -=- 显示事件
       
       void notifyDisplayEvent(WMMonitor::Notifier::DisplayEventType evt) override;
 
-      // -=- EventHandler interface
+      // -=- EventHandler 接口
 
       HANDLE getUpdateEvent() {return updateEvent;}
       HANDLE getTerminateEvent() {return terminateEvent;}
       void processEvent(HANDLE event) override;
 
-      // -=- Notification of whether or not SDisplay is started
+      // -=- 通知 SDisplay 是否已启动
 
       void setStatusLocation(bool* status) {statusLocation = status;}
 
-      // -=- Set handler for incoming connections
+      // -=- 设置传入连接的处理器
 
       void setQueryConnectionHandler(QueryConnectionHandler* qch) {
         queryConnectionHandler = qch;
@@ -114,7 +114,7 @@ namespace rfb {
       static core::BoolParameter removeWallpaper;
       static core::BoolParameter disableEffects;
 
-      // -=- Use by VNC Config to determine whether hooks are available
+      // -=- 供 VNC Config 判断钩子是否可用
       static bool areHooksAvailable();
 
 
@@ -124,57 +124,57 @@ namespace rfb {
       void stopCore();
       void restartCore();
       void recreatePixelBuffer(bool force=false);
-      bool flushChangeTracker();  // true if flushed, false if empty
+      bool flushChangeTracker();  // 刷新时返回 true，为空时返回 false
       bool checkLedState();
 
       VNCServer* server;
 
-      // -=- Display pixel buffer
+      // -=- 显示像素缓冲区
       DeviceFrameBuffer* pb;
       DeviceContext* device;
 
-      // -=- The coordinates of Window's entire virtual Screen
+      // -=- Windows 整个虚拟屏幕的坐标
       core::Rect screenRect;
 
-      // -=- All changes are collected in UN-CLIPPED Display coords and merged
-      //     When they are to be flushed to the VNCServer, they are changed
-      //     to server coords and clipped appropriately.
+      // -=- 所有更改都以未裁剪的显示坐标收集并合并
+      //     刷新到 VNCServer 时，将其转换为服务器坐标
+      //     并适当裁剪。
       SimpleUpdateTracker updates;
       ClippingUpdateTracker clipper;
 
-      // -=- Internal SDisplay implementation
+      // -=- SDisplay 的内部实现
       SDisplayCore* core;
       int updateMethod_;
 
-      // Inputs
+      // 输入
       SPointer* ptr;
       SKeyboard* kbd;
       Clipboard* clipboard;
       WMBlockInput* inputs;
 
-      // Desktop state
+      // 桌面状态
       WMMonitor* monitor;
 
-      // Desktop optimisation
+      // 桌面优化
       CleanDesktop* cleanDesktop;
       bool isWallpaperRemoved;
       bool areEffectsDisabled;
 
-      // Cursor
+      // 光标
       WMCursor* cursor;
       WMCursor::Info old_cursor;
       core::Region old_cursor_region;
       core::Point cursor_renderpos;
 
-      // -=- Event signalled to trigger an update to be flushed
+      // -=- 发出信号以触发刷新更新的事件
       Handle updateEvent;
-      // -=- Event signalled to terminate the server
+      // -=- 发出信号以终止服务器的事件
       Handle terminateEvent;
 
-      // -=- Where to write the active/inactive indicator to
+      // -=- 活跃或非活跃状态标记的写入位置
       bool* statusLocation;
 
-      // -=- Whom to query incoming connections
+      // -=- 负责查询传入连接的处理器
       QueryConnectionHandler* queryConnectionHandler;
 
       unsigned ledState;

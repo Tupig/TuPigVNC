@@ -25,7 +25,7 @@ namespace rfb {
   const unsigned int reasonClient = 1;
   const unsigned int reasonOtherClient = 2;
 
-  // Result codes
+  // 定义一个屏幕
   const unsigned int resultSuccess = 0;
   const unsigned int resultProhibited = 1;
   const unsigned int resultNoResources = 2;

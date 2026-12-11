@@ -29,14 +29,14 @@ namespace rfb {
     ComparingUpdateTracker(PixelBuffer* buffer);
     ~ComparingUpdateTracker();
 
-    // compare() does the comparison and reduces its changed and copied regions
-    // as appropriate. Returns true if the regions were altered.
+    // compare() 做比较，并相应地缩减 changed 和 copied 区域。
+    // 区域被改过就返回 true。
 
     virtual bool compare();
 
-    // enable()/disable() turns the comparing functionality on/off. With it
-    // disabled, the object will behave like a dumb update tracker (i.e.
-    // compare() will be a no-op). It is harmless to repeatedly call these
+    // enable()/disable() 开关比较功能。关掉后，
+    // 对象就跟普通更新追踪器一样（compare() 什么都不做）。
+    // 怎么重复调用都没关系
     // methods.
 
     virtual void enable();

@@ -19,8 +19,8 @@
  */
 
 //
-// JpegDecompressor decompresses a JPEG image into RGB output
-// an underlying MemOutStream
+// JpegDecompressor 把 JPEG 图像解压成 RGB 输出，
+// 写到预分配的缓冲区里
 //
 
 #ifndef __RFB_JPEGDECOMPRESSOR_H__
