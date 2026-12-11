@@ -344,77 +344,6 @@ if(NOT FOUND_LIBJPEG_TURBO)
   message(STATUS "Warning: You are not using libjpeg-turbo. Performance will suffer.")
 endif()
 
-trioption(BUILD_VIEWER "Build TuPigVNC viewer")
-if(BUILD_VIEWER)
-  # Check for FLTK
-  set(FLTK_SKIP_FLUID TRUE)
-  set(FLTK_SKIP_OPENGL TRUE)
-  set(FLTK_SKIP_FORMS TRUE)
-  if(BUILD_VIEWER STREQUAL "AUTO")
-    find_package(FLTK)
-  else()
-    find_package(FLTK REQUIRED)
-  endif()
-
-  if(NOT FLTK_FOUND)
-    message(WARNING "FLTK NOT found. TuPigVNC viewer disabled.")
-    set(BUILD_VIEWER 0)
-  endif()
-
-  if(UNIX AND NOT APPLE)
-    # No proper handling for extra X11 libs that FLTK might need...
-    if(X11_Xft_FOUND)
-      # Xft headers include references to fontconfig, so we need
-      # to link to that as well
-      find_library(FONTCONFIG_LIB fontconfig)
-      set(FLTK_LIBRARIES ${FLTK_LIBRARIES} ${X11_Xft_LIB} ${FONTCONFIG_LIB})
-    endif()
-    if(X11_Xinerama_FOUND)
-      set(FLTK_LIBRARIES ${FLTK_LIBRARIES} ${X11_Xinerama_LIB})
-    endif()
-    if(X11_Xfixes_FOUND)
-      set(FLTK_LIBRARIES ${FLTK_LIBRARIES} ${X11_Xfixes_LIB})
-    endif()
-    if(X11_Xcursor_FOUND)
-      set(FLTK_LIBRARIES ${FLTK_LIBRARIES} ${X11_Xcursor_LIB})
-    endif()
-    if(X11_Xrender_FOUND)
-      set(FLTK_LIBRARIES ${FLTK_LIBRARIES} ${X11_Xrender_LIB})
-    endif()
-  endif()
-
-  if(FLTK_FOUND)
-    if(NOT MSVC)
-      set(CMAKE_REQUIRED_FLAGS "-Wno-error")
-    endif()
-    set(CMAKE_REQUIRED_INCLUDES ${FLTK_INCLUDE_DIR})
-    set(CMAKE_REQUIRED_LIBRARIES ${FLTK_LIBRARIES})
-
-    check_cxx_source_compiles("#include <FL/Fl.H>\n#if FL_MAJOR_VERSION != 1 || FL_MINOR_VERSION != 3\n#error Wrong FLTK version\n#endif\nint main(int, char**) { return 0; }" OK_FLTK_VERSION)
-    if(NOT OK_FLTK_VERSION)
-      message(FATAL_ERROR "Incompatible version of FLTK")
-    endif()
-
-    set(CMAKE_REQUIRED_FLAGS)
-    set(CMAKE_REQUIRED_INCLUDES)
-    set(CMAKE_REQUIRED_LIBRARIES)
-  endif()
-endif()
-if(BUILD_VIEWER)
-  if(UNIX AND NOT APPLE)
-    if(BUILD_VIEWER STREQUAL "AUTO")
-      find_package(X11 COMPONENTS Xext Xi Xkb Xrandr Xrender)
-    else()
-      find_package(X11 COMPONENTS Xext Xi Xkb Xrandr Xrender REQUIRED)
-    endif()
-
-    if(NOT X11_FOUND)
-      message(WARNING "X11 libraries NOT found. TuPigVNC viewer disabled.")
-      set(BUILD_VIEWER 0)
-    endif()
-  endif()
-endif()
-
 # Check for GNUTLS library
 trioption(ENABLE_GNUTLS "Enable protocol encryption and advanced authentication")
 if(ENABLE_GNUTLS)
@@ -565,13 +494,15 @@ if(ENABLE_NLS)
   add_subdirectory(src/i18n i18n)
 endif()
 
-if(BUILD_VIEWER)
-  add_subdirectory(src/vncviewer)
-  add_subdirectory(src/assets assets)
-endif()
+# FLTK 查看器（BUILD_VIEWER / src/vncviewer 的 GUI 部分）已于 2026-12-11
+# 移除：产品是 WPF 前端 + 原生 Core，FLTK 那套从未进过发布目录和安装包
+# （三环证据见死代码审计）。src/vncviewer 只保留被 Core 复用的音频、
+# 手势、快捷键、双击模拟和 parameters.h。
+# 注意：src/assets 不依赖 add_subdirectory（csproj 和安装包直接引用路径），
+# 但它的 CMakeLists 挂在原 if(BUILD_VIEWER) 里——icons 安装规则只对
+# Linux 打包有意义，Windows 产品构建不需要，随 viewer 一起移除。
 
 # WinUI 3 前端用的原生核心 DLL（C ABI，供 C# P/Invoke 调用）。
-# 与旧的 FLTK 客户端并行构建，重构验收通过后再移除 BUILD_VIEWER。
 add_subdirectory(src/ui/TuPigVNC.Core ui/TuPigVNC.Core)
 
 # 2026-12-10 老板指示：测试不入产品仓库，挪到 tmp/tests（本地保留，不入库），

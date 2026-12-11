@@ -103,7 +103,7 @@ configure_file(Info.plist.in Info.plist)
 
 add_custom_command(OUTPUT TuPigVNC-${VERSION}.dmg
   COMMAND sh makemacapp
-  DEPENDS vncviewer makemacapp Info.plist)
+  DEPENDS makemacapp Info.plist)
 add_custom_target(dmg DEPENDS TuPigVNC-${VERSION}.dmg)
 
 endif() # APPLE
@@ -120,7 +120,7 @@ configure_file(maketarball.in maketarball)
 set(PACKAGE_FILE ${CMAKE_PROJECT_NAME}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}-${VERSION}.tar.gz)
 add_custom_command(OUTPUT ${PACKAGE_FILE}
   COMMAND bash maketarball
-  DEPENDS maketarball vncviewer vncpasswd vncconfig)
+  DEPENDS maketarball vncpasswd vncconfig)
 
 add_custom_target(tarball DEPENDS ${PACKAGE_FILE})
 
