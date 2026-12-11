@@ -61,7 +61,7 @@ void network::initSockets() {
   WSADATA initResult;
   
   if (WSAStartup(requiredVersion, &initResult) != 0)
-    throw core::socket_error(_("Failed to initialise Winsock"), errorNumber);
+    throw core::socket_error(_("初始化 Winsock 失败"), errorNumber);
 #else
   signal(SIGPIPE, SIG_IGN);
 #endif
@@ -124,10 +124,10 @@ void Socket::shutdownWrite()
       outstream->cork(false);
       outstream->flush();
       if (outstream->hasBufferedData())
-        vlog.error(_("Failed to flush remaining socket data on close"));
+        vlog.error(_("关闭时刷新剩余套接字数据失败"));
     }
   } catch (std::exception& e) {
-    vlog.error(_("Failed to flush remaining socket data on close: %s"),
+    vlog.error(_("关闭时刷新剩余套接字数据失败：%s"),
                e.what());
   }
 
@@ -207,7 +207,7 @@ Socket* SocketListener::accept() {
 
   // 接受一个进来的连接
   if ((new_sock = ::accept(fd, nullptr, nullptr)) < 0)
-    throw core::socket_error(_("Failed to accept new connection"),
+    throw core::socket_error(_("接受新连接失败"),
                              errorNumber);
 
   // 创建 socket 对象，并检查这个连接是否被允许
@@ -227,7 +227,7 @@ void SocketListener::listen(int sock)
     int e = errorNumber;
     closesocket(sock);
     throw core::socket_error(
-      _("Failed to set socket to listening mode"), e);
+      _("将套接字设置为监听模式失败"), e);
   }
 
   fd = sock;

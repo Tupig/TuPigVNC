@@ -133,7 +133,7 @@ void VNCServerWin32::processAddressChange() {
   }
 
   // 把新提示传给托盘图标
-  vlog.info(_("Refreshing system tray icon"));
+  vlog.info(_("正在刷新系统托盘图标"));
   trayIcon->setToolTip(toolTip.c_str());
 }
 
@@ -320,7 +320,7 @@ void VNCServerWin32::processEvent(HANDLE event_) {
       break;
 
     default:
-      vlog.error(_("Unknown command %d queued"), command);
+      vlog.error(_("未知命令 %d 已排队"), command);
     };
 
   // 清空命令并发出完成信号

@@ -44,8 +44,7 @@ using namespace win32;
 static LogWriter vlog("DeviceFrameBuffer");
 
 BoolParameter DeviceFrameBuffer::useCaptureBlt("UseCaptureBlt",
-  _("Use a slower capture method that ensures that alpha blended "
-    "windows will appear correctly"),
+  _("使用较慢的截取方法，以确保 alpha 混合窗口能正确显示"),
   true);
 
 

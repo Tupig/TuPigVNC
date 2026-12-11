@@ -50,16 +50,16 @@ DecodeManager::DecodeManager(CConnection *conn_) :
 
   cpuCount = std::thread::hardware_concurrency();
   if (cpuCount == 0) {
-    vlog.error(_("Unable to determine the number of CPU cores on this system"));
+    vlog.error(_("无法确定此系统的 CPU 核心数"));
     cpuCount = 1;
   } else {
-    vlog.info(_("Detected %d CPU core(s)"), (int)cpuCount);
+    vlog.info(_("检测到 %d 个 CPU 核心"), (int)cpuCount);
 // 线程开得比这个还多没意义，只是白白浪费 CPU 抢锁
     if (cpuCount > 4)
       cpuCount = 4;
   }
 
-  vlog.info(_("Creating %d decoder thread(s)"), (int)cpuCount);
+  vlog.info(_("正在创建 %d 个解码器线程"), (int)cpuCount);
 
   while (cpuCount--) {
 // 队列的容量开成工作线程数的两倍，
@@ -103,15 +103,15 @@ bool DecodeManager::decodeRect(const core::Rect& r, int encoding,
     rdr::MemOutStream *bufferStream;
 
     if (!Decoder::supported(encoding)) {
-      vlog.error(_("Unknown encoding %d"), encoding);
-      throw protocol_error(_("Unknown encoding"));
+      vlog.error(_("未知编码 %d"), encoding);
+      throw protocol_error(_("未知编码"));
     }
 
     if (!decoders[encoding]) {
       decoders[encoding] = Decoder::createDecoder(encoding);
       if (!decoders[encoding]) {
-        vlog.error(_("Unknown encoding %d"), encoding);
-        throw protocol_error(_("Unknown encoding"));
+        vlog.error(_("未知编码 %d"), encoding);
+        throw protocol_error(_("未知编码"));
       }
     }
 
@@ -223,28 +223,28 @@ void DecodeManager::logStats()
 
     vlog.info("    %s: %s, %s", encodingName(i),
               // TRANSLATORS: Will get a SI prefix before (k/M/G/...)
-              core::siPrefix(stats[i].rects, _("rects")).c_str(),
+              core::siPrefix(stats[i].rects, _("矩形")).c_str(),
               // TRANSLATORS: Will get a SI prefix before (k/M/G/...)
-              core::siPrefix(stats[i].pixels, _("pixels")).c_str());
+              core::siPrefix(stats[i].pixels, _("像素")).c_str());
     vlog.info("    %*s  %s (1:%g %s)",
               (int)strlen(encodingName(i)), "",
               // TRANSLATORS: Short form of bytes
               core::iecPrefix(stats[i].bytes, _("B")).c_str(),
-              ratio, _("ratio"));
+              ratio, _("比例"));
   }
 
   ratio = (double)equivalent / bytes;
 
-  vlog.info("  %s %s, %s", _("Total:"),
+  vlog.info("  %s %s, %s", _("总计："),
             // TRANSLATORS: Will get a SI prefix before (k/M/G/...)
-            core::siPrefix(rects, _("rects")).c_str(),
+            core::siPrefix(rects, _("矩形")).c_str(),
             // TRANSLATORS: Will get a SI prefix before (k/M/G/...)
-            core::siPrefix(pixels, _("pixels")).c_str());
+            core::siPrefix(pixels, _("像素")).c_str());
   vlog.info("  %*s %s (1:%g %s)",
-            (int)strlen(_("Total:")), "",
+            (int)strlen(_("总计：")), "",
             // TRANSLATORS: Short form of bytes
             core::iecPrefix(bytes, _("B")).c_str(),
-            ratio, _("ratio"));
+            ratio, _("比例"));
 }
 
 void DecodeManager::setThreadException()

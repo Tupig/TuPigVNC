@@ -91,7 +91,7 @@ bool CSecurityMSLogonII::readKey()
   nettle_mpz_set_str_256_u(g, 8, gBytes);
   nettle_mpz_set_str_256_u(p, 8, pBytes);
   if (mpz_sgn(p) <= 0)
-    throw protocol_error(_("Received invalid Diffie-Hellman modulus"));
+    throw protocol_error(_("收到无效的 Diffie-Hellman 模数"));
   nettle_mpz_set_str_256_u(A, 8, ABytes);
   return true;
 }
@@ -106,7 +106,7 @@ void CSecurityMSLogonII::writeCredentials()
 
   std::vector<uint8_t> bBytes(8);
   if (!rs.hasData(8))
-    throw std::runtime_error(_("Failed to generate random data"));
+    throw std::runtime_error(_("生成随机数据失败"));
   rs.readBytes(bBytes.data(), bBytes.size());
   nettle_mpz_set_str_256_u(b, bBytes.size(), bBytes.data());
   mpz_powm(k, A, b, p);
@@ -128,7 +128,7 @@ void CSecurityMSLogonII::writeCredentials()
   }
 
   if (!rs.hasData(256 + 64))
-    throw std::runtime_error(_("Failed to generate random data"));
+    throw std::runtime_error(_("生成随机数据失败"));
   rs.readBytes(user, 256);
   rs.readBytes(pass, 64);
   if (username.size() >= 256)

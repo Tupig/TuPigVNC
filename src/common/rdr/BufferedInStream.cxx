@@ -66,7 +66,7 @@ void BufferedInStream::ensureSpace(size_t needed)
 
     if (needed > MAX_BUF_SIZE)
       throw std::runtime_error(core::format(
-        _("Buffer size of %lu bytes exceeds maximum of %lu bytes"),
+        _("缓冲区大小 %lu 字节超过最大值 %lu 字节"),
         (long unsigned)needed, (long unsigned)MAX_BUF_SIZE));
 
     newSize = DEFAULT_BUF_SIZE;

@@ -65,12 +65,12 @@ BOOL CALLBACK enumDesktops(LPTSTR lpszDesktop, LPARAM lParam) {
   HDESK desktop = OpenDesktop(lpszDesktop, 0, FALSE, DESKTOP_ENUMERATE);
   vlog.debug("Opening \"%s\"", lpszDesktop);
   if (!desktop) {
-    vlog.info(_("Desktop \"%s\" inaccessible"), lpszDesktop);
+    vlog.info(_("桌面“%s”无法访问"), lpszDesktop);
     return TRUE;
   }
   BOOL result = EnumDesktopWindows(desktop, enumWindows, lParam);
   if (!CloseDesktop(desktop))
-    vlog.info(_("Unable to close desktop: %ld"), GetLastError());
+    vlog.info(_("无法关闭桌面：%ld"), GetLastError());
   return result;
 }
 
@@ -84,7 +84,7 @@ CurrentUserToken::CurrentUserToken() {
     if (!OpenProcessToken(GetCurrentProcess(), GENERIC_ALL, &h)) {
       DWORD err = GetLastError();
       if (err != ERROR_CALL_NOT_IMPLEMENTED)
-        throw core::win32_error(_("Failed to get current user token"), err);
+        throw core::win32_error(_("获取当前用户令牌失败"), err);
       h = INVALID_HANDLE_VALUE;
     }
   }
@@ -96,11 +96,11 @@ ImpersonateCurrentUser::ImpersonateCurrentUser() {
   if (!isServiceProcess())
     return;
   if (!token.canImpersonate())
-    throw std::runtime_error(_("Cannot impersonate unsafe or null token"));
+    throw std::runtime_error(_("无法模拟不安全或空令牌"));
   if (!ImpersonateLoggedOnUser(token)) {
     DWORD err = GetLastError();
     if (err != ERROR_CALL_NOT_IMPLEMENTED)
-      throw core::win32_error(_("Failed to impersonate user"), GetLastError());
+      throw core::win32_error(_("模拟用户失败"), GetLastError());
   }
 }
 
@@ -118,7 +118,7 @@ UserName::UserName() {
   char buf[UNLEN+1];
   DWORD len = UNLEN+1;
   if (!GetUserName(buf, &len))
-    throw core::win32_error(_("Failed to get current username"), GetLastError());
+    throw core::win32_error(_("获取当前用户名失败"), GetLastError());
   assign(buf);
 }
 

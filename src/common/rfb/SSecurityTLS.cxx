@@ -64,12 +64,12 @@ using namespace rfb;
 
 core::StringParameter SSecurityTLS::X509_CertFile(
   "X509Cert",
-  _("Path to the server's X.509 certificate"),
+  _("服务器 X.509 证书路径"),
   "");
 
 core::StringParameter SSecurityTLS::X509_KeyFile(
   "X509Key",
-  _("Path to the private key of the server's X.509 certificate"),
+  _("服务器 X.509 证书的私钥路径"),
   "");
 
 static core::LogWriter vlog("TLS");
@@ -87,7 +87,7 @@ SSecurityTLS::SSecurityTLS(SConnection* sc_, bool _anon)
 
   ret = gnutls_global_init();
   if (ret != GNUTLS_E_SUCCESS)
-    throw rdr::tls_error(_("Failed to initialize GnuTLS"), ret);
+    throw rdr::tls_error(_("初始化 GnuTLS 失败"), ret);
 }
 
 void SSecurityTLS::shutdown()
@@ -149,12 +149,12 @@ bool SSecurityTLS::processMsg()
 
     err = gnutls_init(&session, GNUTLS_SERVER);
     if (err != GNUTLS_E_SUCCESS)
-      throw rdr::tls_error(_("Failed to initialize GnuTLS session"),
+      throw rdr::tls_error(_("初始化 GnuTLS 会话失败"),
                            err);
 
     err = gnutls_set_default_priority(session);
     if (err != GNUTLS_E_SUCCESS)
-      throw rdr::tls_error(_("Failed to configure GnuTLS priority"),
+      throw rdr::tls_error(_("配置 GnuTLS 优先级失败"),
                            err);
 
     try {
@@ -210,9 +210,9 @@ void SSecurityTLS::setParams()
     ret = gnutls_priority_set_direct(session, prio.c_str(), &err);
     if (ret != GNUTLS_E_SUCCESS) {
       if (ret == GNUTLS_E_INVALID_REQUEST)
-        vlog.error(_("Syntax error in GnuTLS priority string: %s"),
+        vlog.error(_("GnuTLS 优先级字符串语法错误：%s"),
                    err);
-      throw rdr::tls_error(_("Failed to configure GnuTLS priority"),
+      throw rdr::tls_error(_("配置 GnuTLS 优先级失败"),
                            ret);
     }
   } else if (anon) {
@@ -222,9 +222,9 @@ void SSecurityTLS::setParams()
     ret = gnutls_set_default_priority_append(session, kx_anon_priority, &err, 0);
     if (ret != GNUTLS_E_SUCCESS) {
       if (ret == GNUTLS_E_INVALID_REQUEST)
-        vlog.error(_("Syntax error in GnuTLS priority string: %s"),
+        vlog.error(_("GnuTLS 优先级字符串语法错误：%s"),
                    err);
-      throw rdr::tls_error(_("Failed to configure GnuTLS priority"),
+      throw rdr::tls_error(_("配置 GnuTLS 优先级失败"),
                            ret);
     }
 #else
@@ -238,9 +238,9 @@ void SSecurityTLS::setParams()
     ret = gnutls_priority_set_direct(session, prio.c_str(), &err);
     if (ret != GNUTLS_E_SUCCESS) {
       if (ret == GNUTLS_E_INVALID_REQUEST)
-        vlog.error(_("Syntax error in GnuTLS priority string: %s"),
+        vlog.error(_("GnuTLS 优先级字符串语法错误：%s"),
                    err);
-      throw rdr::tls_error(_("Failed to configure GnuTLS priority"),
+      throw rdr::tls_error(_("配置 GnuTLS 优先级失败"),
                            ret);
     }
 #endif
@@ -286,7 +286,7 @@ void SSecurityTLS::setParams()
                                                GNUTLS_X509_FMT_PEM);
     if (ret != GNUTLS_E_SUCCESS)
       throw rdr::tls_error(
-        _("Failed to load the server certificate and private key"),
+        _("加载服务器证书和私钥失败"),
         ret);
 
     ret = gnutls_credentials_set(session, GNUTLS_CRD_CERTIFICATE, cert_cred);

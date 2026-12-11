@@ -129,7 +129,7 @@ void H264Decoder::decodeRect(const core::Rect& r, const uint8_t* buffer,
     }
     ctx = H264DecoderContext::createContext(r);
     if (!ctx)
-      throw std::runtime_error(_("Failed to create H.264 context"));
+      throw std::runtime_error(_("创建 H.264 上下文失败"));
     contexts.push_back(ctx);
   }
 

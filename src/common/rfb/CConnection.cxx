@@ -67,7 +67,7 @@ static const uint8_t audioChannels = 2;
 static const uint32_t audioFrequency = 48000;
 
 core::BoolParameter
-  CConnection::noJpeg("NoJPEG", _("Disable lossy JPEG compression"),
+  CConnection::noJpeg("NoJPEG", _("禁用有损 JPEG 压缩"),
                       false);
 
 CConnection::CConnection()
@@ -242,7 +242,7 @@ bool CConnection::processVersionMsg()
 
   server.setVersion(majorVersion, minorVersion);
 
-  vlog.info(_("Server supports RFB protocol version %d.%d"),
+  vlog.info(_("服务器支持 RFB 协议版本 %d.%d"),
             server.majorVersion, server.minorVersion);
 
 // 目前官方 RFB 协议版本只有 3.3、3.7 和 3.8
@@ -266,7 +266,7 @@ bool CConnection::processVersionMsg()
 
   state_ = RFBSTATE_SECURITY_TYPES;
 
-  vlog.info(_("Using RFB protocol version %d.%d"),
+  vlog.info(_("正在使用 RFB 协议版本 %d.%d"),
             server.majorVersion, server.minorVersion);
 
   return true;
@@ -342,7 +342,7 @@ bool CConnection::processSecurityTypesMsg()
     if (secType != secTypeInvalid) {
       os->writeU8(secType);
       os->flush();
-      vlog.info(_("Choosing security type %s (%d)"),
+      vlog.info(_("正在选择安全类型 %s (%d)"),
                 secTypeName(secType), secType);
     }
   }
@@ -497,7 +497,7 @@ void CConnection::setExtendedDesktopSize(unsigned reason,
     server.setDimensions(w, h, layout);
 
   if ((reason == reasonClient) && (result != resultSuccess)) {
-    vlog.error(_("Failed to resize remote session: %d"), result);
+    vlog.error(_("调整远程会话大小失败：%d"), result);
     return;
   }
 
@@ -656,7 +656,7 @@ void CConnection::framebufferUpdateEnd()
 
   if (firstUpdate) {
     if (server.supportsContinuousUpdates) {
-      vlog.info(_("Enabling continuous updates"));
+      vlog.info(_("正在启用连续更新"));
       continuousUpdates = true;
       writer()->writeEnableContinuousUpdates(true, 0, 0,
                                              server.width(),
@@ -680,7 +680,7 @@ void CConnection::requestAudio()
   // 服务端不会再提第二次。
   audioRequested = true;
 
-  vlog.info(_("Requesting audio (format %d, %d channels, %d Hz)"),
+  vlog.info(_("正在请求音频（格式 %d，%d 声道，%d Hz）"),
             (int)audioSampleFormat, (int)audioChannels,
             (int)audioFrequency);
 
@@ -694,7 +694,7 @@ void CConnection::audioBegin()
   // 从来没被要过音频的服务端没理由发这个
   // sending any
   if (!server.supportsQEMUAudio)
-    throw protocol_error(_("Unexpected audio message"));
+    throw protocol_error(_("意外的音频消息"));
 
   handleAudioBegin();
 }
@@ -702,7 +702,7 @@ void CConnection::audioBegin()
 void CConnection::audioEnd()
 {
   if (!server.supportsQEMUAudio)
-    throw protocol_error(_("Unexpected audio message"));
+    throw protocol_error(_("意外的音频消息"));
 
   handleAudioEnd();
 }
@@ -710,7 +710,7 @@ void CConnection::audioEnd()
 void CConnection::audioData(const uint8_t* data, size_t length)
 {
   if (!server.supportsQEMUAudio)
-    throw protocol_error(_("Unexpected audio message"));
+    throw protocol_error(_("意外的音频消息"));
 
   handleAudioData(data, length);
 }
@@ -724,7 +724,7 @@ void CConnection::setColourMapEntries(int /*firstColour*/,
                                       int /*nColours*/,
                                       uint16_t* /*rgbs*/)
 {
-  vlog.error(_("Invalid SetColourMapEntries from server!"));
+  vlog.error(_("来自服务器的 SetColourMapEntries 无效！"));
 }
 
 void CConnection::serverCutText(const char* str)
@@ -834,7 +834,7 @@ void CConnection::clipboardProvide(uint32_t flags,
 
   // FIXME: 这段转换魔法应该挪到 CMsgReader 里
   if (!core::isValidUTF8((const char*)data[0], lengths[0])) {
-    vlog.error(_("Invalid UTF-8 sequence in clipboard"));
+    vlog.error(_("剪贴板中的 UTF-8 序列无效"));
     return;
   }
   serverClipboard = core::convertLF((const char*)data[0], lengths[0]);

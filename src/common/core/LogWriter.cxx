@@ -86,7 +86,7 @@ bool LogWriter::setLogParams(const char* params) {
   if (!parts[1].empty()) {
     logger = Logger::getLogger(parts[1].c_str());
     if (!logger) {
-      fprintf(stderr, _("Invalid log target: %s\n"), parts[1].c_str());
+      fprintf(stderr, _("无效的日志目标：%s\n"), parts[1].c_str());
       return false;
     }
   }
@@ -101,7 +101,7 @@ bool LogWriter::setLogParams(const char* params) {
   } else {
     LogWriter* logwriter = getLogWriter(parts[0].c_str());
     if (!logwriter) {
-      fprintf(stderr, _("Invalid log name: %s\n"), parts[0].c_str());
+      fprintf(stderr, _("无效的日志名称：%s\n"), parts[0].c_str());
     } else {
       logwriter->setLog(logger);
       logwriter->setLevel(level);
@@ -114,9 +114,7 @@ bool LogWriter::setLogParams(const char* params) {
 
 LogParameter::LogParameter()
   : StringListParameter("Log",
-    _("Specifies which log output should be directed to "
-      "which target logger, and the level of output to log, "
-      "in the format <log>:<target>:<level>[, ...]"),
+    _("指定哪些日志输出应定向到哪个目标日志记录器，以及输出级别，格式为 <日志>:<目标>:<级别>[, ...]"),
     {})
 {
 }
@@ -130,7 +128,7 @@ bool LogParameter::setParam(const char* v) {
     if (part[0] == '\0')
         continue;
     if (!LogWriter::setLogParams(part)) {
-      fprintf(stderr, _("Parameter %s: Invalid value '%s'"),
+      fprintf(stderr, _("参数 %s：无效值“%s”"),
               getName(), v);
       fprintf(stderr, "\n");
       return false;

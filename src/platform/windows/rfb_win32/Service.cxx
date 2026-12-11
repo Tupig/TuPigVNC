@@ -50,19 +50,19 @@ bool runAsService = false;
 VOID WINAPI serviceHandler(DWORD control) {
   switch (control) {
   case SERVICE_CONTROL_INTERROGATE:
-    vlog.info(_("Command: Report status"));
+    vlog.info(_("命令：报告状态"));
     service->setStatus();
     return;
   case SERVICE_CONTROL_PARAMCHANGE:
-    vlog.info(_("Command: Parameters changed"));
+    vlog.info(_("命令：参数已更改"));
     service->readParams();
     return;
   case SERVICE_CONTROL_SHUTDOWN:
-    vlog.info(_("Command: OS shutdown"));
+    vlog.info(_("命令：系统关机"));
     service->osShuttingDown();
     return;
   case SERVICE_CONTROL_STOP:
-    vlog.info(_("Command: Stop"));
+    vlog.info(_("命令：停止"));
     service->setStatus(SERVICE_STOP_PENDING);
     service->stop();
     return;
@@ -75,11 +75,11 @@ VOID WINAPI serviceHandler(DWORD control) {
 
 VOID WINAPI serviceProc(DWORD dwArgc, LPTSTR* lpszArgv) {
   vlog.debug("Entering %s serviceProc", service->getName());
-  vlog.info(_("Registering handler..."));
+  vlog.info(_("正在注册处理器..."));
   service->status_handle = RegisterServiceCtrlHandler(service->getName(), serviceHandler);
   if (!service->status_handle) {
     DWORD err = GetLastError();
-    vlog.error(_("Failed to register handler: %lu"), err);
+    vlog.error(_("注册处理器失败：%lu"), err);
     ExitProcess(err);
   }
   vlog.debug("Registered handler (%p)", service->status_handle);
@@ -114,10 +114,10 @@ Service::start() {
   entry[1].lpServiceProc = nullptr;
   vlog.debug("Entering dispatcher");
   if (!SetProcessShutdownParameters(0x100, 0))
-    vlog.error(_("Unable to set shutdown parameters: %lu"), GetLastError());
+    vlog.error(_("无法设置关机参数：%lu"), GetLastError());
   service = this;
   if (!StartServiceCtrlDispatcher(entry))
-    throw win32_error(_("Unable to start the service"), GetLastError());
+    throw win32_error(_("无法启动服务"), GetLastError());
 }
 
 void
@@ -136,7 +136,7 @@ Service::setStatus(DWORD state) {
   if (!SetServiceStatus(status_handle, &status)) {
     status.dwCurrentState = SERVICE_STOPPED;
     status.dwWin32ExitCode = GetLastError();
-    vlog.error(_("Unable to set service status: %lu"), status.dwWin32ExitCode);
+    vlog.error(_("无法设置服务状态：%lu"), status.dwWin32ExitCode);
   }
   vlog.debug("Set status to %lu(%lu)", state, status.dwCheckPoint);
 }
@@ -269,7 +269,7 @@ public:
   Logger_EventLog(const char* srcname) : Logger("EventLog") {
     eventlog = RegisterEventSource(nullptr, srcname);
     if (!eventlog)
-      printf(_("Unable to open event log: %ld\n"), GetLastError());
+      printf(_("无法打开事件日志：%ld\n"), GetLastError());
   }
   ~Logger_EventLog() {
     if (eventlog)
@@ -283,7 +283,7 @@ public:
     if (level == 0) type = EVENTLOG_ERROR_TYPE;
     if (!ReportEvent(eventlog, type, 0, VNC4LogMessage, nullptr, 2, 0, strings, nullptr)) {
       // *** 这一步失败的话该怎样，完全没谱……
-      printf(_("Failed to write to event log: %ld\n"), GetLastError());
+      printf(_("写入事件日志失败：%ld\n"), GetLastError());
     }
   }
 
@@ -331,7 +331,7 @@ bool rfb::win32::registerService(const char* name,
   // - 打开服务控制管理器
   ServiceHandle scm = OpenSCManager(nullptr, nullptr, SC_MANAGER_CREATE_SERVICE);
   if (!scm)
-    throw core::win32_error(_("Unable to open Service Control Manager"), GetLastError());
+    throw core::win32_error(_("无法打开服务控制管理器"), GetLastError());
 
   // - 添加服务
   ServiceHandle handle = CreateService(scm,
@@ -340,7 +340,7 @@ bool rfb::win32::registerService(const char* name,
     SERVICE_AUTO_START, SERVICE_ERROR_IGNORE,
     cmdline.c_str(), nullptr, nullptr, nullptr, nullptr, nullptr);
   if (!handle)
-    throw core::win32_error(_("Unable to create service"), GetLastError());
+    throw core::win32_error(_("无法创建服务"), GetLastError());
 
   // - 设个描述
   SERVICE_DESCRIPTION sdesc = {(LPTSTR)desc};
@@ -376,14 +376,14 @@ bool rfb::win32::unregisterService(const char* name) {
   // - 打开服务控制管理器
   ServiceHandle scm = OpenSCManager(nullptr, nullptr, SC_MANAGER_CREATE_SERVICE);
   if (!scm)
-    throw core::win32_error(_("Unable to open Service Control Manager"), GetLastError());
+    throw core::win32_error(_("无法打开服务控制管理器"), GetLastError());
 
   // - 创建服务
   ServiceHandle handle = OpenService(scm, name, SC_MANAGER_ALL_ACCESS);
   if (!handle)
-    throw core::win32_error(_("Unable to locate the service"), GetLastError());
+    throw core::win32_error(_("无法定位服务"), GetLastError());
   if (!DeleteService(handle))
-    throw core::win32_error(_("Unable to remove the service"), GetLastError());
+    throw core::win32_error(_("无法移除服务"), GetLastError());
 
   // - 注册事件日志源
   RegKey hk;
@@ -403,16 +403,16 @@ bool rfb::win32::startService(const char* name) {
   // - 打开服务控制管理器
   ServiceHandle scm = OpenSCManager(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (!scm)
-    throw core::win32_error(_("Unable to open Service Control Manager"), GetLastError());
+    throw core::win32_error(_("无法打开服务控制管理器"), GetLastError());
 
   // - 定位服务
   ServiceHandle handle = OpenService(scm, name, SERVICE_START);
   if (!handle)
-    throw core::win32_error(_("Unable to open the service"), GetLastError());
+    throw core::win32_error(_("无法打开服务"), GetLastError());
 
   // - 启动服务
   if (!StartService(handle, 0, nullptr))
-    throw core::win32_error(_("Unable to start the service"), GetLastError());
+    throw core::win32_error(_("无法启动服务"), GetLastError());
 
   Sleep(500);
 
@@ -423,17 +423,17 @@ bool rfb::win32::stopService(const char* name) {
   // - 打开服务控制管理器
   ServiceHandle scm = OpenSCManager(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (!scm)
-    throw core::win32_error(_("Unable to open Service Control Manager"), GetLastError());
+    throw core::win32_error(_("无法打开服务控制管理器"), GetLastError());
 
   // - 定位服务
   ServiceHandle handle = OpenService(scm, name, SERVICE_STOP);
   if (!handle)
-    throw core::win32_error(_("Unable to open the service"), GetLastError());
+    throw core::win32_error(_("无法打开服务"), GetLastError());
 
   // - 启动服务
   SERVICE_STATUS status;
   if (!ControlService(handle, SERVICE_CONTROL_STOP, &status))
-    throw core::win32_error(_("Unable to stop the service"), GetLastError());
+    throw core::win32_error(_("无法停止服务"), GetLastError());
 
   Sleep(500);
 
@@ -444,29 +444,29 @@ DWORD rfb::win32::getServiceState(const char* name) {
   // - 打开服务控制管理器
   ServiceHandle scm = OpenSCManager(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (!scm)
-    throw core::win32_error(_("Unable to open Service Control Manager"), GetLastError());
+    throw core::win32_error(_("无法打开服务控制管理器"), GetLastError());
 
   // - 定位服务
   ServiceHandle handle = OpenService(scm, name, SERVICE_INTERROGATE);
   if (!handle)
-    throw core::win32_error(_("Unable to open the service"), GetLastError());
+    throw core::win32_error(_("无法打开服务"), GetLastError());
 
   // - 取服务状态
   SERVICE_STATUS status;
   if (!ControlService(handle, SERVICE_CONTROL_INTERROGATE, (SERVICE_STATUS*)&status))
-    throw core::win32_error(_("Unable to query the service"), GetLastError());
+    throw core::win32_error(_("无法查询服务"), GetLastError());
 
   return status.dwCurrentState;
 }
 
 const char* rfb::win32::serviceStateName(DWORD state) {
   switch (state) {
-  case SERVICE_RUNNING: return _("Running");
-  case SERVICE_STOPPED: return _("Stopped");
-  case SERVICE_STOP_PENDING: return _("Stopping");
+  case SERVICE_RUNNING: return _("运行中");
+  case SERVICE_STOPPED: return _("已停止");
+  case SERVICE_STOP_PENDING: return _("正在停止");
   };
   static char tmp[32];
-  sprintf(tmp, _("Unknown (%lu)"), state);
+  sprintf(tmp, _("未知（%lu）"), state);
   return tmp;
 }
 

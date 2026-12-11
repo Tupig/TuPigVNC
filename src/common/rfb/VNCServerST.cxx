@@ -108,7 +108,7 @@ VNCServerST::~VNCServerST()
   slog.debug("Shutting down server %s", name.c_str());
 
   // 关闭所有活跃客户端，做好日志和清理
-  closeClients(_("Server shutting down"));
+  closeClients(_("服务器正在关闭"));
 
   // 停止渲染
   stopFrameClock();
@@ -140,7 +140,7 @@ bool VNCServerST::addSocket(network::Socket* sock, bool outgoing, AccessRights a
   // 是不是该放到 getSecurity 里做？
   const char *address = sock->getPeerAddress();
   if (blacklist.isBlackmarked(address)) {
-    connectionsLog.error(_("Blacklisted: %s"), address);
+    connectionsLog.error(_("已列入黑名单：%s"), address);
     try {
       rdr::OutStream& os = sock->outStream();
 
@@ -167,20 +167,20 @@ bool VNCServerST::addSocket(network::Socket* sock, bool outgoing, AccessRights a
     }
 
     if (unauth >= MAX_UNAUTH_CLIENTS) {
-      connectionsLog.error(_("Too many unauthenticated connections: %s"),
+      connectionsLog.error(_("Too many unauthenticated connections：%s"),
                            sock->getPeerEndpoint());
       return false;
     }
   }
 
-  connectionsLog.info(_("Accepted: %s"), sock->getPeerEndpoint());
+  connectionsLog.info(_("已接受：%s"), sock->getPeerEndpoint());
 
   try {
     VNCSConnectionST* client = new VNCSConnectionST(this, sock, outgoing, accessRights);
     clients.push_front(client);
     client->init();
   } catch (std::exception& e) {
-    connectionsLog.error(_("Error accepting client: %s"), e.what());
+    connectionsLog.error(_("接受客户端时出错：%s"), e.what());
     return false;
   }
 
@@ -209,7 +209,7 @@ void VNCServerST::removeSocket(network::Socket* sock) {
 
       clients.remove(*ci);
 
-      connectionsLog.info(_("Closed: %s"), peer.c_str());
+      connectionsLog.info(_("已关闭：%s"), peer.c_str());
 
       // - 检查桌面对象是不是还需要
       if (authClientCount() == 0)
@@ -351,8 +351,7 @@ void VNCServerST::setPixelBuffer(PixelBuffer* pb_)
           continue;
       iter->dimensions = iter->dimensions.intersect(fbRect);
       if (iter->dimensions.is_empty()) {
-        slog.info(_("Removing screen %d (%x) as it is completely "
-                    "outside the new framebuffer"),
+        slog.info(_("正在移除屏幕 %d (%x)，因为它完全位于新帧缓冲之外"),
                   (int)iter->id, (unsigned)iter->id);
         layout.remove_screen(iter->id);
       }
@@ -637,13 +636,13 @@ unsigned int VNCServerST::setDesktopSize(VNCSConnectionST* requester,
   // 再大的帧缓冲我们就处理不了了，所以不让客户端设这么大
   // （见 PixelBuffer.cxx）
   if ((fb_width > 16384) || (fb_height > 16384)) {
-    slog.error(_("Rejecting too large resize request"));
+    slog.error(_("拒绝过大的调整尺寸请求"));
     return resultProhibited;
   }
 
   // 配置不合法就别去烦桌面对象了
   if (!layout.validate(fb_width, fb_height)) {
-    slog.error(_("Invalid screen layout requested by client"));
+    slog.error(_("客户端请求的屏幕布局无效"));
     return resultInvalid;
   }
 
@@ -656,7 +655,7 @@ unsigned int VNCServerST::setDesktopSize(VNCSConnectionST* requester,
   // 兜底检查
   if (screenLayout != layout)
     throw std::runtime_error(
-      _("Desktop configured a different screen layout than requested"));
+      _("桌面配置的屏幕布局与请求的不同"));
 
   // 通知其他客户端
   for (ci = clients.begin(); ci != clients.end(); ++ci) {
@@ -741,13 +740,13 @@ void VNCServerST::handleTimeout(core::Timer* t)
     msc++;
     desktop->frameTick(msc);
   } else if (t == &idleTimer) {
-    slog.info(_("Maximum idle time reached, exiting"));
+    slog.info(_("已达到最长空闲时间，正在退出"));
     desktop->terminate();
   } else if (t == &disconnectTimer) {
-    slog.info(_("Maximum disconnected time reached, exiting"));
+    slog.info(_("已达到最长断开时间，正在退出"));
     desktop->terminate();
   } else if (t == &connectTimer) {
-    slog.info(_("Maximum connected time reached, exiting"));
+    slog.info(_("已达到最长连接时间，正在退出"));
     desktop->terminate();
   }
 }
@@ -765,7 +764,7 @@ void VNCServerST::queryConnection(VNCSConnectionST* client)
       !rfb::Server::disconnectClients &&
       authClientCount() > 0) {
     approveConnection(client, false,
-                      _("The server is already in use"));
+                      _("服务器已在使用中"));
     return;
   }
 
@@ -798,12 +797,12 @@ void VNCServerST::clientReady(VNCSConnectionST* client, bool shared)
         client->accessCheck(AccessNonShared)) {
       // - 关掉所有其他已连接的客户端
       slog.debug("Non-shared connection - closing clients");
-      closeClients(_("Non-shared connection requested"), client->getSock());
+      closeClients(_("请求了非共享连接"), client->getSock());
     } else {
       // - 除了这个之外已经有客户端了，就拒绝这个连接
       // this one
       if (authClientCount() > 1) {
-        client->close(_("Server is already in use"));
+        client->close(_("服务器已在使用中"));
         return;
       }
     }

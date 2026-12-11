@@ -51,7 +51,7 @@ core::EnumListParameter SecurityClient::secTypes
 ("SecurityTypes",
  core::format(
   "%s (%s)",
-  _("Specify which security scheme to use"),
+  _("指定要使用的安全方案"),
   "None, VncAuth, Plain"
 #ifdef HAVE_GNUTLS
   ", TLSNone, TLSVnc, TLSPlain, X509None, X509Vnc, X509Plain"

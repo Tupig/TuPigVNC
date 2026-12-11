@@ -52,6 +52,6 @@ const char* rfb::encodingName(int num)
   case encodingTight:    return "Tight";
   case encodingJPEG:     return "JPEG";
   case encodingH264:     return "H.264";
-  default:               return _("[unknown]");
+  default:               return _("[未知]");
   }
 }

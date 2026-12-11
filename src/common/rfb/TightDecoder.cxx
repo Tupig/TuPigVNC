@@ -71,7 +71,7 @@ bool TightDecoder::readRect(const core::Rect& r, rdr::InStream* is,
 
   // 不支持的压缩类型直接退出
     if (comp_ctl > tightMaxSubencoding)
-      throw protocol_error(_("Bad Tight subencoding value received"));
+      throw protocol_error(_("收到错误的 Tight 子编码值"));
 
     if (comp_ctl == tightFill)
       readState = FILL;
@@ -105,7 +105,7 @@ bool TightDecoder::readRect(const core::Rect& r, rdr::InStream* is,
   //        1.16.0 之前的服务端有 bug，给 fill 类型的矩形发
   //        了更大的尺寸。
   if (r.width() > TIGHT_MAX_WIDTH)
-    throw protocol_error(_("Too large Tight rectangle"));
+    throw protocol_error(_("Tight 矩形过大"));
 
   // 「JPEG」压缩类型
   if (readState == JPEG) {
@@ -150,14 +150,14 @@ bool TightDecoder::readRect(const core::Rect& r, rdr::InStream* is,
     case tightFilterGradient:
       if (server.pf().bpp == 8)
         throw protocol_error(
-          _("Invalid bits per pixel for gradient filter"));
+          _("渐变过滤器的每像素位数无效"));
       readState = PIXELS;
       break;
     case tightFilterCopy:
       readState = PIXELS;
       break;
     default:
-      throw protocol_error(_("Invalid Tight filter code received"));
+      throw protocol_error(_("收到无效的 Tight 过滤器代码"));
     }
   }
 
@@ -420,7 +420,7 @@ void TightDecoder::decodeRect(const core::Rect& r, const uint8_t* buffer,
     netbuf.resize(dataSize);
 
     if (!zis[streamId].hasData(dataSize))
-      throw protocol_error(_("Failed to decode Tight rectangle"));
+      throw protocol_error(_("解码 Tight 矩形失败"));
     zis[streamId].readBytes(netbuf.data(), dataSize);
 
     zis[streamId].flushUnderlying();

@@ -88,12 +88,10 @@ void CSecurityRSAAES::cleanup()
         raos->cork(false);
         raos->flush();
         if (raos->hasBufferedData())
-          vlog.error(_("Failed to flush remaining socket data "
-                       "on close"));
+          vlog.error(_("关闭时刷新剩余套接字数据失败"));
       }
     } catch (std::exception& e) {
-      vlog.error(_("Failed to flush remaining socket data "
-                   "on close: %s"), e.what());
+      vlog.error(_("关闭时刷新剩余套接字数据失败：%s"), e.what());
     }
   }
 
@@ -159,7 +157,7 @@ static void random_func(void*, size_t length, uint8_t* dst)
 {
   rdr::RandomStream rs;
   if (!rs.hasData(length))
-    throw std::runtime_error(_("Failed to generate random data"));
+    throw std::runtime_error(_("生成随机数据失败"));
   rs.readBytes(dst, length);
 }
 
@@ -180,7 +178,7 @@ void CSecurityRSAAES::writePublicKey()
   if (!rsa_generate_keypair(&clientPublicKey, &clientKey,
                             nullptr, random_func, nullptr, nullptr,
                             clientKeyLength, 0))
-    throw std::runtime_error(_("Failed to generate encryption key"));
+    throw std::runtime_error(_("生成加密密钥失败"));
   clientKeyN = new uint8_t[rsaKeySize];
   clientKeyE = new uint8_t[rsaKeySize];
   nettle_mpz_get_str_256(rsaKeySize, clientKeyN, clientPublicKey.n);
@@ -199,9 +197,9 @@ bool CSecurityRSAAES::readPublicKey()
   is->setRestorePoint();
   serverKeyLength = is->readU32();
   if (serverKeyLength < MinKeyLength)
-    throw protocol_error(_("Server encryption key is too short"));
+    throw protocol_error(_("服务器加密密钥过短"));
   if (serverKeyLength > MaxKeyLength)
-    throw protocol_error(_("Server encryption key is too long"));
+    throw protocol_error(_("服务器加密密钥过长"));
   size_t size = (serverKeyLength + 7) / 8;
   if (!is->hasDataOrRestore(size * 2))
     return false;
@@ -214,7 +212,7 @@ bool CSecurityRSAAES::readPublicKey()
   nettle_mpz_set_str_256_u(serverKey.n, size, serverKeyN);
   nettle_mpz_set_str_256_u(serverKey.e, size, serverKeyE);
   if (!rsa_public_key_prepare(&serverKey))
-    throw protocol_error(_("Server encryption key is invalid"));
+    throw protocol_error(_("服务器加密密钥无效"));
   return true;
 }
 
@@ -252,7 +250,7 @@ void CSecurityRSAAES::writeRandom()
   rdr::RandomStream rs;
   rdr::OutStream* os = cc->getOutStream();
   if (!rs.hasData(keySize / 8))
-    throw std::runtime_error(_("Failed to generate random data"));
+    throw std::runtime_error(_("生成随机数据失败"));
   rs.readBytes(clientRandom, keySize / 8);
   mpz_t x;
   mpz_init(x);
@@ -266,7 +264,7 @@ void CSecurityRSAAES::writeRandom()
   }
   if (!res) {
     mpz_clear(x);
-    throw std::runtime_error(_("Failed to encrypt data"));
+    throw std::runtime_error(_("加密数据失败"));
   }
   std::vector<uint8_t> buffer(serverKey.size);
   nettle_mpz_get_str_256(buffer.size(), buffer.data(), x);
@@ -285,7 +283,7 @@ bool CSecurityRSAAES::readRandom()
   size_t size = is->readU16();
   if (size != clientKey.size)
     throw protocol_error(
-      _("Client key length doesn't match length of random data"));
+      _("客户端密钥长度与随机数据长度不匹配"));
   if (!is->hasDataOrRestore(size))
     return false;
   is->clearRestorePoint();
@@ -297,7 +295,7 @@ bool CSecurityRSAAES::readRandom()
   if (!rsa_decrypt(&clientKey, &randomSize, serverRandom, x) ||
       randomSize != (size_t)keySize / 8) {
     mpz_clear(x);
-    throw protocol_error(_("Failed to decrypt data"));
+    throw protocol_error(_("解密数据失败"));
   }
   mpz_clear(x);
   return true;
@@ -468,7 +466,7 @@ bool CSecurityRSAAES::readHash()
 #endif
   }
   if (memcmp(hash, realHash, hashSize) != 0)
-    throw protocol_error(_("Incorrect hash received"));
+    throw protocol_error(_("收到不正确的哈希值"));
   return true;
 }
 
@@ -498,7 +496,7 @@ bool CSecurityRSAAES::readSubtype()
     return false;
   subtype = rais->readU8();
   if (subtype != secTypeRA2UserPass && subtype != secTypeRA2Pass)
-    throw protocol_error(_("Unknown RSA-AES subtype"));
+    throw protocol_error(_("未知的 RSA-AES 子类型"));
   return true;
 }
 

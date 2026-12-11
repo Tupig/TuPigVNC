@@ -74,11 +74,11 @@ using namespace rfb;
 
 core::StringParameter SSecurityRSAAES::keyFile(
   "RSAKey",
-  _("Path to the RSA key for the RSA-AES security types"),
+  _("RSA-AES 安全类型所用的 RSA 密钥路径"),
   "");
 core::BoolParameter SSecurityRSAAES::requireUsername(
   "RequireUsername",
-  _("Require a username for the RSA-AES security types"),
+  _("RSA-AES 安全类型需要用户名"),
   false);
 
 static core::LogWriter vlog("SSecurityRSAAES");
@@ -109,12 +109,10 @@ void SSecurityRSAAES::cleanup()
         raos->cork(false);
         raos->flush();
         if (raos->hasBufferedData())
-          vlog.error(_("Failed to flush remaining socket data "
-                       "on close"));
+          vlog.error(_("关闭时刷新剩余套接字数据失败"));
       }
     } catch (std::exception& e) {
-      vlog.error(_("Failed to flush remaining socket data "
-                   "on close: %s"), e.what());
+      vlog.error(_("关闭时刷新剩余套接字数据失败：%s"), e.what());
     }
   }
 
@@ -184,20 +182,20 @@ void SSecurityRSAAES::loadPrivateKey()
   FILE* file = fopen(keyFile, "rb");
   if (!file)
     throw core::posix_error(
-      core::format(_("Failed to open \"%s\""), (const char*)keyFile),
+      core::format(_("打开“%s”失败"), (const char*)keyFile),
       errno);
   fseek(file, 0, SEEK_END);
   size_t size = ftell(file);
   if (size == 0 || size > MaxKeyFileSize) {
     fclose(file);
-    throw std::runtime_error(_("Invalid RSA key"));
+    throw std::runtime_error(_("无效的 RSA 密钥"));
   }
   fseek(file, 0, SEEK_SET);
   std::vector<uint8_t> data(size);
   if (fread(data.data(), 1, data.size(), file) != size) {
     fclose(file);
     throw core::posix_error(
-      core::format(_("Failed reading from \"%s\""),
+      core::format(_("从“%s”读取失败"),
                    (const char*)keyFile),
       errno);
   }
@@ -217,7 +215,7 @@ void SSecurityRSAAES::loadPrivateKey()
     return;
   }
 
-  throw std::runtime_error(_("Invalid RSA key"));
+  throw std::runtime_error(_("无效的 RSA 密钥"));
 }
 
 void SSecurityRSAAES::loadPKCS1Key(const uint8_t* data, size_t size)
@@ -228,7 +226,7 @@ void SSecurityRSAAES::loadPKCS1Key(const uint8_t* data, size_t size)
   if (!rsa_keypair_from_der(&pub, &serverKey, 0, size, data)) {
     rsa_private_key_clear(&serverKey);
     rsa_public_key_clear(&pub);
-    throw std::runtime_error(_("Invalid RSA key"));
+    throw std::runtime_error(_("无效的 RSA 密钥"));
   }
   serverKeyLength = serverKey.size * 8;
   serverKeyN = new uint8_t[serverKey.size];
@@ -268,7 +266,7 @@ void SSecurityRSAAES::loadPKCS8Key(const uint8_t* data, size_t size)
   loadPKCS1Key(i.data, i.length);
   return;
 failed:
-  throw std::runtime_error(_("Invalid RSA key"));
+  throw std::runtime_error(_("无效的 RSA 密钥"));
 }
 
 bool SSecurityRSAAES::processMsg()
@@ -331,9 +329,9 @@ bool SSecurityRSAAES::readPublicKey()
   is->setRestorePoint();
   clientKeyLength = is->readU32();
   if (clientKeyLength < MinKeyLength)
-    throw protocol_error(_("Client encryption key is too short"));
+    throw protocol_error(_("客户端加密密钥过短"));
   if (clientKeyLength > MaxKeyLength)
-    throw protocol_error(_("Client encryption key is too long"));
+    throw protocol_error(_("客户端加密密钥过长"));
   size_t size = (clientKeyLength + 7) / 8;
   if (!is->hasDataOrRestore(size * 2))
     return false;
@@ -346,7 +344,7 @@ bool SSecurityRSAAES::readPublicKey()
   nettle_mpz_set_str_256_u(clientKey.n, size, clientKeyN);
   nettle_mpz_set_str_256_u(clientKey.e, size, clientKeyE);
   if (!rsa_public_key_prepare(&clientKey))
-    throw protocol_error(_("Client encryption key is invalid"));
+    throw protocol_error(_("客户端加密密钥无效"));
   return true;
 }
 
@@ -354,7 +352,7 @@ static void random_func(void* ctx, size_t length, uint8_t* dst)
 {
   rdr::RandomStream* rs = (rdr::RandomStream*)ctx;
   if (!rs->hasData(length))
-    throw std::runtime_error(_("Failed to generate random data"));
+    throw std::runtime_error(_("生成随机数据失败"));
   rs->readBytes(dst, length);
 }
 
@@ -363,7 +361,7 @@ void SSecurityRSAAES::writeRandom()
   rdr::RandomStream rs;
   rdr::OutStream* os = sc->getOutStream();
   if (!rs.hasData(keySize / 8))
-    throw std::runtime_error(_("Failed to generate random data"));
+    throw std::runtime_error(_("生成随机数据失败"));
   rs.readBytes(serverRandom, keySize / 8);
   mpz_t x;
   mpz_init(x);
@@ -377,7 +375,7 @@ void SSecurityRSAAES::writeRandom()
   }
   if (!res) {
     mpz_clear(x);
-    throw std::runtime_error(_("Failed to encrypt data"));
+    throw std::runtime_error(_("加密数据失败"));
   }
   std::vector<uint8_t> buffer(clientKey.size);
   nettle_mpz_get_str_256(buffer.size(), buffer.data(), x);
@@ -396,7 +394,7 @@ bool SSecurityRSAAES::readRandom()
   size_t size = is->readU16();
   if (size != serverKey.size)
     throw protocol_error(
-      _("Server key length doesn't match length of random data"));
+      _("服务器密钥长度与随机数据长度不匹配"));
   if (!is->hasDataOrRestore(size))
     return false;
   is->clearRestorePoint();
@@ -408,7 +406,7 @@ bool SSecurityRSAAES::readRandom()
   if (!rsa_decrypt(&serverKey, &randomSize, clientRandom, x) ||
     randomSize != (size_t)keySize / 8) {
     mpz_clear(x);
-    throw protocol_error(_("Failed to decrypt data"));
+    throw protocol_error(_("解密数据失败"));
   }
   mpz_clear(x);
   return true;
@@ -578,7 +576,7 @@ bool SSecurityRSAAES::readHash()
 #endif
   }
   if (memcmp(hash, realHash, hashSize) != 0)
-    throw protocol_error(_("Incorrect hash received"));
+    throw protocol_error(_("收到不正确的哈希值"));
   return true;
 }
 
@@ -654,7 +652,7 @@ void SSecurityRSAAES::verifyPass()
   pg->getVncAuthPasswd(&passwd, &passwdReadOnly);
 
   if (passwd.empty())
-    throw std::runtime_error(_("No password configured"));
+    throw std::runtime_error(_("未配置密码"));
 
   if (password == passwd) {
     accessRights = AccessDefault;

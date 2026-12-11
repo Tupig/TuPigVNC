@@ -39,7 +39,7 @@ using namespace rfb;
 static core::LogWriter vlog("ZRLEEncoder");
 
 core::IntParameter zlibLevel("ZlibLevel",
-                             _("[DEPRECATED] Zlib compression level"),
+                             _("[已弃用] Zlib 压缩级别"),
                              -1, -1, -1);
 
 ZRLEEncoder::ZRLEEncoder(SConnection* conn_)
@@ -47,9 +47,7 @@ ZRLEEncoder::ZRLEEncoder(SConnection* conn_)
   zos(nullptr, 2), mos(129*1024)
 {
   if (zlibLevel != -1) {
-    vlog.info(_("Warning: The ZlibLevel option is deprecated and is "
-                "ignored by the server. The compression level can be "
-                "set by the client instead."));
+    vlog.info(_("警告：ZlibLevel 选项已弃用，服务器会忽略它。压缩级别可由客户端设置。"));
   }
   zos.setUnderlying(&mos);
 }

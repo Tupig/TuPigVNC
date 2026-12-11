@@ -48,7 +48,7 @@ static core::LogWriter vlog("SMsgReader");
 
 static core::IntParameter maxCutText(
   "MaxCutText",
-  _("Maximum permitted length of an incoming clipboard update"),
+  _("传入剪贴板更新的最大允许长度"),
   256*1024, 0, INT_MAX);
 
 SMsgReader::SMsgReader(SMsgHandler* handler_, rdr::InStream* is_)
@@ -254,7 +254,7 @@ bool SMsgReader::readFence()
   is->clearRestorePoint();
 
   if (len > sizeof(data)) {
-    vlog.error(_("Ignoring fence with too large payload"));
+    vlog.error(_("忽略负载过大的 Fence"));
     is->skip(len);
     return true;
   }
@@ -338,7 +338,7 @@ bool SMsgReader::readClientCutText()
 
   if (len > (size_t)maxCutText) {
     is->skip(len);
-    vlog.error(_("Clipboard too large (%d bytes)"), len);
+    vlog.error(_("剪贴板内容过大（%d 字节）"), len);
     return true;
   }
 
@@ -362,9 +362,9 @@ bool SMsgReader::readExtendedClipboard(int32_t len)
     return false;
 
   if (len < 4)
-    throw protocol_error(_("Invalid extended clipboard message"));
+    throw protocol_error(_("无效的扩展剪贴板消息"));
   if (len > maxCutText) {
-    vlog.error(_("Clipboard too large (%d bytes)"), len);
+    vlog.error(_("剪贴板内容过大（%d 字节）"), len);
     is->skip(len);
     return true;
   }
@@ -384,7 +384,7 @@ bool SMsgReader::readExtendedClipboard(int32_t len)
     }
 
     if (len < (int32_t)(4 + 4*num))
-      throw protocol_error(_("Invalid extended clipboard message"));
+      throw protocol_error(_("无效的扩展剪贴板消息"));
 
     num = 0;
     for (i = 0;i < 16;i++) {
@@ -410,12 +410,12 @@ bool SMsgReader::readExtendedClipboard(int32_t len)
         continue;
 
       if (!zis.hasData(4))
-        throw protocol_error(_("Invalid extended clipboard message"));
+        throw protocol_error(_("无效的扩展剪贴板消息"));
 
       lengths[num] = zis.readU32();
 
       if (lengths[num] > (size_t)maxCutText) {
-        vlog.error(_("Clipboard too large (%d bytes)"),
+        vlog.error(_("剪贴板内容过大（%d 字节）"),
                    (unsigned)lengths[num]);
 
         // 慢慢（安全地）读完数据
@@ -423,7 +423,7 @@ bool SMsgReader::readExtendedClipboard(int32_t len)
           size_t chunk;
 
           if (!zis.hasData(1))
-            throw protocol_error(_("Invalid extended clipboard message"));
+            throw protocol_error(_("无效的扩展剪贴板消息"));
 
           chunk = zis.avail();
           if (chunk > lengths[num])
@@ -439,7 +439,7 @@ bool SMsgReader::readExtendedClipboard(int32_t len)
       }
 
       if (!zis.hasData(lengths[num]))
-        throw protocol_error(_("Invalid extended clipboard message"));
+        throw protocol_error(_("无效的扩展剪贴板消息"));
 
       storage[num].resize(lengths[num]);
       buffers[num] = storage[num].data();
@@ -463,7 +463,7 @@ bool SMsgReader::readExtendedClipboard(int32_t len)
       handler->clipboardNotify(flags);
       break;
     default:
-      throw protocol_error(_("Invalid extended clipboard message"));
+      throw protocol_error(_("无效的扩展剪贴板消息"));
     }
   }
 
@@ -488,7 +488,7 @@ bool SMsgReader::readQEMUMessage()
     break;
   default:
     throw protocol_error(
-      core::format(_("Unknown QEMU submessage type %d"), subType));
+      core::format(_("未知的 QEMU 子消息类型 %d"), subType));
   }
 
   if (!ret) {
@@ -508,7 +508,7 @@ bool SMsgReader::readQEMUKeyEvent()
   uint32_t keysym = is->readU32();
   uint32_t keycode = is->readU32();
   if (!keycode) {
-    vlog.error(_("Key event without keycode"));
+    vlog.error(_("没有键码的按键事件"));
     return true;
   }
   handler->keyEvent(keysym, keycode, down);

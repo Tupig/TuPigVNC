@@ -89,9 +89,9 @@ bool CSecurityDH::readKey()
   uint16_t gen = is->readU16();
   keyLength = is->readU16();
   if (keyLength < MinKeyLength)
-    throw protocol_error(_("Received Diffie-Hellman key is too short"));
+    throw protocol_error(_("收到的 Diffie-Hellman 密钥过短"));
   if (keyLength > MaxKeyLength)
-    throw protocol_error(_("Received Diffie-Hellman key is too long"));
+    throw protocol_error(_("收到的 Diffie-Hellman 密钥过长"));
   if (!is->hasDataOrRestore(keyLength * 2))
     return false;
   is->clearRestorePoint();
@@ -103,7 +103,7 @@ bool CSecurityDH::readKey()
   nettle_mpz_set_str_256_u(p, pBytes.size(), pBytes.data());
   // 兜底检查：确认没拿到零除数
   if (mpz_sgn(p) <= 0)
-    throw protocol_error(_("Received invalid Diffie-Hellman modulus"));
+    throw protocol_error(_("收到无效的 Diffie-Hellman 模数"));
   nettle_mpz_set_str_256_u(A, ABytes.size(), ABytes.data());
   return true;
 }
@@ -118,7 +118,7 @@ void CSecurityDH::writeCredentials()
 
   std::vector<uint8_t> bBytes(keyLength);
   if (!rs.hasData(keyLength))
-    throw std::runtime_error(_("Failed to generate random data"));
+    throw std::runtime_error(_("生成随机数据失败"));
   rs.readBytes(bBytes.data(), bBytes.size());
   nettle_mpz_set_str_256_u(b, bBytes.size(), bBytes.data());
   mpz_powm(k, A, b, p);
@@ -142,7 +142,7 @@ void CSecurityDH::writeCredentials()
 
   uint8_t buf[128];
   if (!rs.hasData(128))
-    throw std::runtime_error(_("Failed to generate random data"));
+    throw std::runtime_error(_("生成随机数据失败"));
   rs.readBytes(buf, 128);
   if (username.size() >= 64)
     throw std::length_error("Username is too long");

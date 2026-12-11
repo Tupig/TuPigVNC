@@ -212,9 +212,9 @@ static void processParams(int argc, char** argv) {
 
       } else if (strcasecmp(argv[i], "-noconsole") == 0) {
         close_console = true;
-        vlog.info(_("Closing console"));
+        vlog.info(_("正在关闭控制台"));
         if (!FreeConsole())
-          vlog.info(_("Unable to close console: %lu"), GetLastError());
+          vlog.info(_("无法关闭控制台：%lu"), GetLastError());
 
       } else if ((strcasecmp(argv[i], "-help") == 0) ||
         (strcasecmp(argv[i], "--help") == 0) ||

@@ -93,8 +93,7 @@ win32::SPointer::pointerEvent(const Point& pos, uint16_t buttonmask)
         flags |= buttonDownMapping[i];
         if (buttonDataMapping[i]) {
           if (data)
-            vlog.info(_(
-              "Warning: Two mouse buttons pressed in the same event"));
+            vlog.info(_("警告：同一事件中按下了两个鼠标键"));
           data = buttonDataMapping[i];
         }
       } else {
@@ -138,11 +137,9 @@ win32::SPointer::pointerEvent(const Point& pos, uint16_t buttonmask)
 //
 
 BoolParameter rfb::win32::SKeyboard::deadKeyAware("DeadKeyAware",
-  _("Whether to assume the viewer has already interpreted dead key "
-    "sequences into latin-1 characters"), true);
+  _("是否假定查看器已将死键序列解释为 Latin-1 字符"), true);
 BoolParameter rfb::win32::SKeyboard::rawKeyboard("RawKeyboard",
-  _("Send keyboard events straight through and avoid mapping them to "
-    "the current keyboard layout"), false);
+  _("直接发送键盘事件，避免将它们映射到当前键盘布局"), false);
 
 // keysymToAscii 表把几个难搞的 keysym 转成它们的 ASCII 等价物。
 struct  keysymToAscii_t {
@@ -453,7 +450,7 @@ void win32::SKeyboard::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
             break;
           }
         }
-        vlog.info(_("Ignoring unrecognised Latin-1 keysym 0x%x"), keysym);
+        vlog.info(_("忽略无法识别的 Latin-1 键符 0x%x"), keysym);
       }
       return;
     }
@@ -469,7 +466,7 @@ void win32::SKeyboard::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
   // 看是不是认得出的键盘键，认不出就忽略
 
     if (vkMap.find(keysym) == vkMap.end()) {
-      vlog.info(_("Ignoring unknown keysym 0x%x"), keysym);
+      vlog.info(_("忽略未知键符 0x%x"), keysym);
       return;
     }
     BYTE vkCode = vkMap[keysym];

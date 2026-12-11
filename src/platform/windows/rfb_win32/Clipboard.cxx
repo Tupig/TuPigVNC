@@ -65,7 +65,7 @@ Clipboard::processMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     else if (next_window != nullptr)
       SendMessage(next_window, msg, wParam, lParam);
     else
-      vlog.error(_("Bad clipboard chain change!"));
+      vlog.error(_("剪贴板链更改错误！"));
     break;
 
   case WM_DRAWCLIPBOARD:
@@ -131,7 +131,7 @@ Clipboard::setClipText(const char* text) {
 
   // - 首先得打开剪贴板
     if (!OpenClipboard(getHandle()))
-      throw core::win32_error(_("Unable to open clipboard"), GetLastError());
+      throw core::win32_error(_("无法打开剪贴板"), GetLastError());
 
   // - 把传进来的剪贴板文本转成 UTF-16，换行用 CRLF
     std::string filtered(convertCRLF(text));
@@ -146,11 +146,11 @@ Clipboard::setClipText(const char* text) {
 
   // - 接着得把现有数据清掉
     if (!EmptyClipboard())
-      throw core::win32_error(_("Unable to empty clipboard"), GetLastError());
+      throw core::win32_error(_("无法清空剪贴板"), GetLastError());
 
   // - 设好新的剪贴板数据
     if (!SetClipboardData(CF_UNICODETEXT, clip_handle))
-      throw core::win32_error(_("Unable to set clipboard"), GetLastError());
+      throw core::win32_error(_("无法设置剪贴板"), GetLastError());
     clip_handle = nullptr;
 
     vlog.debug("Set clipboard");

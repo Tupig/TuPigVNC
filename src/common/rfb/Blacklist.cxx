@@ -27,19 +27,13 @@
 using namespace rfb;
 
 core::BoolParameter enabled("UseBlacklist",
-                            _("Temporarily reject connections from a "
-                              "host if it repeatedly fails to "
-                              "authenticate"),
+                            _("如果某主机反复认证失败，则暂时拒绝来自该主机的连接"),
                             true);
 core::IntParameter threshold("BlacklistThreshold",
-                             _("The number of unauthenticated "
-                               "connection attempts allowed from any "
-                               "individual host before that host is "
-                               "black-listed"),
+                             _("任何单个主机在被列入黑名单前允许的未认证连接尝试次数"),
                              5, 0, INT_MAX);
 core::IntParameter initialTimeout("BlacklistTimeout",
-                                  _("The initial timeout applied when "
-                                    "a host is first black-listed"),
+                                  _("首次将主机列入黑名单时应用的初始超时"),
                                   10, 0, INT_MAX);
 
 // 设置合理上限，防止遭受攻击时条目无限增长

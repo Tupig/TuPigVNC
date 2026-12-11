@@ -48,7 +48,7 @@ struct ActiveDesktop {
     HRESULT result = CoCreateInstance(CLSID_ActiveDesktop, nullptr, CLSCTX_INPROC_SERVER,
                                       IID_IActiveDesktop, (PVOID*)&handle);
     if (result != S_OK)
-      throw core::win32_error(_("Failed to contact Active Desktop"), HRESULT_CODE(result));
+      throw core::win32_error(_("联系活动桌面失败"), HRESULT_CODE(result));
   }
   ~ActiveDesktop() {
     if (handle)
@@ -106,7 +106,7 @@ struct ActiveDesktop {
     if (hr == S_OK)
       modifyComponents = (adOptions.fActiveDesktop==0) != (enable_==false);
     if (hr != S_OK) {
-      vlog.error(_("Failed to modify Active Desktop options: %ld"), hr);
+      vlog.error(_("修改活动桌面选项失败：%ld"), hr);
       return false;
     }
 
@@ -123,7 +123,7 @@ struct ActiveDesktop {
       int itemCount = 0;
       hr = handle->GetDesktopItemCount(&itemCount, 0);
       if (hr != S_OK) {
-        vlog.error(_("Failed to get desktop item count: %ld"), hr);
+        vlog.error(_("获取桌面项目数量失败：%ld"), hr);
         return false;
       }
       for (int i=0; i<itemCount; i++) {

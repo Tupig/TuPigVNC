@@ -83,7 +83,7 @@ bool AESInStream::fillBuffer()
 #endif
   }
   if (memcmp(mac, macComputed, EAX_DIGEST_SIZE) != 0)
-    throw std::runtime_error(_("Corrupted message received"));
+    throw std::runtime_error(_("收到损坏的消息"));
   in->setptr(2 + length + EAX_DIGEST_SIZE);
   end += length;
 

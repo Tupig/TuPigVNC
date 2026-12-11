@@ -79,10 +79,10 @@ static core::LogWriter vlog("TcpSocket");
 
 static core::BoolParameter
   UseIPv4("UseIPv4",
-          _("Use IPv4 for incoming and outgoing connections"), true);
+          _("传入和传出连接使用 IPv4"), true);
 static core::BoolParameter
   UseIPv6("UseIPv6",
-          _("Use IPv6 for incoming and outgoing connections"), true);
+          _("传入和传出连接使用 IPv6"), true);
 
 /* 隧道支持。 */
 int network::findFreeTcpPort (void)
@@ -94,20 +94,20 @@ int network::findFreeTcpPort (void)
   addr.sin_addr.s_addr = INADDR_ANY;
 
   if ((sock = socket (AF_INET, SOCK_STREAM, 0)) < 0)
-    throw core::socket_error(_("Failed to create socket"), errorNumber);
+    throw core::socket_error(_("创建套接字失败"), errorNumber);
 
   addr.sin_port = 0;
   if (bind (sock, (struct sockaddr *)&addr, sizeof (addr)) < 0) {
     int err = errorNumber;
     closesocket (sock);
-    throw core::socket_error(_("Failed to find free port"), err);
+    throw core::socket_error(_("找不到空闲端口"), err);
   }
 
   socklen_t n = sizeof(addr);
   if (getsockname (sock, (struct sockaddr *)&addr, &n) < 0) {
     int err = errorNumber;
     closesocket (sock);
-    throw core::socket_error(_("Failed to get port number"), err);
+    throw core::socket_error(_("获取端口号失败"), err);
   }
 
   closesocket (sock);
@@ -287,7 +287,7 @@ void network::getHostAndPort(const char* hi, std::string* host,
     hostStart = &hi[1];
     hostEnd = strchr(hostStart, ']');
     if (hostEnd == nullptr)
-      throw std::runtime_error(_("Unmatched [ in hostname"));
+      throw std::runtime_error(_("主机名中存在不匹配的 ["));
 
     portStart = hostEnd + 1;
     if (isAllSpace(portStart))
@@ -328,14 +328,14 @@ void network::getHostAndPort(const char* hi, std::string* host,
     char* end;
 
     if (portStart[0] != ':')
-      throw std::runtime_error(_("Invalid port specified"));
+      throw std::runtime_error(_("指定的端口无效"));
 
     if (portStart[1] != ':')
       *port = strtol(portStart + 1, &end, 10);
     else
       *port = strtol(portStart + 2, &end, 10);
     if (*end != '\0' && ! isAllSpace(end))
-      throw std::runtime_error(_("Invalid port specified"));
+      throw std::runtime_error(_("指定的端口无效"));
 
     if ((portStart[1] != ':') && (*port < 100))
       *port += basePort;
@@ -381,7 +381,7 @@ TcpSocket::TcpSocket(const char *host, int port,
   hints.ai_next = nullptr;
 
   if ((result = getaddrinfo(host, nullptr, &hints, &ai)) != 0) {
-    throw core::getaddrinfo_error(_("Failed get address for hostname"),
+    throw core::getaddrinfo_error(_("无法获取主机名的地址"),
                                   result);
   }
 
@@ -423,7 +423,7 @@ TcpSocket::TcpSocket(const char *host, int port,
     if (sock == -1) {
       err = errorNumber;
       freeaddrinfo(ai);
-      throw core::socket_error(_("Failed to create socket"), err);
+      throw core::socket_error(_("创建套接字失败"), err);
     }
 
   /* 尝试连接远端主机 */
@@ -449,9 +449,9 @@ TcpSocket::TcpSocket(const char *host, int port,
   if (sock == -1) {
     if (err == 0)
       throw std::runtime_error(
-        _("No useful address found for hostname"));
+        _("找不到主机名的可用地址"));
     else
-      throw core::socket_error(_("Failed to connect to host"), err);
+      throw core::socket_error(_("连接主机失败"), err);
   }
 
   // 正式接管这个 socket 的所有权
@@ -466,8 +466,8 @@ const char* TcpSocket::getPeerAddress() {
   socklen_t sa_size = sizeof(sa);
 
   if (getpeername(getFd(), &sa.u.sa, &sa_size) != 0) {
-    vlog.error(_("Failed to get peer name for socket"));
-    return _("(N/A)");
+    vlog.error(_("获取套接字对方名称失败"));
+    return _("（不适用）");
   }
 
   if (sa.u.sa.sa_family == AF_INET6) {
@@ -480,8 +480,8 @@ const char* TcpSocket::getPeerAddress() {
                       buffer + 1, sizeof(buffer) - 2, nullptr, 0,
                       NI_NUMERICHOST);
     if (ret != 0) {
-      vlog.error(_("Failed to convert peer name to a string"));
-      return _("(N/A)");
+      vlog.error(_("无法将对方名称转换为字符串"));
+      return _("（不适用）");
     }
 
     strcat(buffer, "]");
@@ -494,15 +494,15 @@ const char* TcpSocket::getPeerAddress() {
 
     name = inet_ntoa(sa.u.sin.sin_addr);
     if (name == nullptr) {
-      vlog.error(_("Failed to convert peer name to a string"));
-      return _("(N/A)");
+      vlog.error(_("无法将对方名称转换为字符串"));
+      return _("（不适用）");
     }
 
     return name;
   }
 
-  vlog.error(_("Unknown address family"));
-  return _("(N/A)");
+  vlog.error(_("未知的地址族"));
+  return _("（不适用）");
 }
 
 const char* TcpSocket::getPeerEndpoint() {
@@ -530,7 +530,7 @@ bool TcpSocket::enableNagles(bool enable) {
   if (setsockopt(getFd(), IPPROTO_TCP, TCP_NODELAY,
                  (char *)&one, sizeof(one)) < 0) {
     int e = errorNumber;
-    vlog.error(_("Failed to set TCP_NODELAY: %d"), e);
+    vlog.error(_("设置 TCP_NODELAY 失败：%d"), e);
     return false;
   }
   return true;
@@ -541,7 +541,7 @@ bool TcpSocket::enableKeepAlive(bool enable) {
   if (setsockopt(getFd(), SOL_SOCKET, SO_KEEPALIVE,
                  (char *)&on, sizeof(on)) < 0) {
     int e = errorNumber;
-    vlog.error(_("Failed to set SO_KEEPALIVE: %d"), e);
+    vlog.error(_("设置 SO_KEEPALIVE 失败：%d"), e);
     return false;
   }
 
@@ -555,7 +555,7 @@ bool TcpSocket::enableKeepAlive(bool enable) {
     DWORD bytes = 0;
     if (WSAIoctl(getFd(), SIO_KEEPALIVE_VALS, &ka, sizeof(ka),
                  nullptr, 0, &bytes, nullptr, nullptr) != 0) {
-      vlog.error(_("Failed to set keepalive interval: %d"), errorNumber);
+      vlog.error(_("设置心跳探测间隔失败：%d"), errorNumber);
       return false;
     }
   }
@@ -576,7 +576,7 @@ TcpListener::TcpListener(const struct sockaddr *listenaddr,
   int sock;
 
   if ((sock = socket (listenaddr->sa_family, SOCK_STREAM, 0)) < 0)
-    throw core::socket_error(_("Failed to create socket"), errorNumber);
+    throw core::socket_error(_("创建套接字失败"), errorNumber);
 
   memcpy (&sa, listenaddr, listenaddrlen);
 #ifdef IPV6_V6ONLY
@@ -584,7 +584,7 @@ TcpListener::TcpListener(const struct sockaddr *listenaddr,
     if (setsockopt (sock, IPPROTO_IPV6, IPV6_V6ONLY, (char*)&one, sizeof(one))) {
       int e = errorNumber;
       closesocket(sock);
-      throw core::socket_error(_("Failed to set IPV6_V6ONLY"), e);
+      throw core::socket_error(_("设置 IPV6_V6ONLY 失败"), e);
     }
   }
 #endif /* defined(IPV6_V6ONLY) */
@@ -602,14 +602,14 @@ TcpListener::TcpListener(const struct sockaddr *listenaddr,
                  (char *)&one, sizeof(one)) < 0) {
     int e = errorNumber;
     closesocket(sock);
-    throw core::socket_error(_("Failed to set SO_REUSEADDR"), e);
+    throw core::socket_error(_("设置 SO_REUSEADDR 失败"), e);
   }
 #endif
 
   if (bind(sock, &sa.u.sa, listenaddrlen) == -1) {
     int e = errorNumber;
     closesocket(sock);
-    throw core::socket_error(_("Failed to set socket address"), e);
+    throw core::socket_error(_("设置套接字地址失败"), e);
   }
 
   listen(sock);
@@ -721,7 +721,7 @@ void network::createTcpListeners(std::list<SocketListener*> *listeners,
   service[sizeof (service) - 1] = '\0';
   if ((result = getaddrinfo(addr, service, &hints, &ai)) != 0)
     throw core::getaddrinfo_error(
-      _("Failed to get address for hostname"), result);
+      _("获取主机名地址失败"), result);
 
   try {
     createTcpListeners(listeners, ai);
@@ -885,7 +885,7 @@ TcpFilter::Pattern TcpFilter::parsePattern(const char* p) {
 
   parts = core::split(&p[1], '/');
   if (parts.size() > 2)
-    throw std::runtime_error(_("Invalid filter specified"));
+    throw std::runtime_error(_("指定的过滤器无效"));
 
   if (parts.empty() || parts[0].empty()) {
     // 匹配任意地址
@@ -911,7 +911,7 @@ TcpFilter::Pattern TcpFilter::parsePattern(const char* p) {
 
     if ((result = getaddrinfo (parts[0].c_str(), nullptr, &hints, &ai)) != 0) {
       throw core::getaddrinfo_error(
-        _("Failed to get address for hostname"), result);
+        _("获取主机名地址失败"), result);
     }
 
     memcpy (&pattern.address.u.sa, ai->ai_addr, ai->ai_addrlen);
@@ -923,8 +923,7 @@ TcpFilter::Pattern TcpFilter::parsePattern(const char* p) {
       if (family == AF_INET &&
           (parts[1].find('.') != std::string::npos)) {
         throw std::runtime_error(
-          _("A mask is no longer supported for filters, use a prefix "
-            "instead"));
+          _("过滤器不再支持掩码，请改用前缀"));
       }
 
       pattern.prefixlen = (unsigned int) atoi(parts[1].c_str());
@@ -937,7 +936,7 @@ TcpFilter::Pattern TcpFilter::parsePattern(const char* p) {
         pattern.prefixlen = 128;
         break;
       default:
-        throw std::runtime_error(_("Unknown address family"));
+        throw std::runtime_error(_("未知的地址族"));
       }
     }
   }
@@ -946,7 +945,7 @@ TcpFilter::Pattern TcpFilter::parsePattern(const char* p) {
 
   if (pattern.prefixlen > (family == AF_INET ? 32: 128))
     throw std::runtime_error(
-      core::format(_("Invalid prefix length for filter: %u"),
+      core::format(_("过滤器的前缀长度无效：%u"),
                    pattern.prefixlen));
 
   // 根据地址和前缀长度算出掩码

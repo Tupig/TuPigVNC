@@ -120,8 +120,7 @@ bool CSecurityVeNCrypt::processMsg()
       return false;
 
     if (is->readU8())
-      throw protocol_error(_("The server reported that it could not "
-                             "support the client's VeNCrypt version"));
+      throw protocol_error(_("服务器报告无法支持客户端的 VeNCrypt 版本"));
 
     haveAgreedVersion = true;
   }
@@ -135,7 +134,7 @@ bool CSecurityVeNCrypt::processMsg()
 
     if (!nAvailableTypes)
       throw protocol_error(
-        _("The server reported no VeNCrypt sub-types"));
+        _("服务器未报告任何 VeNCrypt 子类型"));
 
     availableTypes = new uint32_t[nAvailableTypes];
     haveNumberOfTypes = true;
@@ -176,9 +175,9 @@ bool CSecurityVeNCrypt::processMsg()
 
     // 按选定的类型把栈搭好：
       if (chosenType == secTypeInvalid || chosenType == secTypeVeNCrypt)
-        throw protocol_error(_("No valid VeNCrypt sub-type"));
+        throw protocol_error(_("无效的 VeNCrypt 子类型"));
 
-      vlog.info(_("Choosing security type %s (%d)"),
+      vlog.info(_("正在选择安全类型 %s (%d)"),
                 secTypeName(chosenType), chosenType);
 
       csecurity = security->GetCSecurity(cc, chosenType);

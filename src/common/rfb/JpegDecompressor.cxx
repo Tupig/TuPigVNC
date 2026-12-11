@@ -220,7 +220,7 @@ void JpegDecompressor::decompress(const uint8_t *jpegBuf,
     jpeg_abort_decompress(dinfo);
     if (dstBufIsTemp && dstBuf) delete[] dstBuf;
     if (rowPointer) delete[] rowPointer;
-    throw protocol_error(_("Invalid JPEG data received"));
+    throw protocol_error(_("收到无效的 JPEG 数据"));
   }
 
   while (dinfo->output_scanline < dinfo->output_height) {

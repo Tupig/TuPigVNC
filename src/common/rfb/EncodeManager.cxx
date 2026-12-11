@@ -114,29 +114,29 @@ static const char *encoderClassName(EncoderClass klass)
     break;
   }
 
-  return _("Unknown encoder class");
+  return _("未知的编码器类");
 }
 
 static const char *encoderTypeName(EncoderType type)
 {
   switch (type) {
   case encoderSolid:
-    return _("Solid");
+    return _("纯色");
   case encoderBitmap:
-    return _("Bitmap");
+    return _("位图");
   case encoderBitmapRLE:
-    return _("Bitmap RLE");
+    return _("位图 RLE");
   case encoderIndexed:
-    return _("Indexed");
+    return _("索引色");
   case encoderIndexedRLE:
-    return _("Indexed RLE");
+    return _("索引色 RLE");
   case encoderFullColour:
-    return _("Full color");
+    return _("全彩");
   case encoderTypeMax:
     break;
   }
 
-  return _("Unknown encoder type");
+  return _("未知的编码器类型");
 }
 
 EncodeManager::EncodeManager(SConnection* conn_)
@@ -186,7 +186,7 @@ void EncodeManager::logStats()
   rects = 0;
   pixels = bytes = equivalent = 0;
 
-  vlog.info(_("Framebuffer updates: %u"), updates);
+  vlog.info(_("帧缓冲更新：%u"), updates);
 
   if (copyStats.rects != 0) {
     vlog.info("  %s:", "CopyRect");
@@ -198,16 +198,16 @@ void EncodeManager::logStats()
 
     ratio = (double)copyStats.equivalent / copyStats.bytes;
 
-    vlog.info("    %s: %s, %s", _("Copies"),
+    vlog.info("    %s: %s, %s", _("份"),
               // TRANSLATORS: Will get a SI prefix before (k/M/G/...)
-              core::siPrefix(copyStats.rects, _("rects")).c_str(),
+              core::siPrefix(copyStats.rects, _("矩形")).c_str(),
               // TRANSLATORS: Will get a SI prefix before (k/M/G/...)
-              core::siPrefix(copyStats.pixels, _("pixels")).c_str());
+              core::siPrefix(copyStats.pixels, _("像素")).c_str());
     vlog.info("    %*s  %s (1:%g %s)",
-              (int)strlen(_("Copies")), "",
+              (int)strlen(_("份")), "",
               // TRANSLATORS: Short form of bytes
               core::iecPrefix(copyStats.bytes, _("B")).c_str(),
-              ratio, _("ratio"));
+              ratio, _("比例"));
   }
 
   for (i = 0;i < stats.size();i++) {
@@ -234,29 +234,29 @@ void EncodeManager::logStats()
 
       vlog.info("    %s: %s, %s", encoderTypeName((EncoderType)j),
                 // TRANSLATORS: Will get a SI prefix before (k/M/G/...)
-                core::siPrefix(stats[i][j].rects, _("rects")).c_str(),
+                core::siPrefix(stats[i][j].rects, _("矩形")).c_str(),
                 // TRANSLATORS: Will get a SI prefix before (k/M/G/...)
-                core::siPrefix(stats[i][j].pixels, _("pixels")).c_str());
+                core::siPrefix(stats[i][j].pixels, _("像素")).c_str());
       vlog.info("    %*s  %s (1:%g %s)",
                 (int)strlen(encoderTypeName((EncoderType)j)), "",
                 // TRANSLATORS: Short form of bytes
                 core::iecPrefix(stats[i][j].bytes, _("B")).c_str(),
-                ratio, _("ratio"));
+                ratio, _("比例"));
     }
   }
 
   ratio = (double)equivalent / bytes;
 
-  vlog.info("  %s: %s, %s", _("Total:"),
+  vlog.info("  %s: %s, %s", _("总计："),
             // TRANSLATORS: Will get a SI prefix before (k/M/G/...)
-            core::siPrefix(rects, _("rects")).c_str(),
+            core::siPrefix(rects, _("矩形")).c_str(),
             // TRANSLATORS: Will get a SI prefix before (k/M/G/...)
-            core::siPrefix(pixels, _("pixels")).c_str());
+            core::siPrefix(pixels, _("像素")).c_str());
   vlog.info("  %*s %s (1:%g %s)",
-            (int)strlen(_("Total:")), "",
+            (int)strlen(_("总计：")), "",
             // TRANSLATORS: Short form of bytes
             core::iecPrefix(bytes, _("B")).c_str(),
-            ratio, _("ratio"));
+            ratio, _("比例"));
 }
 
 bool EncodeManager::supported(int encoding)

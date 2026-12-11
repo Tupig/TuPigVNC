@@ -90,9 +90,9 @@ bool TLSSocket::handshake()
       return false;
     }
 
-    vlog.error(_("TLS handshake failed: %s"), msg);
+    vlog.error(_("TLS 握手失败：%s"), msg);
     gnutls_alert_send_appropriate(session, err);
-    throw rdr::tls_error(_("TLS handshake failed"), err, alert);
+    throw rdr::tls_error(_("TLS 握手失败"), err, alert);
   }
 
   established = true;
@@ -112,10 +112,10 @@ void TLSSocket::shutdown()
       tlsout.cork(false);
       tlsout.flush();
       if (tlsout.hasBufferedData())
-        vlog.error(_("Failed to flush remaining socket data on close"));
+        vlog.error(_("关闭时刷新剩余套接字数据失败"));
     }
   } catch (std::exception& e) {
-    vlog.error(_("Failed to flush remaining socket data on close: %s"),
+    vlog.error(_("关闭时刷新剩余套接字数据失败：%s"),
                e.what());
   }
 
@@ -128,10 +128,10 @@ void TLSSocket::shutdown()
       try {
         std::rethrow_exception(saved_exception);
       } catch (std::exception& e) {
-        vlog.error(_("Failed to terminate TLS cleanly: %s"), e.what());
+        vlog.error(_("无法干净地终止 TLS：%s"), e.what());
       }
     } else {
-      vlog.error(_("Failed to terminate TLS cleanly: %s"),
+      vlog.error(_("无法干净地终止 TLS：%s"),
                  gnutls_strerror(ret));
     }
   }
@@ -161,7 +161,7 @@ size_t TLSSocket::readTLS(uint8_t* buf, size_t len)
 
   if (n < 0) {
     gnutls_alert_send_appropriate(session, n);
-    throw tls_error(_("Failed receiving TLS data"), n,
+    throw tls_error(_("接收 TLS 数据失败"), n,
                     gnutls_alert_get(session));
   }
 
@@ -184,7 +184,7 @@ size_t TLSSocket::writeTLS(const uint8_t* data, size_t length)
 
   if (n < 0) {
     gnutls_alert_send_appropriate(session, n);
-    throw tls_error(_("Failed sending TLS data"), n,
+    throw tls_error(_("发送 TLS 数据失败"), n,
                     gnutls_alert_get(session));
   }
 

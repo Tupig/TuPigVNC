@@ -45,7 +45,7 @@ using namespace rfb;
 
 core::StringListParameter PasswordValidator::plainUsers
 ("PlainUsers",
- _("Users permitted to access the server"),
+ _("允许访问服务器的用户"),
  {});
 
 bool PasswordValidator::validUser(const char* username)
@@ -95,11 +95,11 @@ bool SSecurityPlain::processMsg()
 
     ulen = is->readU32();
     if (ulen >= sizeof(username))
-      throw auth_error(_("Username is too long"));
+      throw auth_error(_("用户名过长"));
 
     plen = is->readU32();
     if (plen >= sizeof(password))
-      throw auth_error(_("Password is too long"));
+      throw auth_error(_("密码过长"));
 
     state = 1;
   }

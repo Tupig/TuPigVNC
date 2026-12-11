@@ -60,11 +60,7 @@ class KeyMapParameter : public core::StringListParameter {
 public:
   KeyMapParameter()
     : core::StringListParameter("RemapKeys",
-                                _("Comma-separated list of incoming "
-                                  "keysyms to remap.  Mappings are "
-                                  "expressed as two hex values, "
-                                  "prefixed by 0x, and separated by "
-                                  "->"),
+                                _("要重新映射的传入键符列表（用逗号分隔）。映射以两个十六进制值表示，以 0x 为前缀，用 -> 分隔"),
                                 {}) {
     KeyRemapper::defInstance.setMapping({});
   }
@@ -81,12 +77,12 @@ public:
       if (sscanf(m, "0x%x%c>0x%x", &from,
                 &bidi, &to) == 3) {
         if (bidi != '-' && bidi != '<')
-          vlog.error(_("Unknown operation %c>, assuming ->"), bidi);
+          vlog.error(_("未知操作 %c>，假定为 ->"), bidi);
         mapping[from] = to;
         if (bidi == '<')
           mapping[to] = from;
       } else {
-        vlog.error(_("Invalid mapping %s"), m);
+        vlog.error(_("无效的映射 %s"), m);
       }
     }
 

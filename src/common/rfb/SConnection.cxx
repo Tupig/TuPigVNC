@@ -151,24 +151,24 @@ bool SConnection::processVersionMsg()
              &majorVersion, &minorVersion) != 2) {
     state_ = RFBSTATE_INVALID;
     throw protocol_error(
-      _("Reading version failed, not an RFB client?"));
+      _("读取版本失败，不是 RFB 客户端？"));
   }
 
   client.setVersion(majorVersion, minorVersion);
 
-  vlog.info(_("Client needs protocol version %d.%d"),
+  vlog.info(_("客户端需要协议版本 %d.%d"),
             client.majorVersion, client.minorVersion);
 
   if (client.majorVersion != 3) {
         // 不认识的协议版本
     failConnection(core::format(
-      _("Client needs protocol version %d.%d, server has %d.%d"),
+      _("客户端需要协议版本 %d.%d，服务器为 %d.%d"),
       client.majorVersion, client.minorVersion,
       defaultMajorVersion, defaultMinorVersion));
   }
 
   if (client.minorVersion != 3 && client.minorVersion != 7 && client.minorVersion != 8) {
-    vlog.error(_("Client uses unofficial protocol version %d.%d"),
+    vlog.error(_("客户端使用了非官方协议版本 %d.%d"),
                client.majorVersion,client.minorVersion);
     if (client.minorVersion >= 8)
       client.minorVersion = 8;
@@ -176,7 +176,7 @@ bool SConnection::processVersionMsg()
       client.minorVersion = 7;
     else
       client.minorVersion = 3;
-    vlog.error(_("Assuming compatibility with version %d.%d"),
+    vlog.error(_("假定兼容版本 %d.%d"),
                client.majorVersion,client.minorVersion);
   }
 
@@ -192,7 +192,7 @@ bool SConnection::processVersionMsg()
     }
     if (i == secTypes.end()) {
       failConnection(
-        core::format(_("No supported security type for %d.%d client"),
+        core::format(_("%d.%d 客户端没有支持的安全类型"),
                      client.majorVersion, client.minorVersion));
     }
 
@@ -242,7 +242,7 @@ void SConnection::processSecurityType(int secType)
                 secType) == secTypes.end())
     throw protocol_error(_("Requested security type is not available"));
 
-  vlog.info(_("Client requests security type %s (%d)"),
+  vlog.info(_("客户端请求安全类型 %s (%d)"),
             secTypeName(secType),secType);
 
   try {
@@ -260,7 +260,7 @@ bool SConnection::processSecurityMsg()
     if (!ssecurity->processMsg())
       return false;
   } catch (auth_error& e) {
-    vlog.error(_("Authentication error: %s"), e.what());
+    vlog.error(_("认证错误：%s"), e.what());
     state_ = RFBSTATE_SECURITY_FAILURE;
   // 认证失败时故意稍微延迟一点应答，
   // 增加暴力破解密码的难度
@@ -345,7 +345,7 @@ void SConnection::handleAuthFailureTimeout(core::Timer* /*t*/)
 
 void SConnection::failConnection(const char* message)
 {
-  vlog.info(_("Connection failed: %s"), message);
+  vlog.info(_("连接失败：%s"), message);
 
   if (state_ == RFBSTATE_PROTOCOL_VERSION) {
     if (client.majorVersion == 3 && client.minorVersion == 3) {
@@ -544,7 +544,7 @@ void SConnection::clipboardProvide(uint32_t flags,
 
   // FIXME: 这段转换魔法应该挪到 SMsgReader 里
   if (!core::isValidUTF8((const char*)data[0], lengths[0])) {
-    vlog.error(_("Invalid UTF-8 sequence in clipboard"));
+    vlog.error(_("剪贴板中的 UTF-8 序列无效"));
     return;
   }
   clientClipboard = core::convertLF((const char*)data[0], lengths[0]);
@@ -599,7 +599,7 @@ void SConnection::approveConnection(bool accept, const char* reason)
       os->writeU32(secResultFailed);
       if (!client.beforeVersion(3,8)) { // 3.8 onwards have failure message
         if (!reason)
-          reason = _("Connection rejected");
+          reason = _("连接被拒绝");
         os->writeU32(strlen(reason));
         os->writeBytes((const uint8_t*)reason, strlen(reason));
       }
@@ -616,7 +616,7 @@ void SConnection::approveConnection(bool accept, const char* reason)
     if (reason)
       throw auth_error(reason);
     else
-      throw auth_error(_("Connection rejected"));
+      throw auth_error(_("连接被拒绝"));
   }
 }
 

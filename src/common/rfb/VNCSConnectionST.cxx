@@ -78,7 +78,7 @@ VNCSConnectionST::~VNCSConnectionST()
 {
   // 走到这里说明 VNCServerST 正在删掉我们！
   if (!closeReason.empty())
-    vlog.info(_("Closing %s: %s"), getPeerEndpoint(),
+    vlog.info(_("正在关闭 %s：%s"), getPeerEndpoint(),
               closeReason.c_str());
 
   // 释放客户端还按着的所有按键
@@ -192,7 +192,7 @@ void VNCSConnectionST::processSocketReadEvent()
     // 同时让键盘、鼠标这类用户操作优先。
     writeFramebufferUpdate();
   } catch (rdr::end_of_stream&) {
-    close(_("Clean disconnection"));
+    close(_("正常断开连接"));
   } catch (std::exception& e) {
     close(e.what());
   }
@@ -241,7 +241,7 @@ void VNCSConnectionST::pixelBufferChange()
                            server->getScreenLayout());
       if (state() == RFBSTATE_NORMAL) {
         if (!client.supportsDesktopSize()) {
-          close(_("Client does not support resizing the desktop"));
+          close(_("客户端不支持调整桌面大小"));
           return;
         }
         writer()->writeDesktopSize(reasonServer);
@@ -429,7 +429,7 @@ void VNCSConnectionST::desktopReady()
   client.setPF(server->getPixelBuffer()->getPF());
   char buffer[256];
   client.pf().print(buffer, 256);
-  vlog.info(_("Server default pixel format: %s"), buffer);
+  vlog.info(_("服务器默认像素格式：%s"), buffer);
 
   // - 把整块显示区标成"脏"
   updates.add_changed(server->getPixelBuffer()->getRect());
@@ -482,7 +482,7 @@ void VNCSConnectionST::setPixelFormat(const PixelFormat& pf)
   SConnection::setPixelFormat(pf);
   char buffer[256];
   pf.print(buffer, 256);
-  vlog.info(_("Client pixel format: %s"), buffer);
+  vlog.info(_("客户端像素格式：%s"), buffer);
   setCursor();
   encodeManager.forceRefresh(server->getPixelBuffer()->getRect());
 }
@@ -636,8 +636,7 @@ void VNCSConnectionST::framebufferUpdateRequest(const core::Rect& r,
 
   // 检查客户端是不是在发垃圾请求
   if (!r.enclosed_by({0, 0, client.width(), client.height()})) {
-    vlog.error(_("Update request %dx%d at %d,%d exceeds "
-                 "framebuffer %dx%d"),
+    vlog.error(_("更新请求 %dx%d（位置 %d,%d）超出帧缓冲 %dx%d"),
                r.width(), r.height(), r.tl.x, r.tl.y,
                client.width(), client.height());
     safeRect = r.intersect({0, 0, client.width(), client.height()});
@@ -712,7 +711,7 @@ void VNCSConnectionST::fence(uint32_t flags, unsigned len, const uint8_t data[])
   }
 
   if (len < 1) {
-    vlog.error(_("Fence response of unexpected size received"));
+    vlog.error(_("收到意外大小的 Fence 响应"));
     return;
   }
 
@@ -726,7 +725,7 @@ void VNCSConnectionST::fence(uint32_t flags, unsigned len, const uint8_t data[])
     congestion.gotPong();
     break;
   default:
-    vlog.error(_("Fence response of unexpected type received"));
+    vlog.error(_("收到意外类型的 Fence 响应"));
   }
 }
 
@@ -740,7 +739,7 @@ void VNCSConnectionST::enableContinuousUpdates(bool enable,
 
   if (!client.supportsFence() || !client.supportsContinuousUpdates())
     throw protocol_error(
-      _("Client tried to enable continuous updates when not allowed"));
+      _("客户端在未获允许时尝试启用连续更新"));
 
   continuousUpdates = enable;
 
@@ -815,7 +814,7 @@ void VNCSConnectionST::handleTimeout(core::Timer* t)
   }
 
   if (t == &idleTimer)
-    close(_("Idle for too long"));
+    close(_("空闲时间过长"));
 }
 
 bool VNCSConnectionST::isShiftPressed()

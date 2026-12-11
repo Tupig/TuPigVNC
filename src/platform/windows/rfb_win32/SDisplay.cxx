@@ -53,21 +53,21 @@ static LogWriter vlog("SDisplay");
 // - SDisplay 自己的配置项
 
 IntParameter rfb::win32::SDisplay::updateMethod("UpdateMethod",
-  _("How to discover desktop updates; 0 - Polling, 1 - Application hooking, 2 - Driver hooking"),
+  _("如何发现桌面更新；0 - 轮询，1 - 应用程序钩子，2 - 驱动钩子"),
   0, 0, 2);
 BoolParameter rfb::win32::SDisplay::disableLocalInputs("DisableLocalInputs",
-  _("Disable local keyboard and pointer input while the server is in use"), false);
+  _("服务器使用期间禁用本地键盘和指针输入"), false);
 EnumParameter rfb::win32::SDisplay::disconnectAction("DisconnectAction",
   core::format("%s (%s)",
-    _("Action to perform when all clients have disconnected"),
+    _("所有客户端断开连接时执行的操作"),
     "None, Lock, Logoff").c_str(),
   {"None", "Lock", "Logoff"}, "None");
 StringParameter displayDevice("DisplayDevice",
-  _("Display device name of the monitor to be remoted, or empty to export the whole desktop"), "");
+  _("要远程控制的显示器显示设备名称，留空则导出整个桌面"), "");
 BoolParameter rfb::win32::SDisplay::removeWallpaper("RemoveWallpaper",
-  _("Remove the desktop wallpaper when the server is in use"), false);
+  _("服务器使用期间移除桌面壁纸"), false);
 BoolParameter rfb::win32::SDisplay::disableEffects("DisableEffects",
-  _("Disable desktop user interface effects when the server is in use"), false);
+  _("服务器使用期间禁用桌面用户界面特效"), false);
 
 
 //////////////////////////////////////////////////////////////////////////////
@@ -134,12 +134,12 @@ void SDisplay::stop()
     CurrentUserToken cut;
     if (disconnectAction == "Logoff") {
       if (!cut.h)
-        vlog.info(_("Ignoring DisconnectAction=Logoff - no current user"));
+        vlog.info(_("忽略 DisconnectAction=Logoff - 没有当前用户"));
       else
         ExitWindowsEx(EWX_LOGOFF, 0);
     } else if (disconnectAction == "Lock") {
       if (!cut.h) {
-        vlog.info(_("Ignoring DisconnectAction=Lock - no current user"));
+        vlog.info(_("忽略 DisconnectAction=Lock - 没有当前用户"));
       } else {
         LockWorkStation();
       }
@@ -179,12 +179,12 @@ void SDisplay::startCore() {
   // 目前我们只检查是不是在控制台会话里
   //   fail if not
   if (!inConsoleSession())
-    throw std::runtime_error(_("Console is not session zero - reconnect to restore Console session"));
+    throw std::runtime_error(_("控制台不是会话零 - 请重新连接以恢复控制台会话"));
   
   // 切到当前输入桌面
   if (rfb::win32::desktopChangeRequired()) {
     if (!rfb::win32::changeDesktop())
-      throw std::runtime_error(_("Unable to switch into input desktop"));
+      throw std::runtime_error(_("无法切换到输入桌面"));
   }
 
   // 初始化变更跟踪器和裁剪器
@@ -207,7 +207,7 @@ void SDisplay::startCore() {
     } catch (std::exception& e) {
       delete core; core = nullptr;
       if (tryMethod == 0)
-        throw std::runtime_error(_("Unable to access desktop"));
+        throw std::runtime_error(_("无法访问桌面"));
       tryMethod--;
       vlog.error("%s", e.what());
     }
@@ -291,6 +291,9 @@ void SDisplay::restartCore() {
   stopCore();
   try {
     // 能起就起一个新的 Core
+    startCore();
+    vlog.debug("Restarted");
+  } catch (std::exception& e) {
     // 如果 startCore() 失败，我们**必须**断开所有客户端，
     // 让服务端去 stop() 桌面。否则 SDesktop 就处于不一致状态，
     // 服务端会崩。
@@ -372,7 +375,7 @@ SDisplay::notifyDisplayEvent(WMMonitor::Notifier::DisplayEventType evt) {
     recreatePixelBuffer();
     break;
   default:
-    vlog.error(_("Unknown display event received"));
+    vlog.error(_("收到未知的显示事件"));
   }
 }
 
@@ -384,7 +387,7 @@ SDisplay::processEvent(HANDLE event) {
 
     // - SDisplay 都没起来就别干了
     if (!core) {
-      vlog.error(_("Desktop is not started"));
+      vlog.error(_("桌面尚未启动"));
       return;
     }
 
@@ -392,6 +395,7 @@ SDisplay::processEvent(HANDLE event) {
     inputs->blockInputs(disableLocalInputs);
 
     // - 只有服务端就绪时才处理更新
+    if (server) {
       // - 检查 SDesktop 是不是需要重启
       if (isRestartRequired()) {
         restartCore();
@@ -413,6 +417,7 @@ SDisplay::processEvent(HANDLE event) {
         // 可见性变了就更新光标形状
         bool set_cursor = info.visible != old_cursor.visible;
         // 或者光标可见、但形状变了
+        set_cursor |= info.visible && (old_cursor.cursor != info.cursor);
 
         // 更新光标形状
         if (set_cursor)
@@ -448,11 +453,11 @@ SDisplay::recreatePixelBuffer(bool force) {
   //   用 CreateDC 打开整个显示在多显示器系统上不知为何不起作用。
   DeviceContext* new_device = nullptr;
   if (strlen(displayDevice) > 0) {
-    vlog.info(_("Attaching to device %s"), (const char*)displayDevice);
+    vlog.info(_("正在连接到设备 %s"), (const char*)displayDevice);
     new_device = new DeviceDC(displayDevice);
   }
   if (!new_device) {
-    vlog.info(_("Attaching to virtual desktop"));
+    vlog.info(_("正在连接到虚拟桌面"));
     new_device = new WindowDC(nullptr);
   }
 

@@ -181,7 +181,7 @@ void PixelFormat::read(rdr::InStream* is)
   }
 
   if (!isSane())
-    throw protocol_error(_("Invalid pixel format"));
+    throw protocol_error(_("无效的像素格式"));
 
   updateState();
 }

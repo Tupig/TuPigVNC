@@ -58,9 +58,9 @@ namespace win32 {
 
   // 试着把我们的会话重新连到控制台
     ConsoleSessionId console;
-    vlog.info(_("Console session is %lu"), console.id);
+    vlog.info(_("控制台会话为 %lu"), console.id);
     if (!WTSConnectSession(sessionId, console.id, (PTSTR)"", 0))
-      throw core::win32_error(_("Unable to connect session to Console"), GetLastError());
+      throw core::win32_error(_("无法将会话连接到控制台"), GetLastError());
 
   // 出于安全考虑，把刚连上的会话锁住
     LockWorkStation();

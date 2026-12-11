@@ -46,8 +46,7 @@
 static core::LogWriter vlog("CMsgReader");
 
 static core::IntParameter maxCutText("MaxCutText",
-                                     _("Maximum permitted length of an "
-                                       "incoming clipboard update"),
+                                     _("传入剪贴板更新的最大允许长度"),
                                      256*1024, 0, INT_MAX);
 
 // 服务器桌面名的长度上限。
@@ -96,9 +95,9 @@ bool CMsgReader::readServerInit()
   if (len > maxServerName) {
     // 先校验再分配：不能等 hasDataOrRestore 之后才检查，那时
     // 已经按 len 分配完缓冲区了。这里在读任何字节之前就拒掉。
-    vlog.error(_("Server desktop name too long (%u bytes, limit %u)"),
+    vlog.error(_("服务端桌面名过长（%u 字节，上限 %u）"),
                (unsigned)len, (unsigned)maxServerName);
-    throw protocol_error("Server desktop name too long");
+    throw protocol_error(_("服务端桌面名过长"));
   }
   if (!is->hasDataOrRestore(len))
     return false;
@@ -133,7 +132,7 @@ bool CMsgReader::readQEMUServerMessage()
   // 这里没有通用的长度字段，所以只要有不认识的东西，
   // 我们就没法找到下一条消息
   if (submessage != qemuAudio)
-    throw protocol_error(core::format(_("Unknown QEMU submessage %d"),
+    throw protocol_error(core::format(_("未知的 QEMU 子消息 %d"),
                                       (int)submessage));
 
   switch (operation) {
@@ -148,7 +147,7 @@ bool CMsgReader::readQEMUServerMessage()
   case msgFromQemuAudioData:
     break;
   default:
-    throw protocol_error(core::format(_("Unknown QEMU audio operation %d"),
+    throw protocol_error(core::format(_("未知的 QEMU 音频操作 %d"),
                                       (int)operation));
   }
 
@@ -157,7 +156,7 @@ bool CMsgReader::readQEMUServerMessage()
 
   length = is->readU32();
   if (length > maxAudioData)
-    throw protocol_error(_("Audio data is too large"));
+    throw protocol_error(_("音频数据过大"));
 
   if (!is->hasDataOrRestore(length))
     return false;
@@ -381,7 +380,7 @@ bool CMsgReader::readServerCutText()
 
   if (len > (size_t)maxCutText) {
     is->skip(len);
-    vlog.error(_("Clipboard too large (%d bytes)"), len);
+    vlog.error(_("剪贴板内容过大（%d 字节）"), len);
     return true;
   }
 
@@ -415,9 +414,9 @@ bool CMsgReader::readExtendedClipboard(int32_t len)
     return false;
 
   if (len < 4)
-    throw protocol_error(_("Invalid extended clipboard message"));
+    throw protocol_error(_("无效的扩展剪贴板消息"));
   if (len > maxCutText) {
-    vlog.error(_("Clipboard too large (%d bytes)"), len);
+    vlog.error(_("剪贴板内容过大（%d 字节）"), len);
     is->skip(len);
     return true;
   }
@@ -437,7 +436,7 @@ bool CMsgReader::readExtendedClipboard(int32_t len)
     }
 
     if (len < (int32_t)(4 + 4*num))
-      throw protocol_error(_("Invalid extended clipboard message"));
+      throw protocol_error(_("无效的扩展剪贴板消息"));
 
     num = 0;
     for (i = 0;i < 16;i++) {
@@ -463,12 +462,12 @@ bool CMsgReader::readExtendedClipboard(int32_t len)
         continue;
 
       if (!zis.hasData(4))
-        throw protocol_error(_("Invalid extended clipboard message"));
+        throw protocol_error(_("无效的扩展剪贴板消息"));
 
       lengths[num] = zis.readU32();
 
       if (lengths[num] > (size_t)maxCutText) {
-        vlog.error(_("Clipboard too large (%d bytes)"),
+        vlog.error(_("剪贴板内容过大（%d 字节）"),
                    (unsigned)lengths[num]);
 
         // 慢慢（安全地）把数据抽干
@@ -477,7 +476,7 @@ bool CMsgReader::readExtendedClipboard(int32_t len)
 
           if (!zis.hasData(1))
             throw protocol_error(
-              _("Invalid extended clipboard message"));
+              _("无效的扩展剪贴板消息"));
 
           chunk = zis.avail();
           if (chunk > lengths[num])
@@ -493,7 +492,7 @@ bool CMsgReader::readExtendedClipboard(int32_t len)
       }
 
       if (!zis.hasData(lengths[num]))
-        throw protocol_error(_("Invalid extended clipboard message"));
+        throw protocol_error(_("无效的扩展剪贴板消息"));
 
       storage[num].resize(lengths[num]);
       buffers[num] = storage[num].data();
@@ -517,7 +516,7 @@ bool CMsgReader::readExtendedClipboard(int32_t len)
       handler->clipboardNotify(flags);
       break;
     default:
-      throw protocol_error(_("Invalid extended clipboard message"));
+      throw protocol_error(_("无效的扩展剪贴板消息"));
     }
   }
 
@@ -546,7 +545,7 @@ bool CMsgReader::readFence()
   is->clearRestorePoint();
 
   if (len > sizeof(data)) {
-    vlog.error(_("Ignoring fence with too large payload"));
+    vlog.error(_("忽略负载过大的 Fence"));
     is->skip(len);
     return true;
   }
@@ -581,14 +580,14 @@ bool CMsgReader::readRect(const core::Rect& r, int encoding)
   if ((r.br.x > handler->server.width()) ||
       (r.br.y > handler->server.height())) {
     vlog.error(
-      _("Invalid rectangle received: %dx%d at %d,%d exceeds %dx%d"),
+      _("收到无效的矩形：%dx%d 位于 %d,%d，超出 %dx%d"),
       r.width(), r.height(), r.tl.x, r.tl.y,
       handler->server.width(), handler->server.height());
-    throw protocol_error(_("Invalid rectangle received"));
+    throw protocol_error(_("收到无效的矩形"));
   }
 
   if (r.is_empty())
-    vlog.error(_("Empty rectangle received"));
+    vlog.error(_("收到空矩形"));
 
   return handler->dataRect(r, encoding);
 }
@@ -597,7 +596,7 @@ bool CMsgReader::readSetXCursor(int width, int height,
                                 const core::Point& hotspot)
 {
   if (width > maxCursorSize || height > maxCursorSize)
-    throw protocol_error(_("Received cursor is too large"));
+    throw protocol_error(_("收到的光标过大"));
 
   std::vector<uint8_t> rgba(static_cast<size_t>(width)*height*4);
 
@@ -662,7 +661,7 @@ bool CMsgReader::readSetCursor(int width, int height,
                                const core::Point& hotspot)
 {
   if (width > maxCursorSize || height > maxCursorSize)
-    throw protocol_error(_("Received cursor is too large"));
+    throw protocol_error(_("收到的光标过大"));
 
   int data_len = width * height * (handler->server.pf().bpp/8);
   int mask_len = ((width+7)/8) * height;
@@ -709,7 +708,7 @@ bool CMsgReader::readSetCursorWithAlpha(int width, int height,
                                         const core::Point& hotspot)
 {
   if (width > maxCursorSize || height > maxCursorSize)
-    throw protocol_error(_("Received cursor is too large"));
+    throw protocol_error(_("收到的光标过大"));
 
   const PixelFormat rgbaPF(32, 32, false, true, 255, 255, 255, 16, 8, 0);
   ManagedPixelBuffer pb(rgbaPF, width, height);
@@ -766,7 +765,7 @@ bool CMsgReader::readSetVMwareCursor(int width, int height,
                                      const core::Point& hotspot)
 {
   if (width > maxCursorSize || height > maxCursorSize)
-    throw protocol_error(_("Received cursor is too large"));
+    throw protocol_error(_("收到的光标过大"));
 
   uint8_t type;
 
@@ -860,7 +859,7 @@ bool CMsgReader::readSetVMwareCursor(int width, int height,
 
     handler->setCursor(width, height, hotspot, data.data());
   } else {
-    throw protocol_error(_("Unknown cursor type"));
+    throw protocol_error(_("未知的光标类型"));
   }
 
   return true;
@@ -886,12 +885,12 @@ bool CMsgReader::readSetDesktopName(int x, int y, int w, int h)
   name[len] = '\0';
 
   if (x || y || w || h) {
-    vlog.error(_("Invalid desktop name received"));
+    vlog.error(_("收到无效的桌面名称"));
     return true;
   }
 
   if (!core::isValidUTF8(name.data())) {
-    vlog.error(_("Invalid desktop name received"));
+    vlog.error(_("收到无效的桌面名称"));
     return true;
   }
 

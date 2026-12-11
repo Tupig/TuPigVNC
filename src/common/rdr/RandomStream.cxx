@@ -70,7 +70,7 @@ RandomStream::RandomStream()
   {
 #endif
 #endif
-    vlog.error(_("No system random source available"));
+    vlog.error(_("没有可用的系统随机源"));
     seed += (unsigned int) time(nullptr) + getpid() + getpid() * 987654 + rand();
     srand(seed);
   }
@@ -90,7 +90,7 @@ bool RandomStream::fillBuffer() {
 #ifdef RFB_HAVE_WINCRYPT
   if (provider) {
     if (!CryptGenRandom(provider, availSpace(), (uint8_t*)end))
-      throw core::win32_error(_("Failed to generate random data"), GetLastError());
+      throw core::win32_error(_("生成随机数据失败"), GetLastError());
     end += availSpace();
   } else {
 #else
@@ -98,7 +98,7 @@ bool RandomStream::fillBuffer() {
   if (fp) {
     size_t n = fread((uint8_t*)end, 1, availSpace(), fp);
     if (n <= 0)
-      throw core::posix_error(_("Failed to generate random data"), errno);
+      throw core::posix_error(_("生成随机数据失败"), errno);
     end += n;
   } else {
 #else

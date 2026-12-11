@@ -121,7 +121,7 @@ void LegacyPage::LoadPrefs()
   // 最后把 Hosts 值存下来
               regKey.setString("Hosts", newHosts.c_str());
             } catch (std::exception&) {
-              MsgBox(nullptr, _("Unable to convert AuthHosts setting to Hosts format."),
+              MsgBox(nullptr, _("无法将 AuthHosts 设置转换为 Hosts 格式。"),
                      MB_ICONWARNING | MB_OK);
             }
           } else {
@@ -149,10 +149,10 @@ void LegacyPage::LoadPrefs()
         try {
           RegKey userKey;
           userKey.openKey(winvnc3, "Default");
-          vlog.info(_("Loading default settings"));
+          vlog.info(_("正在加载默认设置"));
           LoadUserPrefs(userKey);
         } catch(std::exception& e) {
-          vlog.error(_("Error reading default settings: %s"), e.what());
+          vlog.error(_("读取默认设置时出错：%s"), e.what());
         }
 
   // 打开本地某个用户的设置
@@ -160,10 +160,10 @@ void LegacyPage::LoadPrefs()
           try {
             RegKey userKey;
             userKey.openKey(winvnc3, username.c_str());
-            vlog.info(_("Loading local user settings"));
+            vlog.info(_("正在加载本地用户设置"));
             LoadUserPrefs(userKey);
           } catch(std::exception& e) {
-            vlog.error(_("Error reading local user settings: %s"), e.what());
+            vlog.error(_("读取本地用户设置时出错：%s"), e.what());
           }
 
   // 打开用户自己的设置
@@ -171,10 +171,10 @@ void LegacyPage::LoadPrefs()
             try {
               RegKey userKey;
               userKey.openKey(HKEY_CURRENT_USER, "Software\\ORL\\WinVNC3");
-              vlog.info(_("Loading global user settings"));
+              vlog.info(_("正在加载全局用户设置"));
               LoadUserPrefs(userKey);
             } catch(std::exception& e) {
-              vlog.error(_("Error reading global user settings: %s"), e.what());
+              vlog.error(_("读取全局用户设置时出错：%s"), e.what());
             }
           }
         }
@@ -187,8 +187,7 @@ void LegacyPage::LoadPrefs()
       {
         regKey.setInt("PortNumber", key.getBool("SocketConnect") ? key.getInt("PortNumber", 5900) : 0);
         if (key.getBool("AutoPortSelect", false)) {
-          MsgBox(nullptr, _("The AutoPortSelect setting is not supported by this release."
-                    "The port number will default to 5900."),
+          MsgBox(nullptr, _("此版本不支持 AutoPortSelect 设置。端口号将默认为 5900。"),
                     MB_ICONWARNING | MB_OK);
           regKey.setInt("PortNumber", 5900);
         }
@@ -199,8 +198,7 @@ void LegacyPage::LoadPrefs()
 
         if (key.getInt("QuerySetting", 2) != 2) {
           regKey.setBool("QueryConnect", key.getInt("QuerySetting") > 2);
-          MsgBox(nullptr, _("The QuerySetting option has been replaced by QueryConnect."
-                 "Please see the documentation for details of the QueryConnect option."),
+          MsgBox(nullptr, _("QuerySetting 选项已被 QueryConnect 取代。请参阅文档了解 QueryConnect 选项的详细信息。"),
                  MB_ICONWARNING | MB_OK);
         }
         regKey.setInt("QueryTimeout", key.getInt("QueryTimeout", 10));
@@ -228,9 +226,9 @@ void LegacyPage::LoadPrefs()
         regKey.setBool("UseHooks", !key.getBool("PollFullScreen", false));
 
         if (key.isValue("AllowShutdown"))
-          MsgBox(nullptr, _("The AllowShutdown option is not supported by this release."), MB_ICONWARNING | MB_OK);
+          MsgBox(nullptr, _("此版本不支持 AllowShutdown 选项。"), MB_ICONWARNING | MB_OK);
         if (key.isValue("AllowEditClients"))
-          MsgBox(nullptr, _("The AllowEditClients option is not supported by this release."), MB_ICONWARNING | MB_OK);
+          MsgBox(nullptr, _("此版本不支持 AllowEditClients 选项。"), MB_ICONWARNING | MB_OK);
 
         allowProperties = key.getBool("AllowProperties", allowProperties);
       }

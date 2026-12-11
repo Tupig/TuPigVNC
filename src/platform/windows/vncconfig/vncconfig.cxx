@@ -92,7 +92,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE /*prev*/, char* /*cmdLine*/, int /*
   setbuf(stderr, nullptr);
   initStdIOLoggers();
   logParams.setParam("*:stderr:100");
-  vlog.info(_("Starting vncconfig applet"));
+  vlog.info(_("正在启动 vncconfig 小程序"));
 #endif
 
   try {
@@ -102,7 +102,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE /*prev*/, char* /*cmdLine*/, int /*
       char** argv = __argv;
       processParams(argc, argv);
 
-  // *** 想用 IP 地址控件的话必须调这个
+      /* *** 想用 IP 地址控件的话必须调这个
       INITCOMMONCONTROLSEX icce;
       icce.dwSize = sizeof(icce);
       icce.dwICC = ICC_INTERNET_CLASSES;
@@ -133,9 +133,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE /*prev*/, char* /*cmdLine*/, int /*
   // 我复现不出来。
         if (e.err == ERROR_INVALID_PARAMETER) {
           MsgBox(nullptr,
-                 _("Windows reported an error trying to secure the VNC "
-                   "server settings for this user. Your settings may "
-                   "not be secure!"),
+                 _("Windows 在尝试保护此用户的 VNC 服务器设置时报告了错误。你的设置可能不安全！"),
                  MB_ICONWARNING | MB_OK);
         } else if (e.err != ERROR_CALL_NOT_IMPLEMENTED &&
                    e.err != ERROR_NOT_LOGGED_ON) {
@@ -164,9 +162,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE /*prev*/, char* /*cmdLine*/, int /*
       HICON icon = (HICON)LoadImage(inst, MAKEINTRESOURCE(IDI_ICON), IMAGE_ICON, 0, 0, LR_SHARED);
 
   // 创建属性表处理程序
-      const char* propSheetTitle = _("VNC server properties (service-mode)");
+      const char* propSheetTitle = _("VNC 服务器属性（服务模式）");
       if (configKey == HKEY_CURRENT_USER)
-        propSheetTitle = _("VNC server properties (user-mode)");
+        propSheetTitle = _("VNC 服务器属性（用户模式）");
       PropSheet sheet(inst, propSheetTitle, pages, icon);
 
 #ifdef _DEBUG
@@ -179,8 +177,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE /*prev*/, char* /*cmdLine*/, int /*
       switch (e.err) {
       case ERROR_ACCESS_DENIED:
         MsgBox(nullptr,
-               _("You do not have sufficient access rights to run the "
-                 "VNC Configuration applet"),
+               _("你没有足够的访问权限来运行 VNC 配置小程序"),
                MB_ICONSTOP | MB_OK);
         return 1;
       };

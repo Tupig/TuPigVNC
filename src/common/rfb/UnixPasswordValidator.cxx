@@ -38,7 +38,7 @@ static core::LogWriter vlog("UnixPasswordValidator");
 
 static core::StringParameter
   pamService("PAMService",
-             _("Service name for PAM password validation"),
+             _("用于 PAM 密码验证的服务名称"),
              "vnc");
 core::AliasParameter
   pam_service("pam_service", &pamService);
@@ -110,7 +110,7 @@ bool UnixPasswordValidator::validateInternal(SConnection * /* sc */,
   ret = pam_start(pamService, username, &conv, &pamh);
   if (ret != PAM_SUCCESS) {
   // 这儿不能调 pam_strerror()，因为 pamh 的内容还是未定义的
-    vlog.error(_("Failed to initialized PAM: %d"), ret);
+    vlog.error(_("初始化 PAM 失败：%d"), ret);
     return false;
   }
 #ifdef PAM_XDISPLAY
@@ -120,7 +120,7 @@ bool UnixPasswordValidator::validateInternal(SConnection * /* sc */,
   // 可能不认识 PAM_XDISPLAY
     ret = pam_set_item(pamh, PAM_XDISPLAY, displayName.c_str());
     if (ret != PAM_SUCCESS && ret != PAM_BAD_ITEM) {
-      vlog.error(_("Failed to set PAM_XDISPLAY: %s (%d)"),
+      vlog.error(_("设置 PAM_XDISPLAY 失败：%s (%d)"),
                 pam_strerror(pamh, ret), ret);
       goto error;
     }
@@ -128,13 +128,13 @@ bool UnixPasswordValidator::validateInternal(SConnection * /* sc */,
 #endif
   ret = pam_authenticate(pamh, 0);
   if (ret != PAM_SUCCESS) {
-    vlog.error(_("PAM authentication failed: %s (%d)"),
+    vlog.error(_("PAM 认证失败：%s (%d)"),
                pam_strerror(pamh, ret), ret);
     goto error;
   }
   ret = pam_acct_mgmt(pamh, 0);
   if (ret != PAM_SUCCESS) {
-    vlog.error(_("PAM authorization failed: %s (%d)"),
+    vlog.error(_("PAM 授权失败：%s (%d)"),
                pam_strerror(pamh, ret), ret);
     goto error;
   }

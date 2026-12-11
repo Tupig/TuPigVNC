@@ -47,7 +47,7 @@ ZlibOutStream::ZlibOutStream(OutStream* os, int compressLevel)
   zs->avail_in  = 0;
   if (deflateInit(zs, compressLevel) != Z_OK) {
     delete zs;
-    throw std::runtime_error(_("Failed to initialize zlib"));
+    throw std::runtime_error(_("初始化 zlib 失败"));
   }
 }
 
@@ -135,7 +135,7 @@ void ZlibOutStream::deflate(int flush)
       if ((rc == Z_BUF_ERROR) && (flush != Z_NO_FLUSH))
         break;
 
-      throw std::runtime_error(_("Failed to compress data"));
+      throw std::runtime_error(_("压缩数据失败"));
     }
 
 #ifdef ZLIBOUT_DEBUG
@@ -169,7 +169,7 @@ void ZlibOutStream::checkCompressionLevel()
       // 显式刷造成的。忽略它应该没事，
       // 因为第一次刷完状态应该就稳定了……
       if (rc != Z_BUF_ERROR)
-        throw std::runtime_error(_("Failed to compress data"));
+        throw std::runtime_error(_("压缩数据失败"));
     }
 
     compressionLevel = newLevel;

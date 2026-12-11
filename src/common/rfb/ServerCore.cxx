@@ -32,74 +32,65 @@
 
 core::IntParameter rfb::Server::idleTimeout
 ("IdleTimeout",
- _("The number of seconds after which an idle VNC connection will be "
-   "dropped (zero means no timeout)"),
+ _("空闲 VNC 连接被断开前的秒数（零表示无超时）"),
  0, 0, INT_MAX);
 core::IntParameter rfb::Server::maxDisconnectionTime
 ("MaxDisconnectionTime",
- _("Terminate when no client has been connected for the specified "
-   "number of seconds (zero means no timeout)"),
+ _("无客户端连接超过指定秒数后终止（零表示无超时）"),
  0, 0, INT_MAX);
 core::IntParameter rfb::Server::maxConnectionTime
 ("MaxConnectionTime",
- _("Terminate when a client has been connected for the specified "
-   "number of seconds (zero means no timeout)"),
+ _("客户端连接超过指定秒数后终止（零表示无超时）"),
  0, 0, INT_MAX);
 core::IntParameter rfb::Server::maxIdleTime
 ("MaxIdleTime",
- _("Terminate after the specified number of seconds of user "
-   "inactivity (zero means no timeout)"),
+ _("用户无操作超过指定秒数后终止（零表示无超时）"),
  0, 0, INT_MAX);
 core::IntParameter rfb::Server::compareFB
 ("CompareFB",
- _("Perform pixel comparison on framebuffer to reduce unnecessary "
-   "updates (0: never, 1: always, 2: auto)"),
+ _("对帧缓冲执行像素比较以减少不必要的更新（0：从不，1：始终，2：自动）"),
  2, 0, 2);
 core::IntParameter rfb::Server::frameRate
 ("FrameRate",
- _("The maximum number of updates per second sent to each client"),
+ _("每秒发送给每个客户端的最大更新数"),
  60, 0, INT_MAX);
 core::BoolParameter rfb::Server::protocol3_3
 ("Protocol3.3",
- _("Always use protocol version 3.3 for backwards compatibility with "
-   "badly-behaved clients"),
+ _("始终使用协议版本 3.3，以兼容行为不良的客户端"),
  false);
 core::BoolParameter rfb::Server::alwaysShared
 ("AlwaysShared",
- _("Always treat incoming connections as shared, regardless of the "
-   "client-specified setting"),
+ _("始终将传入连接视为共享，无论客户端指定的设置如何"),
  false);
 core::BoolParameter rfb::Server::neverShared
 ("NeverShared",
- _("Never treat incoming connections as shared, regardless of the "
-   "client-specified setting"),
+ _("绝不将传入连接视为共享，无论客户端指定的设置如何"),
  false);
 core::BoolParameter rfb::Server::disconnectClients
 ("DisconnectClients",
- _("Disconnect existing clients if an incoming connection is "
-   "not shared"),
+ _("如果传入连接不是共享的，则断开现有客户端"),
  true);
 core::BoolParameter rfb::Server::acceptKeyEvents
 ("AcceptKeyEvents",
- _("Accept key events from clients"),
+ _("接受来自客户端的按键事件"),
  true);
 core::BoolParameter rfb::Server::acceptPointerEvents
 ("AcceptPointerEvents",
- _("Accept pointer events from clients"),
+ _("接受来自客户端的指针事件"),
  true);
 core::BoolParameter rfb::Server::acceptCutText
 ("AcceptCutText",
- _("Accept clipboard changes from clients"),
+ _("接受来自客户端的剪贴板更改"),
  true);
 core::BoolParameter rfb::Server::sendCutText
 ("SendCutText",
- _("Send clipboard changes to clients"),
+ _("将剪贴板更改发送给客户端"),
  true);
 core::BoolParameter rfb::Server::acceptSetDesktopSize
 ("AcceptSetDesktopSize",
- _("Accept session size changes from clients"),
+ _("接受来自客户端的会话大小更改"),
  true);
 core::BoolParameter rfb::Server::queryConnect
 ("QueryConnect",
- _("Prompt the local user to accept or reject incoming connections"),
+ _("提示本地用户接受或拒绝传入连接"),
  false);

@@ -36,7 +36,7 @@ using namespace rfb::win32;
 static LogWriter vlog("WMPoller");
 
 BoolParameter rfb::win32::WMPoller::poll_console_windows("PollConsoleWindows",
-  _("Server should poll console windows for updates"), true);
+  _("服务器应轮询控制台窗口以获取更新"), true);
 
 // -=- WMPoller class
 

@@ -36,12 +36,12 @@
 #include <network/TcpSocket.h>
 
 static core::IntParameter port_number("PortNumber",
-  _("TCP port to listen for RFB protocol"),
+  _("用于监听 RFB 协议的 TCP 端口"),
   5900, 0, 65535);
 static core::StringParameter hosts("Hosts",
-  _("Filter describing which hosts are allowed access to this server"), "+");
+  _("描述哪些主机允许访问此服务器的过滤器"), "+");
 static core::BoolParameter localHost("LocalHost",
-  _("Only allow connections from localhost"), false);
+  _("仅允许来自 localhost 的连接"), false);
 
 namespace rfb {
 

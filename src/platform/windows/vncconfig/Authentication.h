@@ -40,7 +40,7 @@
 #endif
 
 static core::BoolParameter queryOnlyIfLoggedOn("QueryOnlyIfLoggedOn",
-  _("Only prompt for a local user to accept incoming connections if there is a user logged on"), false);
+  _("仅当有用户登录时才提示本地用户接受传入连接"), false);
 
 namespace rfb {
 
@@ -71,29 +71,29 @@ namespace rfb {
           passwdDlg.showDialog(handle);
         } else if (id == IDC_LOAD_CERT) {
           std::string filter;
-          filter += _("X.509 certificates");
+          filter += _("X.509 证书");
           filter += " (*.crt;*.cer;*.pem)";
           filter += '\0';
           filter += "*.crt;*.cer;*.pem";
           filter += '\0';
-          filter += _("All");
+          filter += _("全部");
           filter += '\0';
           filter += "*.*";
           filter += '\0';
-          showFileChooser(regKey, _("X.509 certificate"),
+          showFileChooser(regKey, _("X.509 证书"),
                           filter.c_str(), handle);
         } else if (id == IDC_LOAD_CERTKEY) {
           std::string filter;
-          filter += _("X.509 keys");
+          filter += _("X.509 密钥");
           filter += " (*.key;*.pem)";
           filter += '\0';
           filter += "*.key;*.pem";
           filter += '\0';
-          filter += _("All");
+          filter += _("全部");
           filter += '\0';
           filter += "*.*";
           filter += '\0';
-          showFileChooser(regKey, _("X.509 key"),
+          showFileChooser(regKey, _("X.509 密钥"),
                           filter.c_str(), handle);
         } else if (id == IDC_QUERY_LOGGED_ON) {
           enableItem(IDC_QUERY_LOGGED_ON, enableQueryOnlyIfLoggedOn());
@@ -108,10 +108,7 @@ namespace rfb {
           verifyVncPassword(regKey);
         else if (haveVncPassword() &&
                  MsgBox(nullptr,
-                        _("The VNC authentication method is disabled, "
-                          "but a password is still stored for it.\nDo "
-                          "you want to remove the VNC authentication "
-                          "password from the registry?"),
+                        _("VNC 认证方式已禁用，但仍为其存储了密码。\n是否要从注册表中删除 VNC 认证密码？"),
                         MB_ICONWARNING | MB_YESNO) == IDYES) {
           regKey.setBinary("Password", nullptr, 0);
         }
@@ -146,9 +143,7 @@ namespace rfb {
       static void verifyVncPassword(const RegKey& regKey) {
         if (!haveVncPassword()) {
           MsgBox(nullptr,
-                 _("The VNC authentication method is enabled, but no "
-                   "password is specified.\nThe password dialog will "
-                   "now be shown."),
+                 _("VNC 认证方式已启用，但未指定密码。\n现在将显示密码对话框。"),
                  MB_ICONINFORMATION | MB_OK);
           PasswordDialog passwd(regKey, registryInsecure);
           passwd.showDialog();

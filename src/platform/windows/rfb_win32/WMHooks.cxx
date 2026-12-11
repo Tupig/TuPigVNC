@@ -147,7 +147,7 @@ static bool StartHookThread() {
     Sleep(0);
   vlog.debug("Installing hooks");
   if (!WM_Hooks_Install(hook_mgr->getThreadId(), 0)) {
-    vlog.error(_("Failed to initialise hooks"));
+    vlog.error(_("初始化钩子失败"));
     hook_mgr->stop();
     delete hook_mgr;
     hook_mgr = nullptr;

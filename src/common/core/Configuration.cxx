@@ -91,7 +91,7 @@ void Configuration::list(int width, int nameWidth) {
     std::string desc_str = current->getDescription();
     if ((dynamic_cast<AliasParameter*>(current) == nullptr) &&
         !def_str.empty())
-      desc_str = format("%s (%s=%s)", desc_str.c_str(), _("default"),
+      desc_str = format("%s (%s=%s)", desc_str.c_str(), _("默认"),
                         def_str.c_str());
     const char* desc = desc_str.c_str();
     fprintf(stderr,"  %-*s -", nameWidth, current->getName());
@@ -260,7 +260,7 @@ Parameter::setImmutable() {
 
 AliasParameter::AliasParameter(const char* name_, Parameter* param_)
   : Parameter(name_,
-              format(_("Alias for %s"), param_->getName()).c_str()),
+              format(_("%s 的别名"), param_->getName()).c_str()),
     param(param_)
 {
 }
@@ -306,7 +306,7 @@ BoolParameter::setParam(const char* v) {
            || strcasecmp(v, "false") == 0 || strcasecmp(v, "no") == 0)
     setParam(false);
   else {
-    vlog.error(_("Parameter %s: Invalid value '%s'"), getName(), v);
+    vlog.error(_("参数 %s：无效值“%s”"), getName(), v);
     return false;
   }
 
@@ -356,7 +356,7 @@ IntParameter::setParam(const char* v) {
   if (immutable) return true;
   n = strtol(v, &end, 0);
   if ((*end != 0) || (n < INT_MIN) || (n > INT_MAX)) {
-    vlog.error(_("Parameter %s: Invalid value '%s'"), getName(), v);
+    vlog.error(_("参数 %s：无效值“%s”"), getName(), v);
     return false;
   }
   return setParam(n);
@@ -366,7 +366,7 @@ bool
 IntParameter::setParam(int v) {
   if (immutable) return true;
   if (v < minValue || v > maxValue) {
-    vlog.error(_("Parameter %s: Invalid value '%d'"), getName(), v);
+    vlog.error(_("参数 %s：无效值“%d”"), getName(), v);
     return false;
   }
   vlog.debug("Set %s(Int) to %d", getName(), v);
@@ -461,7 +461,7 @@ bool EnumParameter::setParam(const char* v)
                         return strcasecmp(e.c_str(), v) == 0;
                       });
   if (iter == enums.end()) {
-    vlog.error(_("Parameter %s: Invalid value '%s'"), getName(), v);
+    vlog.error(_("参数 %s：无效值“%s”"), getName(), v);
     return false;
   }
   vlog.debug("Set %s(Enum) to %s", getName(), iter->c_str());
@@ -591,7 +591,7 @@ bool ListParameter<ValueType>::setParam(const char* v)
       break;
 
     if (!decodeEntry(entry.c_str(), &e)) {
-      vlog.error(_("Parameter %s: Invalid value '%s'"),
+      vlog.error(_("参数 %s：无效值“%s”"),
                  getName(), entry.c_str());
       return false;
     }
@@ -610,7 +610,7 @@ bool ListParameter<ValueType>::setParam(const ListType& v)
     return true;
   for (const ValueType& entry : v) {
     if (!validateEntry(entry)) {
-      vlog.error(_("Parameter %s: Invalid value '%s'"), getName(),
+      vlog.error(_("参数 %s：无效值“%s”"), getName(),
                  encodeEntry(entry).c_str());
       return false;
     }

@@ -48,7 +48,7 @@ bool HexInStream::fillBuffer() {
   uint8_t* optr = (uint8_t*) end;
   for (size_t i=0; i<length; i++) {
     if (!core::hexToBin((const char*)&iptr[i*2], 2, &optr[i], 1))
-      throw std::runtime_error(_("Input data is not hexadecimal"));
+      throw std::runtime_error(_("输入数据不是十六进制"));
   }
 
   in_stream.setptr(length*2);

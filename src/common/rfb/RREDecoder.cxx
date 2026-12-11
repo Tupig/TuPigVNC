@@ -109,7 +109,7 @@ void RREDecoder::rreDecode(const core::Rect& r, rdr::InStream* is,
     int h = is->readU16();
 
     if (((x+w) > r.width()) || ((y+h) > r.height()))
-      throw protocol_error(_("Invalid RRE coordinates"));
+      throw protocol_error(_("无效的 RRE 坐标"));
 
     pb->fillRect(pf, {r.tl.x+x, r.tl.y+y, r.tl.x+x+w, r.tl.y+y+h}, &pix);
   }

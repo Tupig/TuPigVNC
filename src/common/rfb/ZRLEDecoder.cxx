@@ -68,7 +68,7 @@ static inline T readPixel(rdr::ZlibInStream* zis)
 static inline void zlibHasData(rdr::ZlibInStream* zis, size_t length)
 {
   if (!zis->hasData(length))
-    throw protocol_error(_("Failed to decode ZRLE rectangle"));
+    throw protocol_error(_("解码 ZRLE 矩形失败"));
 }
 
 ZRLEDecoder::ZRLEDecoder() : Decoder(DecoderOrdered)
@@ -246,7 +246,7 @@ void ZRLEDecoder::zrleDecode(const core::Rect& r, rdr::InStream* is,
             } while (b == 255);
 
             if (end - ptr < len) {
-              throw protocol_error(_("Failed to decode ZRLE rectangle"));
+              throw protocol_error(_("解码 ZRLE 矩形失败"));
             }
 
             while (len-- > 0) *ptr++ = pix;
@@ -271,7 +271,7 @@ void ZRLEDecoder::zrleDecode(const core::Rect& r, rdr::InStream* is,
               } while (b == 255);
 
               if (end - ptr < len) {
-                throw protocol_error(_("Failed to decode ZRLE rectangle"));
+                throw protocol_error(_("解码 ZRLE 矩形失败"));
               }
             }
 

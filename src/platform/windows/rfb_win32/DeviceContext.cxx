@@ -54,10 +54,10 @@ PixelFormat DeviceContext::getPF(HDC dc) {
   bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
   bi.bmiHeader.biBitCount = 0;
   if (!::GetDIBits(dc, bitmap, 0, 1, nullptr, (BITMAPINFO*)&bi, DIB_RGB_COLORS)) {
-    throw core::win32_error(_("Unable to determine device pixel format"), GetLastError());
+    throw core::win32_error(_("无法确定设备像素格式"), GetLastError());
   }
   if (!::GetDIBits(dc, bitmap, 0, 1, nullptr, (BITMAPINFO*)&bi, DIB_RGB_COLORS)) {
-    throw core::win32_error(_("Unable to determine device pixel format"), GetLastError());
+    throw core::win32_error(_("无法确定设备像素格式"), GetLastError());
   }
 
   // 设置初始的格式信息
@@ -75,7 +75,7 @@ PixelFormat DeviceContext::getPF(HDC dc) {
       switch (bi.bmiHeader.biBitCount) {
       case 16:
   // RGB 555 - 高彩色
-        vlog.info(_("16-bit high colour"));
+        vlog.info(_("16 位高彩色"));
         rMask = 0x7c00;
         bMask = 0x001f;
         gMask = 0x03e0;
@@ -83,7 +83,7 @@ PixelFormat DeviceContext::getPF(HDC dc) {
       case 24:
       case 32:
   // RGB 888 - 真彩色
-        vlog.info(_("24/32-bit high colour"));
+        vlog.info(_("24/32 位高彩色"));
         rMask = 0xff0000;
         gMask = 0x00ff00;
         bMask = 0x0000ff;
@@ -98,7 +98,7 @@ PixelFormat DeviceContext::getPF(HDC dc) {
       rMask = bi.mask.red;
       gMask = bi.mask.green;
       bMask = bi.mask.blue;
-      vlog.info(_("%d-bit with masks: (%lx, %lx, %lx)"),
+      vlog.info(_("%d 位，掩码：(%lx, %lx, %lx)"),
                  bi.bmiHeader.biBitCount, rMask, gMask, bMask);
       break;
     };
@@ -118,7 +118,7 @@ PixelFormat DeviceContext::getPF(HDC dc) {
 
   // 检查位深和每像素位数是否有效
     if (depth > bpp) {
-      vlog.error(_("Depth exceeds bits per pixel"));
+      vlog.error(_("深度超过每像素位数"));
       bpp = depth;
     }
 
@@ -133,7 +133,7 @@ PixelFormat DeviceContext::getPF(HDC dc) {
     depth = bpp;
     if (bpp < 8)
       bpp = 8;
-    vlog.info(_("%d-colour palettised"), 1<<depth);
+    vlog.info(_("%d 色调色板"), 1<<depth);
   // 其实用不上，设一下让编译器高兴
     redMax = redShift = 0;
     greenMax = greenShift = 0;
@@ -162,7 +162,7 @@ Rect DeviceContext::getClipBox(HDC dc) {
 DeviceDC::DeviceDC(const char* deviceName) {
   dc = ::CreateDC("DISPLAY", deviceName, nullptr, nullptr);
   if (!dc)
-    throw core::win32_error(_("Failed to create DeviceDC"), GetLastError());
+    throw core::win32_error(_("创建 DeviceDC 失败"), GetLastError());
 }
 
 DeviceDC::~DeviceDC() {

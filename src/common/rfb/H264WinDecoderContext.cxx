@@ -43,17 +43,17 @@ H264WinDecoderContext::H264WinDecoderContext(const core::Rect &r)
   : H264DecoderContext(r)
 {
   if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE)))
-    throw std::runtime_error(_("Could not initialize MediaFoundation"));
+    throw std::runtime_error(_("无法初始化 MediaFoundation"));
 
   if (FAILED(CoCreateInstance(CLSID_CMSH264DecoderMFT, nullptr, CLSCTX_INPROC_SERVER, IID_IMFTransform, (LPVOID*)&decoder)))
-    throw std::runtime_error(_("Could not find video codec"));
+    throw std::runtime_error(_("找不到视频编解码器"));
 
   if (FAILED(CoCreateInstance(videoProcessorMFT, nullptr, CLSCTX_INPROC_SERVER, IID_IMFTransform, (LPVOID*)&converter)))
   {
     if (FAILED(CoCreateInstance(CLSID_CColorConvertDMO, nullptr, CLSCTX_INPROC_SERVER, IID_IMFTransform, (LPVOID*)&converter)))
     {
       decoder->Release();
-      throw std::runtime_error(_("Could not find video codec"));
+      throw std::runtime_error(_("找不到视频编解码器"));
     }
   }
 
@@ -99,7 +99,7 @@ H264WinDecoderContext::H264WinDecoderContext(const core::Rect &r)
     decoder->Release();
     converter->Release();
     input_type->Release();
-    throw std::runtime_error(_("Could not start video decoder"));
+    throw std::runtime_error(_("无法启动视频解码器"));
   }
 
   MFT_OUTPUT_STREAM_INFO info;

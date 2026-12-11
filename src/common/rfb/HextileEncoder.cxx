@@ -40,9 +40,7 @@ using namespace rfb;
 
 core::BoolParameter
   improvedHextile("ImprovedHextile",
-                  _("Use improved compression algorithm for Hextile "
-                    "encoding which achieves better compression ratios "
-                    "at the cost of using more CPU time"),
+                  _("为 Hextile 编码使用改进的压缩算法，以消耗更多 CPU 时间为代价获得更好的压缩比"),
                   true);
 
 HextileEncoder::HextileEncoder(SConnection* conn_) :

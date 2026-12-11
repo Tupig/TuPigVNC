@@ -59,7 +59,7 @@ static void requestAddressChangeEvents(network::SocketListener* sock_) {
   if (WSAIoctl(sock_->getFd(), SIO_ADDRESS_LIST_CHANGE, nullptr, 0, nullptr, 0, &dummy, nullptr, nullptr) == SOCKET_ERROR) {
     DWORD err = WSAGetLastError();
     if (err != WSAEWOULDBLOCK)
-      vlog.error(_("Unable to track socket address changes: 0x%08x"), (unsigned)err);
+      vlog.error(_("无法跟踪套接字地址更改：0x%08x"), (unsigned)err);
   }
 }
 
@@ -82,7 +82,7 @@ void SocketManager::addListener(network::SocketListener* sock_,
 
   // addEvent 放在最后做，这样前面几步失败了事件就不会登记上
     if (!event || !addEvent(event, this))
-      throw std::runtime_error(_("Unable to add listening socket"));
+      throw std::runtime_error(_("无法添加监听套接字"));
   } catch (std::exception& e) {
     if (event)
       WSACloseEvent(event);
@@ -110,7 +110,7 @@ void SocketManager::remListener(network::SocketListener* sock) {
       return;
     }
   }
-  throw std::runtime_error(_("Listening socket is not registered"));
+  throw std::runtime_error(_("监听套接字未注册"));
 }
 
 
@@ -121,7 +121,7 @@ void SocketManager::addSocket(network::Socket* sock_, VNCServer* srvr, bool outg
     if (event)
       WSACloseEvent(event);
     delete sock_;
-    vlog.error(_("Unable to add connection"));
+    vlog.error(_("无法添加连接"));
     return;
   }
   if (!srvr->addSocket(sock_, outgoing)) {
@@ -148,7 +148,7 @@ void SocketManager::remSocket(network::Socket* sock_) {
       return;
     }
   }
-  throw std::runtime_error(_("Socket is not registered"));
+  throw std::runtime_error(_("套接字未注册"));
 }
 
 bool SocketManager::getDisable(VNCServer* srvr)
@@ -159,7 +159,7 @@ bool SocketManager::getDisable(VNCServer* srvr)
       return i->second.disable;
     }
   }
-  throw std::runtime_error(_("Listening socket is not registered"));
+  throw std::runtime_error(_("监听套接字未注册"));
 }
 
 void SocketManager::setDisable(VNCServer* srvr, bool disable)
@@ -175,7 +175,7 @@ void SocketManager::setDisable(VNCServer* srvr, bool disable)
     }
   }
   if (!found)
-    throw std::runtime_error(_("Listening socket is not registered"));
+    throw std::runtime_error(_("监听套接字未注册"));
 }
 
 int SocketManager::checkTimeouts() {
@@ -196,7 +196,7 @@ int SocketManager::checkTimeouts() {
       if (j->second.sock->outStream().hasBufferedData())
         eventMask |= FD_WRITE;
       if (WSAEventSelect(j->second.sock->getFd(), j->first, eventMask) == SOCKET_ERROR)
-        throw core::socket_error(_("Unable to adjust socket event mask"), WSAGetLastError());
+        throw core::socket_error(_("无法调整套接字事件掩码"), WSAGetLastError());
     }
   }
 
@@ -227,13 +227,13 @@ void SocketManager::processEvent(HANDLE event) {
       if (new_sock)
         addSocket(new_sock, li.server, false);
     } else if (network_events.lNetworkEvents & FD_CLOSE) {
-      vlog.info(_("Deleting listening socket"));
+      vlog.info(_("正在删除监听套接字"));
       remListener(li.sock);
     } else if (network_events.lNetworkEvents & FD_ADDRESS_LIST_CHANGE) {
       li.notifier->processAddressChange();
       requestAddressChangeEvents(li.sock);
     } else {
-      vlog.error(_("Unknown socket event: %lx"), network_events.lNetworkEvents);
+      vlog.error(_("未知套接字事件：%lx"), network_events.lNetworkEvents);
     }
   } else if (connections.count(event)) {
     ConnInfo ci = connections[event];
@@ -246,11 +246,11 @@ void SocketManager::processEvent(HANDLE event) {
 
     // 查一下这个事件通知为什么被触发
       if (WSAEnumNetworkEvents(ci.sock->getFd(), event, &network_events) == SOCKET_ERROR)
-        throw core::socket_error(_("Unable to get socket events"), WSAGetLastError());
+        throw core::socket_error(_("无法获取套接字事件"), WSAGetLastError());
 
     // 取消这个套接字的事件通知
       if (WSAEventSelect(ci.sock->getFd(), event, 0) == SOCKET_ERROR)
-        throw core::socket_error(_("Unable to disable socket events"), WSAGetLastError());
+        throw core::socket_error(_("无法禁用套接字事件"), WSAGetLastError());
 
     // 重置事件对象
       WSAResetEvent(event);
@@ -270,7 +270,7 @@ void SocketManager::processEvent(HANDLE event) {
       if (ci.sock->outStream().hasBufferedData())
         eventMask |= FD_WRITE;
       if (WSAEventSelect(ci.sock->getFd(), event, eventMask) == SOCKET_ERROR)
-        throw core::socket_error(_("Unable to re-enable socket events"), WSAGetLastError());
+        throw core::socket_error(_("无法重新启用套接字事件"), WSAGetLastError());
     } catch (std::exception& e) {
       vlog.error("%s", e.what());
       remSocket(ci.sock);

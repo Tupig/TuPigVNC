@@ -52,17 +52,17 @@ H264LibavDecoderContext::H264LibavDecoderContext(const core::Rect& r)
 
   const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
   if (!codec)
-    throw std::runtime_error(_("Could not find video codec"));
+    throw std::runtime_error(_("找不到视频编解码器"));
 
   parser = av_parser_init(codec->id);
   if (!parser)
-    throw std::runtime_error(_("Could not create video parser"));
+    throw std::runtime_error(_("无法创建视频解析器"));
 
   avctx = avcodec_alloc_context3(codec);
   if (!avctx)
   {
     av_parser_close(parser);
-    throw std::runtime_error(_("Could not allocate video codec context"));
+    throw std::runtime_error(_("无法分配视频编解码器上下文"));
   }
 
   frame = av_frame_alloc();
@@ -70,7 +70,7 @@ H264LibavDecoderContext::H264LibavDecoderContext(const core::Rect& r)
   {
     av_parser_close(parser);
     avcodec_free_context(&avctx);
-    throw std::runtime_error(_("Could not allocate video frame"));
+    throw std::runtime_error(_("无法分配视频帧"));
   }
 
   if (avcodec_open2(avctx, codec, nullptr) < 0)
@@ -78,7 +78,7 @@ H264LibavDecoderContext::H264LibavDecoderContext(const core::Rect& r)
     av_parser_close(parser);
     avcodec_free_context(&avctx);
     av_frame_free(&frame);
-    throw std::runtime_error(_("Could not open video codec"));
+    throw std::runtime_error(_("无法打开视频编解码器"));
   }
 }
 

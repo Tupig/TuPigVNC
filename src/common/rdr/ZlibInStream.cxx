@@ -52,7 +52,7 @@ void ZlibInStream::flushUnderlying()
   while (bytesIn > 0) {
     if (!hasData(1))
       throw std::runtime_error(
-        _("Failed to flush remaining stream data"));
+        _("刷新剩余流数据失败"));
     skip(avail());
   }
 
@@ -78,7 +78,7 @@ void ZlibInStream::init()
   if (inflateInit(zs) != Z_OK) {
     delete zs;
     zs = nullptr;
-    throw std::runtime_error(_("Failed to initialize zlib"));
+    throw std::runtime_error(_("初始化 zlib 失败"));
   }
 }
 
@@ -109,7 +109,7 @@ bool ZlibInStream::fillBuffer()
 
   int rc = inflate(zs, Z_SYNC_FLUSH);
   if (rc < 0) {
-    throw std::runtime_error(_("Failed to decompress data"));
+    throw std::runtime_error(_("解压数据失败"));
   }
 
   bytesIn -= length - zs->avail_in;

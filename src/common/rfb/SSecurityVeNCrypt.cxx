@@ -106,7 +106,7 @@ bool SSecurityVeNCrypt::processMsg()
       os->writeU8(0xFF); /* This is not OK */
       os->flush();
       throw protocol_error(
-        _("The client cannot support the server's VeNCrypt version"));
+        _("客户端无法支持服务器的 VeNCrypt 版本"));
 
     case 0x0002: /* 0.2 */
       os->writeU8(0); /* OK */
@@ -146,7 +146,7 @@ bool SSecurityVeNCrypt::processMsg()
       haveSentTypes = true;
     } else
       throw protocol_error(
-        _("There are no VeNCrypt sub-types to send to the client"));
+        _("没有可发送给客户端的 VeNCrypt 子类型"));
   }
 
   // 从客户端收回类型（必须是我们发过去的其中之一）
@@ -166,12 +166,12 @@ bool SSecurityVeNCrypt::processMsg()
     if (!haveChosenType)
       chosenType = secTypeInvalid;
 
-    vlog.info(_("Client requests security type %s (%d)"),
+    vlog.info(_("客户端请求安全类型 %s (%d)"),
               secTypeName(chosenType), chosenType);
 
   // 按选定的类型把栈搭好
     if (chosenType == secTypeInvalid || chosenType == secTypeVeNCrypt)
-      throw protocol_error(_("No valid VeNCrypt sub-type"));
+      throw protocol_error(_("无效的 VeNCrypt 子类型"));
 
     ssecurity = security->GetSSecurity(sc, chosenType);
   }

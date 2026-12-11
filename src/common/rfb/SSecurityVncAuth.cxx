@@ -50,12 +50,11 @@ using namespace rfb;
 static core::LogWriter vlog("SVncAuth");
 
 core::StringParameter SSecurityVncAuth::vncAuthPasswdFile
-("PasswordFile", _("Password file for VNC authentication"), "");
+("PasswordFile", _("用于 VNC 认证的密码文件"), "");
 core::AliasParameter rfbauth("rfbauth",
 		       &SSecurityVncAuth::vncAuthPasswdFile);
 VncAuthPasswdParameter SSecurityVncAuth::vncAuthPasswd
-("Password", _("Obfuscated binary encoding of the password for VNC "
- "authentication"), &SSecurityVncAuth::vncAuthPasswdFile);
+("Password", _("用于 VNC 认证的密码混淆二进制编码"), &SSecurityVncAuth::vncAuthPasswdFile);
 
 SSecurityVncAuth::SSecurityVncAuth(SConnection* sc_)
   : SSecurity(sc_), sentChallenge(false),
@@ -88,7 +87,7 @@ bool SSecurityVncAuth::processMsg()
   if (!sentChallenge) {
     rdr::RandomStream rs;
     if (!rs.hasData(vncAuthChallengeSize))
-      throw std::runtime_error(_("Failed to generate random data"));
+      throw std::runtime_error(_("生成随机数据失败"));
     rs.readBytes(challenge, vncAuthChallengeSize);
     os->writeBytes(challenge, vncAuthChallengeSize);
     os->flush();
@@ -105,7 +104,7 @@ bool SSecurityVncAuth::processMsg()
   pg->getVncAuthPasswd(&passwd, &passwdReadOnly);
 
   if (passwd.empty())
-    throw std::runtime_error(_("No password configured"));
+    throw std::runtime_error(_("未配置密码"));
 
   if (verifyResponse(passwd.c_str())) {
     accessRights = AccessDefault;
@@ -141,7 +140,7 @@ void VncAuthPasswdParameter::getVncAuthPasswd(std::string *password, std::string
 
       FILE* fp = fopen(fname, "r");
       if (!fp) {
-        vlog.error(_("Failed to open \"%s\": %s"), fname,
+        vlog.error(_("打开“%s”失败：%s"), fname,
                    strerror(errno));
         return;
       }

@@ -39,8 +39,7 @@ static core::LogWriter vlog("Security");
 #ifdef HAVE_GNUTLS
 core::StringParameter Security::GnuTLSPriority(
   "GnuTLSPriority",
-  _("GnuTLS priority string that controls the TLS session's handshake "
-    "algorithms"),
+  _("控制 TLS 会话握手算法的 GnuTLS 优先级字符串"),
   "");
 #endif
 
@@ -185,6 +184,6 @@ const char* rfb::secTypeName(uint32_t num)
   case secTypeX509None:   return "X509None";
   case secTypeX509Vnc:    return "X509Vnc";
   case secTypeX509Plain:  return "X509Plain";
-  default:                return _("[unknown]");
+  default:                return _("[未知]");
   }
 }

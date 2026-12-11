@@ -37,7 +37,7 @@ FileInStream::FileInStream(const char *fileName_) : fileName(fileName_)
   file = fopen(fileName.c_str(), "rb");
   if (!file)
     throw core::posix_error(
-      core::format(_("Failed to open \"%s\""), fileName.c_str()),
+      core::format(_("打开“%s”失败"), fileName.c_str()),
       errno);
 }
 
@@ -54,7 +54,7 @@ bool FileInStream::fillBuffer()
   if (n == 0) {
     if (ferror(file))
       throw core::posix_error(
-        core::format(_("Failed reading from \"%s\""), fileName.c_str()),
+        core::format(_("从“%s”读取失败"), fileName.c_str()),
         errno);
     if (feof(file))
       throw end_of_stream();
