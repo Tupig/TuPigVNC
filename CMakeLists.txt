@@ -119,13 +119,16 @@ if(MSVC)
   # 时间是单个 cl.exe 挨个处理文件。开 /MP 让 cl 自己起多进程，
   # 12 核机器上能明显缩短。
   #
-  # 用 processorCount 而不是写死数字：CI 跑在 GitHub 的 4 核 runner 上，
+  # 用 ProcessorCount 而不是写死数字：CI 跑在 GitHub 的 4 核 runner 上，
   # 写死 12 会让它开 12 个进程互相抢 CPU 反而更慢。
   #
   # 可选处理：/MP 与 /Gm（最小重编）互斥，本项目没开 /Gm，不冲突。
   if(NOT CMAKE_CXX_FLAGS MATCHES "/MP")
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} /MP${CMAKE_CXX_FLAGS_PROCESSOR_COUNT}")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /MP${CMAKE_CXX_FLAGS_PROCESSOR_COUNT}")
+    include(ProcessorCount)
+    ProcessorCount(_proc_count)
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} /MP${_proc_count}")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /MP${_proc_count}")
+    message(STATUS "并行编译：/MP${_proc_count}")
   endif()
 
   # 性能：Release 构建启用链接时代码生成（LTO）
