@@ -80,7 +80,7 @@ namespace rfb {
     // 跟 setDesktopSize 一样，光标消息也没法立刻写出去。
     void writeCursor();
 
-    // 通知客户端光标指针被服务端移走了。
+    // 把服务端更新后的光标位置告诉客户端。
     void writeCursorPos();
 
     // LED 状态消息也一样

@@ -63,47 +63,46 @@
 #include "EmulateMB.h"
 
 /*
- * Lets create a simple finite-state machine for 3 button emulation:
+ * 我们来给三键模拟搭个简单的有限状态机：
  *
- * We track buttons 1 and 3 (left and right).  There are 11 states:
- *   0 ground           - initial state
- *   1 delayed left     - left pressed, waiting for right
- *   2 delayed right    - right pressed, waiting for left
- *   3 pressed middle   - right and left pressed, emulated middle sent
- *   4 pressed left     - left pressed and sent
- *   5 pressed right    - right pressed and sent
- *   6 released left    - left released after emulated middle
- *   7 released right   - right released after emulated middle
- *   8 repressed left   - left pressed after released left
- *   9 repressed right  - right pressed after released right
- *  10 pressed both     - both pressed, not emulating middle
+ * 我们跟踪 1 号和 3 号键（左键和右键）。一共 11 个状态：
+ *   0 ground            - 初始状态
+ *   1 delayed left      - 左键按下，等右键
+ *   2 delayed right     - 右键按下，等左键
+ *   3 pressed middle    - 左右都按下，已发出模拟中键
+ *   4 pressed left      - 左键按下并已发出
+ *   5 pressed right     - 右键按下并已发出
+ *   6 released left     - 模拟中键之后松开左键
+ *   7 released right    - 模拟中键之后松开右键
+ *   8 repressed left    - 松开左键之后又按下左键
+ *   9 repressed right   - 松开右键之后又按下右键
+ *  10 pressed both      - 两个都按下，但不模拟中键
  *
- * At each state, we need handlers for the following events
- *   0: no buttons down
- *   1: left button down
- *   2: right button down
- *   3: both buttons down
- *   4: emulate3Timeout passed without a button change
- * Note that button events are not deltas, they are the set of buttons being
- * pressed now.  It's possible (ie, mouse hardware does it) to go from (eg)
- * left down to right down without anything in between, so all cases must be
- * handled.
+ * 每个状态下，都要处理下面这些事件：
+ *   0: 没有键按下
+ *   1: 左键按下
+ *   2: 右键按下
+ *   3: 两个键都按下
+ *   4: emulate3Timeout 超时了但按键状态没变
+ * 注意按键事件不是增量，而是「当前按下的是哪些键」。有可能（鼠标硬件
+ * 就这么干）从「左键按下」直接跳到「右键按下」，中间什么都没发生，
+ * 所以所有情况都得处理。
  *
- * a handler consists of three values:
+ * 一个处理项由三个值组成：
  *   0: action1
  *   1: action2
- *   2: new emulation state
+ *   2: 新的模拟状态
  *
- * action > 0: ButtonPress
- * action = 0: nothing
- * action < 0: ButtonRelease
+ * action > 0: 按键按下
+ * action = 0: 什么都不做
+ * action < 0: 按键松开
  *
- * The comment preceding each section is the current emulation state.
- * The comments to the right are of the form
- *      <button state> (<events>) -> <new emulation state>
- * which should be read as
- *      If the buttons are in <button state>, generate <events> then go to
- *      <new emulation state>.
+ * 每段前面的注释是当前的模拟状态。
+ * 右边的注释形式是
+ *      <按键状态> (<事件>) -> <新的模拟状态>
+ * 应该读作
+ *      如果按键处于 <按键状态>，就产生 <事件>，然后转到
+ *      <新的模拟状态>。
  */
 static const signed char stateTab[11][5][3] = {
 /* 0 ground */
@@ -114,7 +113,7 @@ static const signed char stateTab[11][5][3] = {
     {  2,  0,  3 },   /* left & right (middle press) -> pressed middle */
     {  0,  0, -1 }    /* timeout N/A */
   },
-/* 1 delayed left */
+/* 1 延迟左键 */
   {
     {  1, -1,  0 },   /* nothing (left event) -> ground */
     {  0,  0,  1 },   /* left -> delayed left (no change) */
@@ -122,7 +121,7 @@ static const signed char stateTab[11][5][3] = {
     {  2,  0,  3 },   /* left & right (middle press) -> pressed middle */
     {  1,  0,  4 },   /* timeout (left press) -> pressed left */
   },
-/* 2 delayed right */
+/* 2 延迟右键 */
   {
     {  3, -3,  0 },   /* nothing (right event) -> ground */
     {  3, -3,  1 },   /* left (right event) -> delayed left (no change) */
@@ -130,7 +129,7 @@ static const signed char stateTab[11][5][3] = {
     {  2,  0,  3 },   /* left & right (middle press) -> pressed middle */
     {  3,  0,  5 },   /* timeout (right press) -> pressed right */
   },
-/* 3 pressed middle */
+/* 3 按下中键 */
   {
     { -2,  0,  0 },   /* nothing (middle release) -> ground */
     {  0,  0,  7 },   /* left -> released right */
@@ -138,7 +137,7 @@ static const signed char stateTab[11][5][3] = {
     {  0,  0,  3 },   /* left & right -> pressed middle (no change) */
     {  0,  0, -1 },   /* timeout N/A */
   },
-/* 4 pressed left */
+/* 4 按下左键 */
   {
     { -1,  0,  0 },   /* nothing (left release) -> ground */
     {  0,  0,  4 },   /* left -> pressed left (no change) */
@@ -146,7 +145,7 @@ static const signed char stateTab[11][5][3] = {
     {  3,  0, 10 },   /* left & right (right press) -> pressed both */
     {  0,  0, -1 },   /* timeout N/A */
   },
-/* 5 pressed right */
+/* 5 按下右键 */
   {
     { -3,  0,  0 },   /* nothing (right release) -> ground */
     { -3,  0,  1 },   /* left (right release) -> delayed left */
@@ -154,7 +153,7 @@ static const signed char stateTab[11][5][3] = {
     {  1,  0, 10 },   /* left & right (left press) -> pressed both */
     {  0,  0, -1 },   /* timeout N/A */
   },
-/* 6 released left */
+/* 6 松开左键 */
   {
     { -2,  0,  0 },   /* nothing (middle release) -> ground */
     { -2,  0,  1 },   /* left (middle release) -> delayed left */
@@ -162,7 +161,7 @@ static const signed char stateTab[11][5][3] = {
     {  1,  0,  8 },   /* left & right (left press) -> repressed left */
     {  0,  0, -1 },   /* timeout N/A */
   },
-/* 7 released right */
+/* 7 松开右键 */
   {
     { -2,  0,  0 },   /* nothing (middle release) -> ground */
     {  0,  0,  7 },   /* left -> released right (no change) */
@@ -170,7 +169,7 @@ static const signed char stateTab[11][5][3] = {
     {  3,  0,  9 },   /* left & right (right press) -> repressed right */
     {  0,  0, -1 },   /* timeout N/A */
   },
-/* 8 repressed left */
+/* 8 重新按下左键 */
   {
     { -2, -1,  0 },   /* nothing (middle release, left release) -> ground */
     { -2,  0,  4 },   /* left (middle release) -> pressed left */
@@ -178,7 +177,7 @@ static const signed char stateTab[11][5][3] = {
     {  0,  0,  8 },   /* left & right -> repressed left (no change) */
     {  0,  0, -1 },   /* timeout N/A */
   },
-/* 9 repressed right */
+/* 9 重新按下右键 */
   {
     { -2, -3,  0 },   /* nothing (middle release, right release) -> ground */
     { -3,  0,  7 },   /* left (right release) -> released right */
@@ -186,7 +185,7 @@ static const signed char stateTab[11][5][3] = {
     {  0,  0,  9 },   /* left & right -> repressed right (no change) */
     {  0,  0, -1 },   /* timeout N/A */
   },
-/* 10 pressed both */
+/* 10 两个都按下 */
   {
     { -1, -3,  0 },   /* nothing (left release, right release) -> ground */
     { -3,  0,  4 },   /* left (right release) -> pressed left */
@@ -208,7 +207,7 @@ void EmulateMB::filterPointerEvent(const core::Point& pos,
   int action1, action2;
   int lastState;
 
-  // Just pass through events if the emulate setting is disabled
+  // 模拟设置关掉的话，事件直接透传
   if (!emulateMiddleButton) {
      sendPointerEvent(pos, buttonMask);
      return;
@@ -231,35 +230,33 @@ void EmulateMB::filterPointerEvent(const core::Point& pos,
   action1 = stateTab[state][btstate][0];
 
   if (action1 != 0) {
-    // Some presses are delayed, that means we have to check if that's
-    // the case and send the position corresponding to where the event
-    // first was initiated
+    // 有些按下是延迟的，这意味着得检查是不是这种情况，
+    // 并发送「事件最初发生在哪儿」对应的位置
     if ((stateTab[state][4][2] >= 0) && action1 > 0)
-      // We have a timeout state and a button press (a delayed press),
-      // always use the original position when leaving a timeout state,
-      // whether the timeout was triggered or not
+      // 我们有个超时状态和一个按键按下（延迟按下），
+      // 离开超时状态时永远用原位置，
+      // 不管超时到底有没有触发
       sendAction(origPos, buttonMask, action1);
     else
-      // Normal non-delayed event
+      // 普通的非延迟事件
       sendAction(pos, buttonMask, action1);
   }
 
   action2 = stateTab[state][btstate][1];
 
-  // In our case with the state machine, action2 always occurs during a button
-  // release but if this change we need handle action2 accordingly
+  // 我们这个状态机里，action2 总是在松键时出现，
+  // 但要是这点变了，action2 得跟着处理
   if (action2 != 0) {
     if ((stateTab[state][4][2] >= 0) && action2 > 0)
       sendAction(origPos, buttonMask, action2);
     else
-      // Normal non-delayed event
+      // 普通的非延迟事件
       sendAction(pos, buttonMask, action2);
   }
 
-  // Still send a pointer move event even if there are no actions.
-  // However if the timer is running then we are supressing _all_
-  // events, even movement. The pointer's actual position will be
-  // sent once the timer fires or is abandoned.
+  // 就算没有任何动作，也还得发一个指针移动事件。
+  // 但定时器跑着的时候，我们**所有**事件都压着，连移动都不发。
+  // 指针的真实位置等定时器到点、或者被放弃时才发。
   if ((action1 == 0) && (action2 == 0) && !timer.isStarted()) {
     buttonMask = createButtonMask(buttonMask);
     sendPointerEvent(pos, buttonMask);
@@ -272,8 +269,8 @@ void EmulateMB::filterPointerEvent(const core::Point& pos,
     timer.stop();
 
     if (stateTab[state][4][2] >= 0) {
-      // We need to save the original position so that
-      // drags start from the correct position
+      // 得把原始位置存下来，
+      // 这样拖拽才是从正确的位置开始的
       origPos = pos;
       timer.start(50);
     }
@@ -291,7 +288,7 @@ void EmulateMB::handleTimeout(core::Timer* t)
   if ((state > 10) || (state < 0))
     throw std::runtime_error(_("Invalid state for 3 button emulation"));
 
-  // Timeout shouldn't trigger when there's no timeout action
+  // 没有超时动作时，超时不该触发
   assert(stateTab[state][4][2] >= 0);
 
   action1 = stateTab[state][4][0];
@@ -304,9 +301,8 @@ void EmulateMB::handleTimeout(core::Timer* t)
 
   buttonMask = lastButtonMask;
 
-  // Pointer move events are not sent when waiting for the timeout.
-  // However, we can't let the position get out of sync so when
-  // the pointer has moved we have to send the latest position here.
+  // 等超时的时候不发指针移动事件。但位置不能不同步，
+  // 所以指针动了的话，得在这儿把最新位置发出去。
   if (origPos != lastPos) {
     buttonMask = createButtonMask(buttonMask);
     sendPointerEvent(lastPos, buttonMask);
@@ -331,9 +327,9 @@ void EmulateMB::sendAction(const core::Point& pos,
 
 int EmulateMB::createButtonMask(uint16_t buttonMask)
 {
-  // Unset left and right buttons in the mask
+  // 把掩码里左键和右键清掉
   buttonMask &= ~0x5;
 
-  // Set the left and right buttons according to the action
+  // 按动作设置左键和右键
   return buttonMask |= emulatedButtonMask;
 }

@@ -330,7 +330,7 @@ VNC_API void vnc_set_quality_level(VncSession* s, int level);
  * 多显示器
  *
  * screens 是 size 个 int 的数组，每 4 个一组：
- *   [x, y, width, height]
+ *   [x, y, 宽, 高]
  * ====================================================================== */
 
 VNC_API void vnc_request_screen_layout(VncSession* s, int width, int height,

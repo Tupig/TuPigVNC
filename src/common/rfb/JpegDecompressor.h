@@ -19,8 +19,10 @@
  */
 
 //
-// JpegDecompressor 把 JPEG 图像解压成 RGB 输出，
-// 写到预分配的缓冲区里
+// JpegDecompressor 把 JPEG 图像解出来，写进调用方指定的缓冲。
+// libjpeg 支持这些扩展格式（JCS_EXTENSIONS）、且格式能对上
+// （RGBX/BGRX/XRGB/XBGR）时，由 libjpeg 直接写过去；否则先解到
+// 临时的 RGB 缓冲，再转换到目标格式。
 //
 
 #ifndef __RFB_JPEGDECOMPRESSOR_H__

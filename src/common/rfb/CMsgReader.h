@@ -17,8 +17,8 @@
  * USA.
  */
 //
-// CMsgReader - 服务端读 RFB 消息的类
-// （也就是客户端发给服务端的消息）。
+// CMsgReader——客户端读 RFB 消息用的类
+// （也就是服务端发给客户端的消息，比如 ServerInit、画面更新、响铃）。
 //
 
 #ifndef __RFB_CMSGREADER_H__

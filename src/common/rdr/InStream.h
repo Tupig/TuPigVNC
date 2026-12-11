@@ -60,8 +60,8 @@ namespace rdr {
       return end - ptr;
     }
 
-    // hasData() 保证缓冲区里至少有 "length" 个字节，
-    // 如果不够会试着马上去多取一些
+    // hasData() 检查缓冲区里是否至少有 "length" 个字节。
+    // 不够的话会尝试马上去多读一些，仍不够就返回 false
 
     inline bool hasData(size_t length) {
 #ifdef RFB_INSTREAM_CHECK
@@ -199,8 +199,8 @@ namespace rdr {
         throw std::out_of_range("InStream buffer underrun");
     }
 
-    // overrun() 由派生类实现，用来应付缓冲区越界。
-    // 它会尽量保证缓冲区里至少有需要的字节。
+    // overrun() 由派生类实现，用来应付「可用数据不够」的情况。
+    // 它会尽量保证缓冲区里至少有需要的那么多字节数据。
     // 成功满足请求返回 true，否则返回 false。
 
     virtual bool overrun(size_t needed) = 0;

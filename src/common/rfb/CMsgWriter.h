@@ -17,7 +17,7 @@
  * USA.
  */
 //
-// CMsgWriter - 服务端写 RFB 消息的类。
+// CMsgWriter——客户端向服务端发送 RFB 消息用的类。
 //
 
 #ifndef __RFB_CMSGWRITER_H__

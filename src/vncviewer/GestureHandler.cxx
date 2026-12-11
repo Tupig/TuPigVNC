@@ -45,16 +45,16 @@ static const unsigned char GH_INITSTATE = 127;
 const unsigned GH_MOVE_THRESHOLD = 50;
 const unsigned GH_ANGLE_THRESHOLD = 90; // Degrees
 
-// Timeout when waiting for gestures (ms)
+// 等待手势的超时时间（毫秒）
 const unsigned GH_MULTITOUCH_TIMEOUT = 250;
 
-// Maximum time between press and release for a tap (ms)
+// 「轻点」从按下到松开的最长时间（毫秒）
 const unsigned GH_TAP_TIMEOUT = 1000;
 
-// Timeout when waiting for longpress (ms)
+// 等待「长按」的超时时间（毫秒）
 const unsigned GH_LONGPRESS_TIMEOUT = 1000;
 
-// Timeout when waiting to decide between PINCH and TWODRAG (ms)
+// 在 PINCH 和 TWODRAG 之间做决定时等多久（毫秒）
 const unsigned GH_TWOTOUCH_TIMEOUT = 50;
 
 GestureHandler::GestureHandler() :
@@ -71,15 +71,14 @@ void GestureHandler::handleTouchBegin(int id, double x, double y)
 {
   GHTouch ght;
 
-  // Ignore any new touches if there is already an active gesture,
-  // or we're in a cleanup state
+  // 已经有活跃手势了、或者正处于清理状态的话，
+  // 新的触摸一律忽略
   if (hasDetectedGesture() || (state == GH_NOGESTURE)) {
     ignored.insert(id);
     return;
   }
 
-  // Did it take too long between touches that we should no longer
-  // consider this a single gesture?
+  // 两次触摸之间隔太久、久到不该再算同一个手势了？
   if ((tracked.size() > 0) &&
       (core::msSince(&tracked.begin()->second.started) > GH_MULTITOUCH_TIMEOUT)) {
     state = GH_NOGESTURE;
@@ -87,8 +86,7 @@ void GestureHandler::handleTouchBegin(int id, double x, double y)
     return;
   }
 
-  // If we're waiting for fingers to release then we should no longer
-  // recognize new touches
+  // 正在等手指松开的话，新的触摸就不该再识别了
   if (waitingRelease) {
     state = GH_NOGESTURE;
     ignored.insert(id);
@@ -128,30 +126,30 @@ void GestureHandler::handleTouchUpdate(int id, double x, double y)
   double deltaX, deltaY, prevDeltaMove;
   unsigned deltaAngle;
 
-  // If this is an update for a touch we're not tracking, ignore it
+  // 这个更新对应的触摸没在跟踪，忽略
   if (tracked.count(id) == 0)
     return;
 
   touch = &tracked[id];
 
-  // Update the touches last position with the event coordinates
+  // 用事件坐标更新触摸的最后位置
   touch->lastX = x;
   touch->lastY = y;
 
   deltaX = x - touch->firstX;
   deltaY = y - touch->firstY;
 
-  // Update angle when the touch has moved
+  // 触摸移动时更新角度
   if ((touch->firstX != touch->lastX) ||
       (touch->firstY != touch->lastY))
     touch->angle = atan2(deltaY, deltaX) * 180 / M_PI;
 
   if (!hasDetectedGesture()) {
-    // Ignore moves smaller than the minimum threshold
+  // 移动量小于最小阈值的忽略
     if (hypot(deltaX, deltaY) < GH_MOVE_THRESHOLD)
       return;
 
-    // Can't be a tap or long press as we've seen movement
+  // 已经看到移动了，不可能是轻点或长按
     state &= ~(GH_ONETAP | GH_TWOTAP | GH_THREETAP | GH_LONGPRESS);
     longpressTimer.stop();
 
@@ -160,30 +158,28 @@ void GestureHandler::handleTouchUpdate(int id, double x, double y)
     if (tracked.size() != 2)
       state &= ~(GH_TWODRAG | GH_PINCH);
 
-    // We need to figure out which of our different two touch gestures
-    // this might be
+    // 得搞清楚这是两种双指手势里的哪一种
     if (tracked.size() == 2) {
 
-      // The other touch can be first or last in tracked
-      // depending on which event came first
+      // 另一个触摸在 tracked 里可能排第一也可能排最后，
+      // 取决于哪个事件先到
       prevTouch = &tracked.rbegin()->second;
       if (prevTouch == touch)
         prevTouch = &tracked.begin()->second;
 
-      // How far the previous touch point has moved since start
+      // 上一个触摸点从开始到现在移动了多远
       prevDeltaMove = hypot(prevTouch->firstX - prevTouch->lastX,
                             prevTouch->firstY - prevTouch->lastY);
 
-      // We know that the current touch moved far enough,
-      // but unless both touches moved further than their
-      // threshold we don't want to disqualify any gestures
+      // 我们知道当前这个触摸移动得够远了，但除非两个触摸
+      // 都超过了各自的阈值，否则先不排除任何手势
       if (prevDeltaMove > GH_MOVE_THRESHOLD) {
 
-        // The angle difference between the direction of the touch points
+        // 两个触摸点方向之间的角度差
         deltaAngle = fabs(touch->angle - prevTouch->angle);
         deltaAngle = fabs(((deltaAngle + 180) % 360) - 180);
 
-        // PINCH or TWODRAG can be eliminated depending on the angle
+        // 按角度可以排除掉 PANCH 或 TWODRAG
         if (deltaAngle > GH_ANGLE_THRESHOLD)
           state &= ~GH_TWODRAG;
         else
@@ -193,8 +189,7 @@ void GestureHandler::handleTouchUpdate(int id, double x, double y)
           twoTouchTimer.stop();
 
       } else if (!twoTouchTimer.isStarted()) {
-        // We can't determine the gesture right now, let's
-        // wait and see if more events are on their way
+        // 现在定不了手势，等等看还有没有事件过来
         twoTouchTimer.start(GH_TWOTOUCH_TIMEOUT);
       }
     }
@@ -212,7 +207,7 @@ void GestureHandler::handleTouchEnd(int id)
 {
   std::map<int, GHTouch>::const_iterator iter;
 
-  // Check if this is an ignored touch
+  // 看看这个触摸是不是被忽略的
   if (ignored.count(id)) {
       ignored.erase(id);
       if (ignored.empty() && tracked.empty()) {
@@ -222,18 +217,18 @@ void GestureHandler::handleTouchEnd(int id)
       return;
   }
 
-  // We got a TouchEnd before the timer triggered,
-  // this cannot result in a gesture anymore.
+    // 定时器还没到就收到了 TouchEnd，
+    // 那就不可能再形成手势了
   if (!hasDetectedGesture() && twoTouchTimer.isStarted()) {
     twoTouchTimer.stop();
     state = GH_NOGESTURE;
   }
 
-  // Some gestures don't trigger until a touch is released
+    // 有些手势得等触摸松开才触发
   if (!hasDetectedGesture()) {
-    // Can't be a gesture that relies on movement
+    // 不可能是靠移动判定的手势
     state &= ~(GH_DRAG | GH_TWODRAG | GH_PINCH);
-    // Or something that relies on more time
+    // 也不是靠时间更长的那些
     state &= ~GH_LONGPRESS;
     longpressTimer.stop();
 
@@ -241,7 +236,7 @@ void GestureHandler::handleTouchEnd(int id)
       gettimeofday(&releaseStart, nullptr);
       waitingRelease = true;
 
-      // Can't be a tap that requires more touches than we current have
+    // 不可能是需要比现在更多手指的轻点
       switch (tracked.size()) {
         case 1:
           state &= ~(GH_TWOTAP | GH_THREETAP);
@@ -254,13 +249,13 @@ void GestureHandler::handleTouchEnd(int id)
     }
   }
 
-  // Waiting for all touches to release? (i.e. some tap)
+  // 在等所有触摸松开？（也就是某种轻点）
   if (waitingRelease) {
-    // Were all touches released at roughly the same time?
+    // 所有触摸是差不多同时松开的吗？
     if (core::msSince(&releaseStart) > GH_MULTITOUCH_TIMEOUT)
       state = GH_NOGESTURE;
 
-    // Did too long time pass between press and release?
+    // 按下和松开之间隔太久了吗？
     for (iter = tracked.begin(); iter != tracked.end(); ++iter) {
       if (core::msSince(&iter->second.started) > GH_TAP_TIMEOUT) {
         state = GH_NOGESTURE;
@@ -270,11 +265,11 @@ void GestureHandler::handleTouchEnd(int id)
 
     tracked[id].active = false;
 
-    // Are we still waiting for more releases?
+    // 还在等更多松开吗？
     if (hasDetectedGesture()) {
       pushEvent(GestureBegin);
     } else {
-      // Have we reached a dead end?
+      // 没路可走了？
       if (state != GH_NOGESTURE)
         return;
     }
@@ -283,7 +278,7 @@ void GestureHandler::handleTouchEnd(int id)
   if (hasDetectedGesture())
     pushEvent(GestureEnd);
 
-  // Ignore any remaining touches until they are ended
+  // 剩下的触摸先忽略，等它们结束
   for (iter = tracked.begin(); iter != tracked.end(); ++iter) {
     if (iter->second.active)
       ignored.insert(iter->first);
@@ -303,17 +298,17 @@ bool GestureHandler::hasDetectedGesture()
 {
   if (state == GH_NOGESTURE)
     return false;
-  // Check to see if the bitmask value is a power of 2
-  // (i.e. only one bit set). If it is, we have a state.
+  // 检查位掩码值是不是 2 的幂（也就是只置了一位）。
+  // 是的话说明状态定了。
   if (state & (state - 1))
     return false;
 
-  // For taps we also need to have all touches released
-  // before we've fully detected the gesture
+  // 轻点还得等所有触摸松开，
+  // 手势才算完全识别出来
   if (state & (GH_ONETAP | GH_TWOTAP | GH_THREETAP)) {
     std::map<int, GHTouch>::const_iterator iter;
 
-    // Any touch still active/pressed?
+  // 还有触摸是活跃/按下的吗？
     for (iter = tracked.begin(); iter != tracked.end(); ++iter) {
       if (iter->second.active)
         return false;
@@ -345,13 +340,12 @@ void GestureHandler::twoTouchTimeout()
 
   assert(!tracked.empty());
 
-  // How far each touch point has moved since start
+  // 每个触摸点从开始到现在移动了多远
   getAverageMovement(&avgMoveH, &avgMoveV);
   avgMoveH = fabs(avgMoveH);
   avgMoveV = fabs(avgMoveV);
 
-  // The difference in the distance between where
-  // the touch points started and where they are now
+  // 触摸点开始时和现在的位置距离之差
   getAverageDistance(&fdx, &fdy, &ldx, &ldy);
   deltaTouchDistance = fabs(hypot(fdx, fdy) - hypot(ldx, ldy));
 
@@ -373,17 +367,16 @@ void GestureHandler::pushEvent(GestureEventType t)
   gev.type = t;
   gev.gesture = stateToGesture(state);
 
-  // For most gesture events the current (average) position is the
-  // most useful
+  // 大多数手势事件里，当前位置（平均值）最有用
   getPosition(nullptr, nullptr, &avgX, &avgY);
 
-  // However we have a slight distance to detect gestures, so for the
-  // first gesture event we want to use the first positions we saw
+  // 但我们检测手势是有点距离的，所以第一个手势事件
+  // 想用我们看到的第一个位置
   if (t == GestureBegin)
     getPosition(&avgX, &avgY, nullptr, nullptr);
 
-  // For these gestures, we always want the event coordinates
-  // to be where the gesture began, not the current touch location.
+  // 这几种手势，事件坐标永远要用「手势开始的地方」，
+  // 而不是当前触摸位置。
   switch (state) {
     case GH_TWODRAG:
     case GH_PINCH:
@@ -394,7 +387,7 @@ void GestureHandler::pushEvent(GestureEventType t)
   gev.eventX = avgX;
   gev.eventY = avgY;
 
-  // Some gestures also have a magnitude
+  // 有些手势还有幅度
   if (state == GH_PINCH) {
     if (t == GestureBegin)
       getAverageDistance(&gev.magnitudeX, &gev.magnitudeY,
@@ -493,7 +486,7 @@ void GestureHandler::getAverageDistance(double *firstX, double *firstY,
 
   assert(!tracked.empty());
 
-  // Distance between the first and last tracked touches
+  // 第一个和最后一个跟踪到的触摸之间的距离
 
   dx = fabs(tracked.rbegin()->second.firstX - tracked.begin()->second.firstX);
   dy = fabs(tracked.rbegin()->second.firstY - tracked.begin()->second.firstY);

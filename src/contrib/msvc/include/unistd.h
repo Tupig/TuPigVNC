@@ -25,7 +25,7 @@
 
 #include <sys/types.h>
 
-// Round up, so that we never sleep for less than requested
+// 向上取整，这样睡的时间绝不会比要求的短
 static inline int usleep(unsigned long usec)
 {
   Sleep((DWORD)((usec + 999) / 1000));

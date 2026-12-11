@@ -17,8 +17,7 @@
  */
 
 //
-// rdr::OutStream 把数据拆进一块按 RDR（RFB 数据表示）
-// 存放的缓冲区里。
+// rdr::OutStream 按 RDR（RFB 数据表示）把数据序列化进缓冲区。
 //
 
 #ifndef __RDR_OUTSTREAM_H__
@@ -114,11 +113,12 @@ namespace rdr {
 
     virtual size_t length() = 0;
 
-    // flush() 请求把流刷干净。
+    // flush() 要求把缓冲里待写的数据送出去。
 
     virtual void flush() {}
 
-    // cork() 请求让流以高效的方式合并多次刷
+    // cork() 要求暂缓输出，把多次刷新合在一起发。
+    // 解除时（enable 为 false）会立刻刷新。
 
     virtual void cork(bool enable) { corked = enable; if (!enable) flush(); }
 
@@ -141,8 +141,8 @@ namespace rdr {
         overrun(length);
     }
 
-    // overrun() 由派生类实现，用来应付缓冲区越界。
-    // 它会保证缓冲区里至少有需要的字节。
+    // overrun() 由派生类实现，用来应付「缓冲区里放不下」的情况。
+    // 它保证缓冲区里至少有需要的那么多字节空间。
 
     virtual void overrun(size_t needed) = 0;
 
