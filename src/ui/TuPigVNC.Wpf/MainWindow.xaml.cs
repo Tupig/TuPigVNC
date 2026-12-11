@@ -148,15 +148,14 @@ public partial class MainWindow : Window
         // 重入保护：RepaginateRelease 里会换新文档，换文档又会触发一次
         // SizeChanged。不挡住就会 RepaginateRelease → SizeChanged →
         // RepaginateRelease 转圈。
-        ReleaseNotes.SizeChanged += (_, _) =>
-        {
-            if (_repaginating) return;
-            _repaginating = true;
-            try { RepaginateRelease(); }
-            finally { _repaginating = false; }
-            QueueWindowFit();
-        };
-        DownloadArea.SizeChanged += (_, _) => RepaginateRelease();
+        ReleaseNotes.SizeChanged += (_, _) => RepaginateReleaseGuarded(refitWindow: true);
+        // 下载区高度变化也要重排——它同样吃掉可用高度。
+        //
+        // 为什么不 refit 窗口：DownloadArea 的尺寸变化本身就是「窗口
+        // 已经被 AdaptWindowHeight 收过一轮」的结果。再调一次
+        // QueueWindowFit 会和正在进行的布局打架（RecursionGuard 之外的
+        // 二次测量），而且这里没有新信息可量。
+        DownloadArea.SizeChanged += (_, _) => RepaginateReleaseGuarded(refitWindow: false);
         if (options is not null) ApplyCommandLine(options);
     }
 
@@ -1732,6 +1731,37 @@ public partial class MainWindow : Window
     /// 可用空间变化（窗口缩放、下载区展开/收起）后重排页。
     /// 按块序号恢复阅读位置：重排后仍显示用户正在看的那一块。
     /// </summary>
+    /// <summary>
+    /// 带重入保护的重排入口。
+    ///
+    /// <para>
+    /// 为什么必须挡重入：<see cref="RepaginateRelease"/> 里
+    /// <c>RenderReleaseDocument</c> 换文档会改变控件尺寸，又同步触发
+    /// <c>SizeChanged</c> 回到这里。不挡住就是
+    /// RepaginateRelease → SizeChanged → RepaginateRelease 转圈。
+    /// 现在虽然靠「高度最终收敛」侥幸没死循环，但重入发生时
+    /// <c>_releasePage</c> 可能正处于改到一半的中间态，页码会算错。
+    /// </para>
+    /// <para>
+    /// 抽成方法而不是内联 lambda，一是两条订阅共用一套逻辑，二是
+    /// 测试能直接打这个入口验证守卫（WPF 的 SizeChangedEventArgs
+    /// 构造函数是 internal，测试没法凭空造事件）。
+    /// </para>
+    /// </summary>
+    /// <param name="refitWindow">
+    /// 重排后要不要按新页高重收窗口。<c>ReleaseNotes</c> 触发时要
+    /// （换文档后高度变了）；<c>DownloadArea</c> 触发时不要（它自己
+    /// 就是收窗口的结果，再收一次是二次测量）。
+    /// </param>
+    private void RepaginateReleaseGuarded(bool refitWindow)
+    {
+        if (_repaginating) return;
+        _repaginating = true;
+        try { RepaginateRelease(); }
+        finally { _repaginating = false; }
+        if (refitWindow) QueueWindowFit();
+    }
+
     private void RepaginateRelease()
     {
         if (_releaseBlocks.Count == 0) return;
@@ -1956,11 +1986,26 @@ public partial class MainWindow : Window
         _historyPage = Math.Clamp(_historyPage, 0, pageCount - 1);
         var visible = matched.Skip(_historyPage * perPage).Take(perPage).ToList();
 
+        // 必须先置位再动 ItemsSource：赋值会同步触发
+        // History_SelectionChanged，那里靠这个标志跳过「用户主动选择」
+        // 那条分支。
+        //
+        // 为什么用 try/finally：这三行里任何一行抛异常（数据源绑定失败、
+        // 样式里抛、ItemsSource 集合本身有问题），裸赋值会让 _refreshing
+        // 永远停在 true。之后 History_SelectionChanged 每次都直接 return，
+        // 用户点任何记录都没反应，而且只能重启窗口才好——不是「偶发」，
+        // 是一次异常就永久失效。finally 保证标志一定被清掉。
         _refreshing = true;
-        HistoryList.ItemsSource = visible;
-        if (_selected is null || !visible.Contains(_selected)) _selected = visible.FirstOrDefault();
-        HistoryList.SelectedItem = _selected;
-        _refreshing = false;
+        try
+        {
+            HistoryList.ItemsSource = visible;
+            if (_selected is null || !visible.Contains(_selected)) _selected = visible.FirstOrDefault();
+            HistoryList.SelectedItem = _selected;
+        }
+        finally
+        {
+            _refreshing = false;
+        }
         ListTitle.Text = _page == "all" ? "全部记录" : "最近连接";
         VisibleCount.Text = $"{_historyPage * perPage + (visible.Count > 0 ? 1 : 0)}–{_historyPage * perPage + visible.Count} / {matched.Count}";
         RecordTotal.Text = $"{_history.Entries.Count} 条连接记录";
