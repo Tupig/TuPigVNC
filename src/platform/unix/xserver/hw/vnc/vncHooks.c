@@ -42,17 +42,15 @@
 
 #define DBGPRINT(x) //(fprintf x)
 
-// MAX_RECTS_PER_OP is the maximum number of rectangles we generate from
-// operations like Polylines and PolySegment.  If the operation is more complex
-// than this, we simply use the bounding box.  Ideally it would be a
-// command-line option, but that would involve an extra malloc each time, so we
-// fix it here.
+// MAX_RECTS_PER_OP 是「Polylines、PolySegment 这类操作」最多能生成
+// 多少个矩形。操作比这还复杂的话，我们干脆只用包围盒。理想情况下
+// 这该做成命令行选项，但那样每次都要多一次 malloc，所以干脆写死在
+// 这儿。
 #define MAX_RECTS_PER_OP 5
 
-// vncHooksScreenRec and vncHooksGCRec contain pointers to the original
-// functions which we "wrap" in order to hook the screen changes.  The screen
-// functions are each wrapped individually, while the GC "funcs" and "ops" are
-// wrapped as a unit.
+// vncHooksScreenRec 和 vncHooksGCRec 里存的是「原始函数」的指针，
+// 我们把这些函数「包」一层来挂钩屏幕变化。屏幕函数是逐个包的，
+// 而 GC 的 "funcs" 和 "ops" 是整体包一层。
 
 typedef struct _vncHooksScreenRec {
   int                          ignoreHooks;
@@ -105,7 +103,7 @@ static DevPrivateKeyRec vncHooksGCKeyRec;
         (vncHooksGCPtr) dixLookupPrivate(&(pGC)->devPrivates, \
                                          vncHooksGCPrivateKey)
 
-// screen functions
+// 屏幕函数
 
 static Bool vncHooksCloseScreen(ScreenPtr pScreen);
 static Bool vncHooksCreateGC(GCPtr pGC);
@@ -148,7 +146,7 @@ static Bool vncHooksRandRCrtcSet(ScreenPtr pScreen, RRCrtcPtr crtc,
                                  Rotation rotation, int numOutputs,
                                  RROutputPtr *outputs);
 
-// Sprite functions
+// 精灵函数
 
 static Bool vncHooksRealizeCursor(DeviceIntPtr dev, ScreenPtr screen,
                                   CursorPtr cursor);
@@ -251,9 +249,8 @@ static GCOps vncHooksGCOps = {
 
 
 /////////////////////////////////////////////////////////////////////////////
-// vncHooksInit() is called at initialisation time and every time the server
-// resets.  It is called once for each screen, but the indexes are only
-// allocated once for each server generation.
+// vncHooksInit() 在初始化时、以及服务端每次重置时调用。
+// 每块屏幕调一次，但索引在每一「服务端世代」只分配一次。
 
 int vncHooksInit(int scrIdx)
 {
@@ -306,7 +303,7 @@ int vncHooksInit(int scrIdx)
 
   rp = rrGetScrPriv(pScreen);
   if (rp) {
-    /* Some RandR callbacks are optional */
+  // 有些 RandR 回调是可选的
     if (rp->rrSetConfig)
       wrap(vncHooksScreen, rp, rrSetConfig, vncHooksRandRSetConfig);
     if (rp->rrScreenSetSize)
@@ -324,9 +321,8 @@ int vncHooksInit(int scrIdx)
 }
 
 /////////////////////////////////////////////////////////////////////////////
-// vncGetScreenImage() grabs a chunk of data from the main screen into the
-// provided buffer. It lives here rather than in XorgGlue.c because it
-// temporarily pauses the hooks.
+// vncGetScreenImage() 从主屏幕上抓一块数据放进给的缓冲。
+// 它放在这儿而不是 XorgGlue.c，是因为它会临时把钩子暂停掉。
 
 void vncGetScreenImage(int scrIdx, int x, int y, int width, int height,
                        char *buffer, int strideBytes)
@@ -338,7 +334,7 @@ void vncGetScreenImage(int scrIdx, int x, int y, int width, int height,
 
   vncHooksScreen->ignoreHooks++;
 
-  // We do one line at a time since GetImage() cannot handle stride
+  // 一次只处理一行，因为 GetImage() 处理不了行跨度
   for (i = y; i < y + height; i++) {
     DrawablePtr pDrawable;
     pDrawable = (DrawablePtr) pScreen->root;
@@ -354,7 +350,7 @@ void vncGetScreenImage(int scrIdx, int x, int y, int width, int height,
 
 /////////////////////////////////////////////////////////////////////////////
 //
-// Helper functions
+// 辅助函数
 //
 
 static inline void add_changed(ScreenPtr pScreen, RegionPtr reg)
@@ -412,10 +408,10 @@ static inline Bool is_visible(DrawablePtr drawable)
 
 /////////////////////////////////////////////////////////////////////////////
 //
-// screen functions
+// 屏幕函数
 //
 
-// Unwrap and rewrap helpers
+// 解包/重新包上 的辅助函数
 
 #define SCREEN_PROLOGUE(scrn,field)                                       \
   ScreenPtr pScreen = scrn;                                               \
@@ -427,7 +423,7 @@ static inline Bool is_visible(DrawablePtr drawable)
   wrap(vncHooksScreen, pScreen, field, vncHooks##field);                  \
 
 
-// CloseScreen - unwrap the screen functions and call the original CloseScreen
+// CloseScreen - 解开屏幕函数的包装，调原始的 CloseScreen
 // function
 
 static Bool vncHooksCloseScreen(ScreenPtr pScreen_)
@@ -471,7 +467,7 @@ static Bool vncHooksCloseScreen(ScreenPtr pScreen_)
   return (*pScreen->CloseScreen)(pScreen);
 }
 
-// CreateGC - wrap the "GC funcs"
+// CreateGC - 把「GC funcs」包一层
 
 static Bool vncHooksCreateGC(GCPtr pGC)
 {
@@ -491,9 +487,8 @@ static Bool vncHooksCreateGC(GCPtr pGC)
   return ret;
 }
 
-// CopyWindow - destination of the copy is the old region, clipped by
-// borderClip, translated by the delta.  This call only does the copy - it
-// doesn't affect any other bits.
+// CopyWindow - 拷贝的目标是原区域，按 borderClip 裁剪、
+// 按 delta 平移。这个调用只做拷贝，不影响别的位。
 
 static void vncHooksCopyWindow(WindowPtr pWin, DDXPointRec ptOldOrg,
                                RegionPtr pOldRegion)
@@ -520,10 +515,9 @@ static void vncHooksCopyWindow(WindowPtr pWin, DDXPointRec ptOldOrg,
     dx = pWin->drawable.x - ptOldOrg.x;
     dy = pWin->drawable.y - ptOldOrg.y;
 
-    // RFB tracks copies in terms of destination rectangle, not source.
-    // We also need to copy with changes to the Window's clipping region.
-    // Finally, make sure we don't get copies to or from regions outside
-    // the framebuffer.
+// RFB 记录拷贝是按目标矩形记的，不是按源。
+// 还得在窗口裁剪区变化的情况下拷贝。
+// 最后，别弄出「拷到帧缓冲外面」或者「从外面拷进来」。
     RegionIntersect(&copied, &copied, &screen_rgn);
     RegionTranslate(&copied, dx, dy);
     RegionIntersect(&copied, &copied, &screen_rgn);
@@ -544,8 +538,8 @@ static void vncHooksCopyWindow(WindowPtr pWin, DDXPointRec ptOldOrg,
   SCREEN_EPILOGUE(CopyWindow);
 }
 
-// ClearToBackground - changed region is the given rectangle, clipped by
-// clipList, but only if generateExposures is false.
+// ClearToBackground - 变更区域就是给的矩形，按 clipList 裁剪，
+// 但只有 generateExposures 为 false 时才算。
 
 static void vncHooksClearToBackground(WindowPtr pWin, int x, int y, int w,
                                       int h, Bool generateExposures)
@@ -579,7 +573,7 @@ static void vncHooksClearToBackground(WindowPtr pWin, int x, int y, int w,
   SCREEN_EPILOGUE(ClearToBackground);
 }
 
-// CursorWarpedTo - notify that the cursor was warped
+// CursorWarpedTo - 通知光标被挪走了
 
 static void vncHooksCursorWarpedTo(DeviceIntPtr pDev,
                                    ScreenPtr pScreen_, ClientPtr pClient,
@@ -596,8 +590,8 @@ static void vncHooksCursorWarpedTo(DeviceIntPtr pDev,
   SCREEN_EPILOGUE(CursorWarpedTo);
 }
 
-// BlockHandler - ignore any changes during the block handler - it's likely
-// these are just drawing the cursor.
+// BlockHandler - 阻塞处理期间的变化都忽略，
+// 因为那些多半只是在画光标。
 
 static void vncHooksBlockHandler(ScreenPtr pScreen_, void * pTimeout)
 {
@@ -612,7 +606,7 @@ static void vncHooksBlockHandler(ScreenPtr pScreen_, void * pTimeout)
   SCREEN_EPILOGUE(BlockHandler);
 }
 
-// Unwrap and rewrap helpers
+// 解包/重新包上 的辅助函数
 
 #define RENDER_PROLOGUE(scrn,field)                                       \
   ScreenPtr pScreen = scrn;                                               \
@@ -624,7 +618,7 @@ static void vncHooksBlockHandler(ScreenPtr pScreen_, void * pTimeout)
 #define RENDER_EPILOGUE(field)                                            \
   wrap(vncHooksScreen, ps, field, vncHooks##field);                       \
 
-// Composite - The core of XRENDER
+// Composite - XRENDER 的核心
 
 static void vncHooksComposite(CARD8 op, PicturePtr pSrc, PicturePtr pMask,
 		       PicturePtr pDst, INT16 xSrc, INT16 ySrc, INT16 xMask, 
@@ -730,7 +724,7 @@ GlyphsToRegion(ScreenPtr pScreen, int nlist, GlyphListPtr list, GlyphPtr *glyphs
   return RECTS_TO_REGION(pScreen, nrects, rects, CT_NONE);
 }
 
-// Glyphs - Glyph specific version of Composite (caches and whatnot)
+// Glyphs - Composite 的字形专用版本（带缓存之类）
 
 static void vncHooksGlyphs(CARD8 op, PicturePtr pSrc, PicturePtr pDst,
            PictFormatPtr maskFormat, INT16 xSrc, INT16 ySrc, int nlists, 
@@ -809,8 +803,8 @@ static void vncHooksTrapezoids(CARD8 op, PicturePtr pSrc, PicturePtr pDst,
     BoxRec box;
     RegionRec fbreg;
 
-    // FIXME: We do a very crude bounding box around everything.
-    //        Might not be worth optimizing since this call is rarely
+  // FIXME: 我们就在外面套了个非常粗糙的包围盒。
+  // 这个调用很少用，优化大概不值当。
     //        used.
     box.x1 = SHRT_MAX;
     box.y1 = SHRT_MAX;
@@ -871,8 +865,8 @@ static void vncHooksTriangles(CARD8 op, PicturePtr pSrc, PicturePtr pDst,
     BoxRec box;
     RegionRec fbreg;
 
-    // FIXME: We do a very crude bounding box around everything.
-    //        Might not be worth optimizing since this call is rarely
+  // FIXME: 我们就在外面套了个非常粗糙的包围盒。
+  // 这个调用很少用，优化大概不值当。
     //        used.
     box.x1 = SHRT_MAX;
     box.y1 = SHRT_MAX;
@@ -936,8 +930,8 @@ static void vncHooksTriStrip(CARD8 op, PicturePtr pSrc, PicturePtr pDst,
     BoxRec box;
     RegionRec fbreg;
 
-    // FIXME: We do a very crude bounding box around everything.
-    //        Might not be worth optimizing since this call is rarely
+  // FIXME: 我们就在外面套了个非常粗糙的包围盒。
+  // 这个调用很少用，优化大概不值当。
     //        used.
     box.x1 = SHRT_MAX;
     box.y1 = SHRT_MAX;
@@ -994,8 +988,8 @@ static void vncHooksTriFan(CARD8 op, PicturePtr pSrc, PicturePtr pDst,
     BoxRec box;
     RegionRec fbreg;
 
-    // FIXME: We do a very crude bounding box around everything.
-    //        Might not be worth optimizing since this call is rarely
+  // FIXME: 我们就在外面套了个非常粗糙的包围盒。
+  // 这个调用很少用，优化大概不值当。
     //        used.
     box.x1 = SHRT_MAX;
     box.y1 = SHRT_MAX;
@@ -1040,7 +1034,7 @@ static void vncHooksTriFan(CARD8 op, PicturePtr pSrc, PicturePtr pDst,
   RENDER_EPILOGUE(TriFan);
 }
 
-// Unwrap and rewrap helpers
+// 解包/重新包上 的辅助函数
 
 #define RANDR_PROLOGUE(field)                                             \
   rrScrPrivPtr rp = rrGetScrPriv(pScreen);                                \
@@ -1051,7 +1045,7 @@ static void vncHooksTriFan(CARD8 op, PicturePtr pSrc, PicturePtr pDst,
 #define RANDR_EPILOGUE(field)                                             \
   wrap(vncHooksScreen, rp, rr##field, vncHooksRandR##field);              \
 
-// RandRSetConfig - follow any framebuffer changes
+// RandRSetConfig - 跟着帧缓冲的变化走
 
 static Bool vncHooksRandRSetConfig(ScreenPtr pScreen, Rotation rotation,
                                    int rate, RRScreenSizePtr pSize)
@@ -1116,10 +1110,10 @@ static Bool vncHooksRandRCrtcSet(ScreenPtr pScreen, RRCrtcPtr crtc,
 
 /////////////////////////////////////////////////////////////////////////////
 //
-// Sprite functions
+// 精灵函数
 //
 
-// Unwrap and rewrap helpers
+// 解包/重新包上 的辅助函数
 
 #define SPRITE_PROLOGUE(field)                                            \
   input_lock();                                                           \
@@ -1269,7 +1263,7 @@ static void vncHooksDeviceCursorCleanup(DeviceIntPtr dev,
 // GC "funcs"
 //
 
-// Unwrap and rewrap helpers
+// 解包/重新包上 的辅助函数
 
 #define GC_FUNC_PROLOGUE(pGC, name)\
     vncHooksGCPtr pGCPriv = vncHooksGCPrivate(pGC);\
@@ -1281,7 +1275,7 @@ static void vncHooksDeviceCursorCleanup(DeviceIntPtr dev,
     wrap(pGCPriv, pGC, funcs, &vncHooksGCFuncs);\
     if (pGCPriv->ops) wrap(pGCPriv, pGC, ops, &vncHooksGCOps)
 
-// ValidateGC - wrap the "ops" if the drawable is on screen
+// ValidateGC - 可绘制对象在屏幕上的话，把「ops」包一层
 
 static void vncHooksValidateGC(GCPtr pGC, unsigned long changes,
                                DrawablePtr pDrawable)
@@ -1297,7 +1291,7 @@ static void vncHooksValidateGC(GCPtr pGC, unsigned long changes,
   GC_FUNC_EPILOGUE(pGC);
 }
 
-// Other GC funcs - just unwrap and call on
+// 其他 GC 函数 - 解开包装直接调
 
 static void vncHooksChangeGC(GCPtr pGC, unsigned long mask) {
   GC_FUNC_PROLOGUE(pGC, ChangeGC);
@@ -1337,7 +1331,7 @@ static void vncHooksCopyClip(GCPtr dst, GCPtr src) {
 // GC "ops"
 //
 
-// Unwrap and rewrap helpers
+// 解包/重新包上 的辅助函数
 
 #define GC_OP_PROLOGUE(pGC, name)\
     vncHooksGCPtr pGCPriv = vncHooksGCPrivate(pGC);\
@@ -1350,8 +1344,8 @@ static void vncHooksCopyClip(GCPtr dst, GCPtr src) {
     wrap(pGCPriv, pGC, funcs, oldFuncs); \
     wrap(pGCPriv, pGC, ops, &vncHooksGCOps)
 
-// FillSpans - assume the entire clip region is damaged. This is pessimistic,
-// but I believe this function is rarely used so it doesn't matter.
+// FillSpans - 假定整个裁剪区都损坏了。这有点悲观，
+// 但我相信这个函数很少用，所以无所谓。
 
 static void vncHooksFillSpans(DrawablePtr pDrawable, GCPtr pGC, int nInit,
                               DDXPointPtr pptInit, int *pwidthInit,
@@ -1376,8 +1370,8 @@ static void vncHooksFillSpans(DrawablePtr pDrawable, GCPtr pGC, int nInit,
   GC_OP_EPILOGUE(pGC);
 }
 
-// SetSpans - assume the entire clip region is damaged.  This is pessimistic,
-// but I believe this function is rarely used so it doesn't matter.
+// SetSpans - 假定整个裁剪区都损坏了。这有点悲观，
+// 但我相信这个函数很少用，所以无所谓。
 
 static void vncHooksSetSpans(DrawablePtr pDrawable, GCPtr pGC, char *psrc,
                              DDXPointPtr ppt, int *pwidth, int nspans,
@@ -1402,7 +1396,7 @@ static void vncHooksSetSpans(DrawablePtr pDrawable, GCPtr pGC, char *psrc,
   GC_OP_EPILOGUE(pGC);
 }
 
-// PutImage - changed region is the given rectangle, clipped by pCompositeClip
+// PutImage - 变更区域就是给的矩形，按 pCompositeClip 裁剪
 
 static void vncHooksPutImage(DrawablePtr pDrawable, GCPtr pGC, int depth,
                              int x, int y, int w, int h, int leftPad,
@@ -1431,8 +1425,8 @@ static void vncHooksPutImage(DrawablePtr pDrawable, GCPtr pGC, int depth,
   GC_OP_EPILOGUE(pGC);
 }
 
-// CopyArea - destination of the copy is the dest rectangle, clipped by
-// pCompositeClip.  Any parts of the destination which cannot be copied from
+// CopyArea - 拷贝的目标是 dest 矩形，按 pCompositeClip 裁剪。
+// 目标里那些「源区域拷不过来」的部分……
 // the source (could be all of it) go into the changed region.
 
 static RegionPtr vncHooksCopyArea(DrawablePtr pSrc, DrawablePtr pDst,
@@ -1445,7 +1439,7 @@ static RegionPtr vncHooksCopyArea(DrawablePtr pSrc, DrawablePtr pDst,
 
   GC_OP_PROLOGUE(pGC, CopyArea);
 
-  // Apparently this happens now and then...
+  // 看样子这种情况时不时就会发生……
   if ((w == 0) || (h == 0))
     RegionNull(&dst);
   else {
@@ -1461,7 +1455,7 @@ static RegionPtr vncHooksCopyArea(DrawablePtr pSrc, DrawablePtr pDst,
 
   RegionIntersect(&dst, &dst, pGC->pCompositeClip);
 
-  // The source of the data has to be something that's on screen.
+// 数据源必须得是屏幕上真实存在的东西。
   if (is_visible(pSrc)) {
     BoxRec box;
 
@@ -1507,7 +1501,7 @@ static RegionPtr vncHooksCopyArea(DrawablePtr pSrc, DrawablePtr pDst,
 }
 
 
-// CopyPlane - changed region is the destination rectangle, clipped by
+// CopyPlane - 变更区域是目标矩形，按 pCompositeClip 裁剪
 // pCompositeClip
 
 static RegionPtr vncHooksCopyPlane(DrawablePtr pSrc, DrawablePtr pDst,
@@ -1541,7 +1535,7 @@ static RegionPtr vncHooksCopyPlane(DrawablePtr pSrc, DrawablePtr pDst,
   return ret;
 }
 
-// PolyPoint - changed region is the bounding rect, clipped by pCompositeClip
+// PolyPoint - 变更区域是包围矩形，按 pCompositeClip 裁剪
 
 static void vncHooksPolyPoint(DrawablePtr pDrawable, GCPtr pGC, int mode,
                               int npt, xPoint *pts)
@@ -1603,9 +1597,9 @@ out:
   GC_OP_EPILOGUE(pGC);
 }
 
-// Polylines - changed region is the union of the bounding rects of each line,
-// clipped by pCompositeClip.  If there are more than MAX_RECTS_PER_OP lines,
-// just use the bounding rect of all the lines.
+// Polylines - 变更区域是每条线包围矩形的并集，按 pCompositeClip
+// 裁剪。线的条数超过 MAX_RECTS_PER_OP 的话，就干脆用所有线的
+// 包围矩形。
 
 static void vncHooksPolylines(DrawablePtr pDrawable, GCPtr pGC, int mode,
                               int npt, DDXPointPtr ppts)
@@ -1632,7 +1626,7 @@ static void vncHooksPolylines(DrawablePtr pDrawable, GCPtr pGC, int mode,
 
   if (npt == 1)
   {
-    // a single point
+    // 单个点
     nRegRects = 1;
     regRects[0].x = pDrawable->x + ppts[0].x - lw;
     regRects[0].y = pDrawable->y + ppts[0].y - lw;
@@ -1642,10 +1636,10 @@ static void vncHooksPolylines(DrawablePtr pDrawable, GCPtr pGC, int mode,
   else
   {
     /*
-     * mitered joins can project quite a way from
-     * the line end; the 11 degree miter limit limits
-     * this extension to lw / (2 * tan(11/2)), rounded up
-     * and converted to int yields 6 * lw
+    /*
+     * 斜接（miter）会从线的端点往外伸出去不少；
+     * 11 度的斜接上限把这个伸出的量限制在
+     * lw / (2 * tan(11/2)) 以内，向上取整再转成 int 就是 6 * lw
      */
 
     int extra;
@@ -1729,9 +1723,8 @@ out:
   GC_OP_EPILOGUE(pGC);
 }
 
-// PolySegment - changed region is the union of the bounding rects of each
-// segment, clipped by pCompositeClip.  If there are more than MAX_RECTS_PER_OP
-// segments, just use the bounding rect of all the segments.
+// PolySegment - 变更区域是每段包围矩形的并集，按 pCompositeClip
+// 裁剪。段数超过 MAX_RECTS_PER_OP 的话，就干脆用所有段的包围矩形。
 
 static void vncHooksPolySegment(DrawablePtr pDrawable, GCPtr pGC, int nseg,
                                 xSegment *segs)
@@ -1814,10 +1807,9 @@ out:
   GC_OP_EPILOGUE(pGC);
 }
 
-// PolyRectangle - changed region is the union of the bounding rects around
-// each side of the outline rectangles, clipped by pCompositeClip.  If there
-// are more than MAX_RECTS_PER_OP rectangles, just use the bounding rect of all
-// the rectangles.
+// PolyRectangle - 变更区域是各个轮廓矩形四条边包围矩形的并集，
+// 按 pCompositeClip 裁剪。矩形数超过 MAX_RECTS_PER_OP 的话，
+// 就干脆用所有矩形的包围矩形。
 
 static void vncHooksPolyRectangle(DrawablePtr pDrawable, GCPtr pGC, int nrects,
                                   xRectangle *rects)
@@ -1903,9 +1895,8 @@ out:
   GC_OP_EPILOGUE(pGC);
 }
 
-// PolyArc - changed region is the union of bounding rects around each arc,
-// clipped by pCompositeClip.  If there are more than MAX_RECTS_PER_OP
-// arcs, just use the bounding rect of all the arcs.
+// PolyArc - 变更区域是每段弧包围矩形的并集，按 pCompositeClip
+// 裁剪。弧数超过 MAX_RECTS_PER_OP 的话，就干脆用所有弧的包围矩形。
 
 static void vncHooksPolyArc(DrawablePtr pDrawable, GCPtr pGC, int narcs,
                             xArc *arcs)
@@ -1979,8 +1970,8 @@ out:
 }
 
 
-// FillPolygon - changed region is the bounding rect around the polygon,
-// clipped by pCompositeClip
+// FillPolygon - 变更区域是多边形外面的包围矩形，
+// 按 pCompositeClip 裁剪
 
 static void vncHooksFillPolygon(DrawablePtr pDrawable, GCPtr pGC, int shape,
                                 int mode, int count, DDXPointPtr pts)
@@ -2042,9 +2033,8 @@ out:
   GC_OP_EPILOGUE(pGC);
 }
 
-// PolyFillRect - changed region is the union of the rectangles, clipped by
-// pCompositeClip.  If there are more than MAX_RECTS_PER_OP rectangles, just
-// use the bounding rect of all the rectangles.
+// PolyFillRect - 变更区域是各个矩形的并集，按 pCompositeClip 裁剪。
+// 矩形数超过 MAX_RECTS_PER_OP 的话，就干脆用所有矩形的包围矩形。
 
 static void vncHooksPolyFillRect(DrawablePtr pDrawable, GCPtr pGC, int nrects,
                                  xRectangle *rects)
@@ -2107,9 +2097,8 @@ out:
   GC_OP_EPILOGUE(pGC);
 }
 
-// PolyFillArc - changed region is the union of bounding rects around each arc,
-// clipped by pCompositeClip.  If there are more than MAX_RECTS_PER_OP arcs,
-// just use the bounding rect of all the arcs.
+// PolyFillArc - 变更区域是每段弧包围矩形的并集，按 pCompositeClip
+// 裁剪。弧数超过 MAX_RECTS_PER_OP 的话，就干脆用所有弧的包围矩形。
 
 static void vncHooksPolyFillArc(DrawablePtr pDrawable, GCPtr pGC, int narcs,
                                 xArc *arcs)
@@ -2182,8 +2171,8 @@ out:
   GC_OP_EPILOGUE(pGC);
 }
 
-// GetTextBoundingRect - calculate a bounding rectangle around n chars of a
-// font.  Not particularly accurate, but good enough.
+// GetTextBoundingRect - 算出「字体里 n 个字符」外面的包围矩形。
+// 不算特别精确，但够用了。
 
 static void GetTextBoundingRect(DrawablePtr pDrawable, FontPtr font, int x,
                                 int y, int nchars, BoxPtr box)
@@ -2202,7 +2191,8 @@ static void GetTextBoundingRect(DrawablePtr pDrawable, FontPtr font, int x,
     box->x1 += FONTMINBOUNDS(font,leftSideBearing);
 }
 
-// PolyText8 - changed region is bounding rect around count chars, clipped by
+// PolyText8 - 变更区域是 count 个字符外面的包围矩形，按
+// pCompositeClip 裁剪
 // pCompositeClip
 
 static int vncHooksPolyText8(DrawablePtr pDrawable, GCPtr pGC, int x, int y,
@@ -2236,7 +2226,8 @@ out:
   return ret;
 }
 
-// PolyText16 - changed region is bounding rect around count chars, clipped by
+// PolyText16 - 变更区域是 count 个字符外面的包围矩形，按
+// pCompositeClip 裁剪
 // pCompositeClip
 
 static int vncHooksPolyText16(DrawablePtr pDrawable, GCPtr pGC, int x, int y,
@@ -2270,7 +2261,8 @@ out:
   return ret;
 }
 
-// ImageText8 - changed region is bounding rect around count chars, clipped by
+// ImageText8 - 变更区域是 count 个字符外面的包围矩形，按
+// pCompositeClip 裁剪
 // pCompositeClip
 
 static void vncHooksImageText8(DrawablePtr pDrawable, GCPtr pGC, int x, int y,
@@ -2301,7 +2293,8 @@ out:
   GC_OP_EPILOGUE(pGC);
 }
 
-// ImageText16 - changed region is bounding rect around count chars, clipped by
+// ImageText16 - 变更区域是 count 个字符外面的包围矩形，按
+// pCompositeClip 裁剪
 // pCompositeClip
 
 static void vncHooksImageText16(DrawablePtr pDrawable, GCPtr pGC, int x, int y,
@@ -2332,8 +2325,8 @@ out:
   GC_OP_EPILOGUE(pGC);
 }
 
-// ImageGlyphBlt - changed region is bounding rect around nglyph chars, clipped
-// by pCompositeClip
+// ImageGlyphBlt - 变更区域是 nglyph 个字符外面的包围矩形，
+// 按 pCompositeClip 裁剪
 
 static void vncHooksImageGlyphBlt(DrawablePtr pDrawable, GCPtr pGC, int x,
                                   int y, unsigned int nglyph,
@@ -2364,8 +2357,8 @@ out:
   GC_OP_EPILOGUE(pGC);
 }
 
-// PolyGlyphBlt - changed region is bounding rect around nglyph chars, clipped
-// by pCompositeClip
+// PolyGlyphBlt - 变更区域是 nglyph 个字符外面的包围矩形，
+// 按 pCompositeClip 裁剪
 
 static void vncHooksPolyGlyphBlt(DrawablePtr pDrawable, GCPtr pGC, int x,
                                  int y, unsigned int nglyph,
@@ -2396,7 +2389,7 @@ out:
   GC_OP_EPILOGUE(pGC);
 }
 
-// PushPixels - changed region is the given rectangle, clipped by
+// PushPixels - 变更区域是给的矩形，按……裁剪
 // pCompositeClip
 
 static void vncHooksPushPixels(GCPtr pGC, PixmapPtr pBitMap,

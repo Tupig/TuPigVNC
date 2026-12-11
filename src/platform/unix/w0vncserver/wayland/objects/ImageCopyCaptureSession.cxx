@@ -45,10 +45,10 @@ using namespace wayland;
 
 static core::LogWriter vlog("WaylandImageCopyCaptureSession");
 
-// Preferred pixel formats, in prioritized order
-// FIXME: We probably prefer XRGB8888 in most cases, but we should try
-//        to respect whatever the client has requested if the compositor
-//        also supports it.
+// 首选像素格式，按优先级排序
+// FIXME: 大多数情况下我们多半更想要 XRGB8888，不过
+// 合成器也支持的话，应该尽量
+// 按客户端要求的来。
 static std::vector<uint32_t> preferredFormats = {
   WL_SHM_FORMAT_XRGB8888,
   WL_SHM_FORMAT_ARGB8888,
@@ -176,13 +176,13 @@ void ImageCopyCaptureSession::handleDone()
     return;
   }
 
-  // Ensure formats doesn't change during execution
+  // 保证执行过程中格式不会变
   formats = formatsPending;
   formatsPending.clear();
 
-  // wl_shm_create_pool() and wl_buffer use signed 32-bit sizes and strides.
-  // Validate before multiplying so compositor-provided dimensions cannot
-  // wrap the allocation size or produce invalid Wayland arguments.
+  // wl_shm_create_pool() 和 wl_buffer 用的是有符号 32 位尺寸和跨度。
+  // 先校验再相乘，免得合成器给的尺寸让分配大小
+  // 回绕，或者生成非法的 Wayland 参数。
   if (width == 0 || height == 0 || width > INT32_MAX / 4 ||
       height > INT32_MAX) {
     vlog.error(_("Invalid Wayland buffer size: %u x %u"), width, height);
@@ -302,9 +302,9 @@ void ImageCopyCaptureSession::handleFrameFailed(uint32_t reason)
                _("Uknown reason"));
     createFrame();
   } else if (reason == EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_BUFFER_CONSTRAINTS) {
-    // FIXME: The specification says that we should re-allocate our
-    // buffers and try again. Not sure if that is the right thing to do.
-    // For now, just stop the capture.
+    // FIXME: 规范说应该重新分配缓冲
+    // 再试一次。不确定这是不是对的。
+    // 眼下就先停掉抓屏。
     vlog.error(_("Failed to capture screen contents: %s"),
                _("Invalid buffer constraints"));
     stoppedCb();
@@ -328,7 +328,7 @@ void ImageCopyCaptureSession::createFrame()
 
   damage.clear();
 
-  // The first time a buffer is captured, we need to damage the entire buffer
+  // 第一次抓缓冲时，得把整个缓冲都标成损坏
   if (firstCapture) {
     ext_image_copy_capture_frame_v1_damage_buffer(frame, 0, 0, width, height);
     firstCapture = false;

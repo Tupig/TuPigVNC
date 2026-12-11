@@ -19,22 +19,22 @@
 #ifndef __PORTAL_CONSTANTS_H__
 #define __PORTAL_CONSTANTS_H__
 
-// Source types
+// 源类型
 static const int SRC_MONITOR = (1 << 0);
 static const int SRC_WINDOW =  (1 << 1);
 static const int SRC_VIRTUAL = (1 << 2);
 
-// Cursor modes
+// 光标模式
 static const int CUR_HIDDEN =   (1 << 0);
 static const int CUR_EMBEDDED = (1 << 1);
 static const int CUR_METADATA = (1 << 2);
 
-// Devices types
+// 设备类型
 static const int DEV_KEYBOARD =    (1 << 0);
 static const int DEV_POINTER =     (1 << 1);
 static const int DEV_TOUCHSCREEN = (1 << 2);
 
-// Persist modes
+// 持久化模式
 static const int DO_NOT_PERSIST = 0;
 static const int PERSIST_WHILE_RUNNING = 1;
 static const int PERSIST_UNTIL_REVOKED = 2;

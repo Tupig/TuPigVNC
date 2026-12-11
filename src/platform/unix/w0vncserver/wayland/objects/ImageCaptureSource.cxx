@@ -60,7 +60,7 @@ OutputImageCaptureSource::~OutputImageCaptureSource()
     ext_output_image_capture_source_manager_v1_destroy(manager);
 }
 
-// FIXME: Create a ext_foreign_toplevel_handle_v1 object wrapper
+// FIXME: 做一个 ext_foreign_toplevel_handle_v1 对象的包装
 ForeignToplevelImageCaptureSource::ForeignToplevelImageCaptureSource(Display* display_,
                                                                      ext_foreign_toplevel_handle_v1* toplevel)
   : Object(display_, "ext_foreign_toplevel_image_capture_source_manager_v1",

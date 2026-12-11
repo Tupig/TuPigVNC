@@ -41,16 +41,16 @@ public:
                 std::function<void()> clipboardSubscribeCb);
   ~RemoteDesktop();
 
-  // Methods called from SDesktop
+  // 由 SDesktop 调用的方法
 
   // keyEvent
   void notifyKeyboardKeysym(uint32_t keysym, bool down);
-  // keyEvent using rawKeyboard
+  // 用 rawKeyboard 处理按键事件
   void notifyKeyboardKeycode(uint32_t xtcode, bool down);
   // pointerEvent
   void notifyPointerMotionAbsolute(int32_t x, int32_t y, uint16_t buttonMask);
 
-  // Create a Portal session
+  // 创建 Portal 会话
   void createSession();
 
   std::string getRestoreToken() const { return restoreToken; }
@@ -58,7 +58,7 @@ public:
   bool getClipboardEnabled() const { return clipboardEnabled; }
 
 private:
-  // Portal methods
+  // Portal 方法
   void selectionWrite(uint32_t serial);
   void selectionWriteDone(uint32_t serial, bool success);
   void closeSession();
@@ -67,7 +67,7 @@ private:
   void start();
   void openPipewireRemote();
 
-  // Portal signal callbacks
+  // Portal 信号回调
   void handleCreateSession(GVariant *parameters);
   void handleStart(GVariant *parameters);
   void handleSelectDevices(GVariant *parameters);
@@ -75,16 +75,16 @@ private:
   void handleRequestClipboard(GVariant *parameters);
   void handleOpenPipewireRemote(GObject *proxy, GAsyncResult *res);
 
-  // pointerEvent help functions
+  // 指针事件的辅助函数
   void notifyPointerButton(int32_t button, bool down);
   void notifyPointerAxisDiscrete(int32_t button);
 
-  // Parses ScreenCast streams. Returns false on error
+  // 解析 ScreenCast 流。出错返回 false
   bool parseStreams(GVariant* streams);
 
-  // Loads the restore token, returns false on error
+  // 读取恢复令牌，出错返回 false
   bool loadRestoreToken();
-  // Stores the restore token, returns false on error
+  // 保存恢复令牌，出错返回 false
   bool storeRestoreToken(const char* restoreToken);
 
 private:

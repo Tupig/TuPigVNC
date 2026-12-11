@@ -17,11 +17,10 @@
  */
 
 //
-// PollingScheduler class. It is used for deciding when to start new
-// polling pass, and how much time it is ok to sleep before starting. 
-// PollingScheduler is given a desired polling interval, but it can
-// add time between polling passes if needed for satisfying processor
-// usage limitation.
+// PollingScheduler 类。用来决定什么时候开始新一轮轮询，
+// 以及开始之前可以睡多久。
+// 构造时会告诉它期望的轮询间隔，但为了满足 CPU 占用限制，
+// 它可以在两轮之间加时间。
 //
 
 #ifndef __POLLINGSCHEDULER_H__
@@ -35,26 +34,26 @@ public:
 
   PollingScheduler(int interval, int maxload = 50);
 
-  // Set polling parameters.
+  // 设置轮询参数。
   void setParameters(int interval, int maxload = 50);
 
-  // Reset the object into the initial state (no polling performed).
+  // 把对象重置到初始状态（还没轮询过）。
   void reset();
 
-  // Check if the object is active (not in the initial state).
+  // 检查对象是否活跃（不在初始状态）。
   bool isRunning();
 
-  // Tell the scheduler that new polling pass is just being started.
+  // 告诉调度器：新一轮轮询刚开始。
   void newPass();
 
-  // Inform the scheduler about times when we sleep.
+  // 把每次睡觉的时间告诉调度器。
   void sleepStarted();
   void sleepFinished();
 
-  // This function estimates time remaining before new polling pass.
+  // 这个函数估算离下一轮轮询还有多久。
   int millisRemaining() const;
 
-  // This function tells if it's ok to start polling pass right now.
+  // 这个函数告诉你现在能不能开始轮询。
   bool goodTimeToPoll() const;
 
 protected:
@@ -63,37 +62,37 @@ protected:
   int m_interval;
   int m_maxload;
 
-  // This boolean flag is true when we do not poll the screen.
+  // 这个布尔标志为 true 时表示我们不轮询屏幕。
   bool m_initialState;
 
-  // Time stamp saved on starting current polling pass.
+  // 开始当前这轮轮询时存下的时间戳。
   TimeMillis m_passStarted;
 
-  // Desired duration of current polling pass.
+  // 当前这轮轮询期望持续多久。
   int m_ratedDuration;
 
-  // These are for measuring sleep time in current pass.
+  // 这几个用来统计当前这轮的睡觉时间。
   TimeMillis m_sleepStarted;
   bool m_sleeping;
   int m_sleptThisPass;
 
-  // Ring buffer for tracking past timing errors.
+  // 环形缓冲：跟踪过去的时序误差。
   int m_errors[8];
   int m_errorSum;
   int m_errorAbsSum;
 
-  // Ring buffer for tracking total pass durations (work + sleep).
+  // 环形缓冲：跟踪每轮的总时长（干活 + 睡觉）。
   int m_durations[8];
   int m_durationSum;
 
-  // Ring buffer for tracking past sleep times.
+  // 环形缓冲：跟踪过去的睡觉时间。
   int m_slept[8];
   int m_sleptSum;
 
-  // Indexer for all ring buffers.
+  // 所有环形缓冲的下标。
   int m_idx;
 
-  // Pass counter.
+  // 轮次计数器。
   int m_count;
 };
 

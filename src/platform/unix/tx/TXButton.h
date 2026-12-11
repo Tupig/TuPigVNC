@@ -18,9 +18,8 @@
 //
 // TXButton.h
 //
-// A TXButton is a clickable button with some text in it.  The button must be
-// big enough to contain the text - if not then it will be resized
-// appropriately.
+// TXButton 是带文字的、可点击的按钮。按钮必须
+// 足够大能放下文字——放不下时它会自动调整到合适尺寸。
 //
 
 #ifndef __TXBUTTON_H__
@@ -30,7 +29,7 @@
 
 #include "TXWindow.h"
 
-// TXButtonCallback's buttonActivate() method is called when a button is
+// 按钮被按下时会调用 TXButtonCallback 的 buttonActivate() 方法。
 // activated.
 class TXButton;
 class TXButtonCallback {
@@ -58,7 +57,7 @@ public:
     XFreeGC(dpy, gc);
   }
 
-  // setText() changes the text in the button.
+  // setText() 修改按钮上的文字。
   void setText(const char* text_) {
     text = text_;
     XRectangle textExtents;
@@ -73,8 +72,8 @@ public:
     }
   }
 
-  // disabled() sets or queries the disabled state of the checkbox.  A disabled
-  // checkbox cannot be changed via the user interface.
+  // disabled() 设置或查询复选框的禁用状态。被禁用的
+  // 复选框没法通过界面修改。
   void disabled(bool b) { disabled_ = b; paint(); }
   bool disabled() { return disabled_; }
 

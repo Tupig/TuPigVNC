@@ -40,7 +40,7 @@ void vncGetScreenFormat(int scrIdx, int *depth, int *bpp,
 int vncGetScreenX(int scrIdx);
 int vncGetScreenY(int scrIdx);
 
-// These hide in xvnc.c or vncModule.c
+// 这些都藏在 xvnc.c 或 vncModule.c 里
 void vncClientGone(int fd);
 int vncRandRCanCreateScreenOutputs(int scrIdx, int extraOutputs);
 int vncRandRCreateScreenOutputs(int scrIdx, int extraOutputs);

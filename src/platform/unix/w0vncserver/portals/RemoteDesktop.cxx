@@ -44,17 +44,17 @@
 #include "Clipboard.h"
 #include "PortalProxy.h"
 
-// Maximum number of buttons
+// 最大按钮数
 #define BUTTONS 9
 
-// Scroll wheel events
+// 滚轮事件
 #define WHEEL_VERTICAL_DOWN    3
 #define WHEEL_VERTICAL_UP      4
 #define WHEEL_HORIZONTAL_LEFT  5
 #define WHEEL_HORIZONTAL_RIGHT 6
 
-// This feature is disabled by default as it doesn't work properly on
-// GNOME. https://gitlab.gnome.org/GNOME/mutter/-/issues/4135
+// 这个功能默认关着，因为它在 GNOME 上跑不对。
+// https://gitlab.gnome.org/GNOME/mutter/-/issues/4135
 core::BoolParameter
   localCursor("experimentalLocalCursor",
               "[EXPERIMENTAL] Render cursor locally",
@@ -69,7 +69,7 @@ core::EnumParameter
                           "Always, Never, Session").c_str(),
                         {"Always", "Never", "Session"}, "Session");
 
-// Sync with w0vncserver-forget
+// 和 w0vncserver-forget 保持一致
 static const char* RESTORE_TOKEN_FILENAME =  "restoretoken";
 
 static core::LogWriter vlog("RemoteDesktop");
@@ -154,11 +154,11 @@ void RemoteDesktop::notifyKeyboardKeycode(uint32_t keycode, bool down)
 
   state = down ? 1 : 0;
 
-  // FIXME: We should probably verify that xkv_v1 is used, but it seems
-  // like most compositors (mutter/kwin etc.) use xkb_v1.
-  // The Wayland documentation states that:
-  //   "clients must add 8 to the key event keycode"
-  // when format xkb_v1 is used. Subtract 8 to get the correct keycode.
+  // FIXME: 大概应该确认一下用的是不是 xkb_v1，但看起来
+  // 大多数合成器（mutter/kwin 之类）都用 xkb_v1。
+  // Wayland 文档里写着：
+  // 「用 xkb_v1 格式时，客户端必须在按键事件的键码上加 8」
+  // 减 8 就得到正确的键码。
   keycode -= 8;
 
   g_variant_builder_init(&optionsBuilder, G_VARIANT_TYPE("a{sv}"));
@@ -304,8 +304,8 @@ void RemoteDesktop::closeSession()
     try {
       session->call("Close", nullptr, nullptr, nullptr);
     } catch (const std::exception& e) {
-      // This is not necessarily unexpected, as the session can be
-      // closed by the compositor.
+      // 这不一定算意外，合成器本来就可能
+      // 把会话关掉。
       vlog.info(_("Failed to close remote desktop session: %s"),
                 e.what());
     }
@@ -476,7 +476,7 @@ void RemoteDesktop::handleCreateSession(GVariant *parameters)
   sessionHandle = g_variant_get_string(sessionHandleVariant, nullptr);
   g_variant_unref(sessionHandleVariant);
 
-  // This proxy is used to to close the session.
+  // 这个代理用来关掉会话。
   session = new PortalProxy("org.freedesktop.portal.Desktop",
                             sessionHandle.c_str(),
                             "org.freedesktop.portal.Session");
@@ -632,7 +632,7 @@ void RemoteDesktop::handleOpenPipewireRemote(GObject *proxy,
     return;
   }
 
-  // FIXME: Handle multiple streams
+  // FIXME: 处理多路流
   startPipewireCb(fd, pipewireNodeId);
 }
 
@@ -673,13 +673,13 @@ bool RemoteDesktop::loadRestoreToken()
   if (rememberDisplayChoice == "Never")
     return false;
 
-  // restoreToken will be empty the first time, we want to prompt the user
+  // 第一次 restoreToken 是空的，我们要提示用户
   if (rememberDisplayChoice == "Session")
     return !restoreToken.empty();
 
   assert(rememberDisplayChoice == "Always");
 
-  // Only load from disk the first time
+  // 只有第一次才从磁盘读
   if (!restoreToken.empty())
     return true;
 
@@ -718,11 +718,11 @@ bool RemoteDesktop::storeRestoreToken(const char* newToken)
   if (!newToken)
     return false;
 
-  // Don't store anything
+  // 什么都不存
   if (rememberDisplayChoice == "Never")
     return true;
 
-  // Store token in memory
+  // 把令牌存在内存里
   restoreToken = newToken;
 
   if (rememberDisplayChoice == "Session")
@@ -730,7 +730,7 @@ bool RemoteDesktop::storeRestoreToken(const char* newToken)
 
   assert(rememberDisplayChoice == "Always");
 
-  // Store token to file so it can be re-used on next startup
+  // 把令牌存到文件里，下次启动还能接着用
   stateDir = core::getvncstatedir();
   if (!stateDir) {
     vlog.error(_("Could not determine VNC state directory path"));

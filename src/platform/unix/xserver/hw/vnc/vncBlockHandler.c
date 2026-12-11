@@ -66,7 +66,7 @@ static void vncSocketNotify(int fd, int xevents, void *data)
 }
 
 //
-// vncBlockHandler - called just before the X server goes into poll().
+// vncBlockHandler——X 服务端进入 poll() 之前调它。
 //
 
 static void vncBlockHandler(void* data, void* timeout)

@@ -69,14 +69,14 @@ Time XSelection::getXServerTime()
   XEvent ev;
   uint8_t data = 0;
 
-  // Trigger a PropertyNotify event to extract server time
+  // 触发一次 PropertyNotify 事件，把服务端时间取出来
   XChangeProperty(dpy, win(), timestampProperty, XA_STRING, 8, PropModeReplace,
                   &data, sizeof(data));
   XIfEvent(dpy, &ev, &PropertyEventMatcher, (XPointer)&timestampProperty);
   return ev.xproperty.time;
 }
 
-// Takes ownership of selections, backed by given data.
+// 接手选择区的所有权，数据由调用方提供。
 void XSelection::handleClientClipboardData(const char* data)
 {
   vlog.debug("Received client clipboard data, taking selection ownership");
@@ -96,7 +96,7 @@ void XSelection::handleClientClipboardData(const char* data)
     clientData = data;
 }
 
-// We own the selection and another X app has asked for data
+// 我们持有选择区，另一个 X 应用来要数据
 bool XSelection::selectionRequest(Window requestor, Atom selection, Atom target,
                                   Atom property)
 {
@@ -119,7 +119,7 @@ bool XSelection::selectionRequest(Window requestor, Atom selection, Atom target,
   return false;
 }
 
-// Selection-owner change implies a change in selection data.
+// 选择区所有者变了，说明选择数据也变了。
 void XSelection::handleSelectionOwnerChange(Window owner, Atom selection, Time time)
 {
   if (selection != XA_PRIMARY && selection != xaCLIPBOARD)
@@ -152,7 +152,7 @@ void XSelection::requestSelectionData()
                       CurrentTime);
 }
 
-// Some information about selection is received from current owner
+// 从当前所有者那里收到了一些选择区信息
 void XSelection::selectionNotify(XSelectionEvent* ev, Atom type, int format,
                                  int nitems, void* data)
 {
@@ -175,13 +175,13 @@ void XSelection::selectionNotify(XSelectionEvent* ev, Atom type, int format,
     }
 
     if (ev->property == probeProperty) {
-      // Only probing for now, will issue real request when client asks for data
+      // 现在只是试探，客户端真要数据时再发正式请求
       if (stringSupported || utf8Supported)
         announceSelection(ev->selection);
       return;
     }
 
-    // Prefer UTF-8 if available
+    // 有 UTF-8 就优先用
     if (utf8Supported)
       XConvertSelection(dpy, ev->selection, xaUTF8_STRING, transferProperty, win(),
                         ev->time);
@@ -190,7 +190,7 @@ void XSelection::selectionNotify(XSelectionEvent* ev, Atom type, int format,
                         ev->time);
   } else if (ev->target == xaUTF8_STRING || ev->target == XA_STRING) {
     if (type == xaINCR) {
-      // Incremental transfer is not supported
+      // 不支持增量传输
       vlog.debug("Selected data is too big!");
       return;
     }

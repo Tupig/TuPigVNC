@@ -31,10 +31,10 @@ public:
 
   TimeMillis();
 
-  // Set this object to current time, returns true on success.
+  // 把对象设成当前时间，成功返回 true。
   bool update();
 
-  // Return difference in milliseconds between two time points.
+  // 返回两个时间点之间相差多少毫秒。
   int diffFrom(const TimeMillis &older) const;
 
 protected:

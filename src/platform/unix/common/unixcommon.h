@@ -38,8 +38,8 @@ unsigned int tryScreenLayout(int fb_width, int fb_height, const rfb::ScreenSet& 
                              OutputIdMap *outputIdMap);
 
 /*
- * FIXME: This is only exposed because we still have logic in XDesktop
- *        that we haven't integrated in setScreenLayout()
+ * FIXME: 之所以暴露出来，是因为 XDesktop 里还有一段逻辑
+ *        没被合进 setScreenLayout()
  */
 int getPreferredScreenOutput(OutputIdMap *outputIdMap,
                              const std::set<unsigned int>& disabledOutputs);

@@ -18,16 +18,15 @@
 //
 // TXCheckbox.h
 //
-// A TXCheckbox has a box which may be "checked" with some text next to it.
-// The checkbox window must be big enough to contain the text - if not then it
-// will be resized appropriately.
+// TXCheckbox 有一个方框，旁边配一段文字，方框可以「勾上」。
+// 复选框窗口必须足够大能放下文字——放不下时会自动
+// 调整到合适尺寸。
 //
-// There are two styles of checkbox: the normal style which uses a tick in a
-// square box, and the radio style which uses a dot inside a circle.  The
-// default behaviour when clicking on the checkbox is to toggle it on or off,
-// but this behaviour can be changed by the callback object.  In particular to
-// get radiobutton behaviour, the callback must ensure that only one of a set
-// of radiobuttons is selected.
+// 复选框有两种样式：普通样式是方框里打勾，
+// 单选样式是圆圈里点个点。点击复选框的默认行为
+// 是在开和关之间切换，但回调对象可以改变这个行为。
+// 具体来说，要实现单选按钮的效果，回调必须保证
+// 一组单选按钮里同时只有一个被选中。
 //
 
 #ifndef __TXCHECKBOX_H__
@@ -37,8 +36,8 @@
 
 #include "TXWindow.h"
 
-// TXCheckboxCallback's checkboxSelect() method is called when the state of a
-// checkbox changes.
+// 复选框状态变化时会调用 TXCheckboxCallback 的
+// checkboxSelect() 方法。
 class TXCheckbox;
 class TXCheckboxCallback {
 public:
@@ -66,7 +65,7 @@ public:
     if (text) free(text);
   }
 
-  // setText() changes the text in the checkbox.
+  // setText() 修改复选框上的文字。
   void setText(const char* text_) {
     if (text) free(text);
     text = strdup((char*)text_);
@@ -81,12 +80,12 @@ public:
     }
   }
 
-  // checked() sets or queries the state of the checkbox
+  // checked() 设置或查询复选框的状态
   void checked(bool b) { checked_ = b; paint(); }
   bool checked() { return checked_; }
 
-  // disabled() sets or queries the disabled state of the checkbox.  A disabled
-  // checkbox cannot be changed via the user interface.
+  // disabled() 设置或查询复选框的禁用状态。被禁用的
+  // 复选框没法通过界面修改。
   void disabled(bool b) { disabled_ = b; paint(); }
   bool disabled() { return disabled_; }
 

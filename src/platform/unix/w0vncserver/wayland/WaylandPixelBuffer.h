@@ -44,40 +44,40 @@ public:
   ~WaylandPixelBuffer();
 
 protected:
-  // Called when there is pixel data available to read
+  // 有像素数据可读时调用
   void bufferEvent(uint8_t* buffer, core::Region damage, uint32_t format,
                    uint32_t transform);
 
 private:
-  // Called when the cursor image is updated
+  // 光标图像更新时调用
   void cursorImageEvent(int width, int height, const core::Point& hotspot,
                         uint32_t shmFormat, uint32_t transform, const uint8_t* src);
-  // Called when the cursor position is updated
+  // 光标位置更新时调用
   void cursorPosEvent(const core::Point& pos);
 
-  // Sync the shadow framebuffer to the actual framebuffer
+  // 把影子帧缓冲同步到实际帧缓冲
   void syncBuffers(uint8_t* buffer, core::Region damage);
   void syncBuffersTransformed(uint8_t* buffer, core::Region damage, uint32_t shmFormat, uint32_t transform);
 
-  // Convert from wl_shm_format to RGB. Will un-premultiply alpha when
-  // applicable. Caller owns returned buffer
+  // 把 wl_shm_format 转成 RGB。需要时
+  // 会还原预乘的 alpha。返回的缓冲由调用方负责释放
   uint8_t* convertCursorBuffer(const uint8_t* src, uint32_t format,
                                uint32_t width, uint32_t height);
 
-  // Convert from wl_shm_format to rfb::PixelFormat
+  // 把 wl_shm_format 转成 rfb::PixelFormat
   rfb::PixelFormat shmToRfbFormat(uint32_t shmFormat);
 
-  // Converts a wl_shm_format to a pixman format
+  // 把 wl_shm_format 转成 pixman 格式
   pixman_format_code_t shmToPixmanFormat(uint32_t shmFormat);
 
-  // Takes a transformed buffer and will return a new buffer that has
-  // undone the transformation
+  // 接收一个变换过的缓冲，返回一个
+  // 把变换撤销掉的新缓冲
   uint8_t* undoTransformation(const uint8_t* srcBuffer, int srcWidth, int srcHeight,
                               int srcStride, uint32_t shmFormat,
                               uint32_t transform);
 
-  // Returns an inverse pixman transform for the given wayland transform.
-  // The inverse transform can be used to undo the transform
+  // 返回给定 wayland 变换的逆 pixman 变换。
+  // 逆变换可以用来撤销变换
   pixman_transform_t wlToPixmanInverseTransform(uint32_t transform,
                                                 int srcWidth, int srcHeight);
 
@@ -87,10 +87,10 @@ private:
   rfb::VNCServer* server;
   wayland::Output* output;
 
-  // wlr-screencopy
+  // wlr-screencopy（截屏协议）
   wayland::ScreencopyManager* screencopyManager;
 
-  // ext-image-copy-capture-v1
+  // ext-image-copy-capture-v1（扩展图像拷贝捕获协议）
   wayland::ImageCaptureSource* imageCaptureSource;
   wayland::ImageCopyCaptureManager* imageCopyCaptureManager;
 

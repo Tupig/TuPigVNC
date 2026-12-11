@@ -40,11 +40,11 @@ namespace wayland {
     uint32_t getSize() const { return keyboardSize; }
     bool hasKeymap() const { return keyMap != nullptr; }
 
-    // Get the current LED state
+    // 取当前的 LED 状态
     unsigned int getLEDState();
 
-    // Update the keyboard state according to a key event.
-    // Returns true if the modifier state changed as well as the current
+    // 根据按键事件更新键盘状态。
+    // 如果修饰键状态变了就返回 true，同时返回当前的
     // state
     bool updateState(uint32_t keycode, bool down, uint32_t* modsDepressed,
                      uint32_t* modsLatched, uint32_t* modsLocked,
@@ -69,7 +69,7 @@ namespace wayland {
     char* keyMap;
     static const wl_keyboard_listener listener;
     XkbContext* context;
-    // Called when the LED state has changed
+    // LED 状态变化时调用
     std::function<void(unsigned int)> setLEDstate;
     uint32_t codeMapQnumToKeyCode[256];
   };

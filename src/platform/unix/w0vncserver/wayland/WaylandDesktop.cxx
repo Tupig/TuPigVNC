@@ -182,7 +182,7 @@ void WaylandDesktop::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
 
 void WaylandDesktop::queryConnection(rfb::SConnection* conn)
 {
-  // FIXME: Implement this.
+  // FIXME: 待实现。
   server->approveConnection(conn, false,
                             _("Unable to query the local user to "
                               "accept the connection."));
@@ -229,7 +229,7 @@ bool WaylandDesktop::available()
 {
   wayland::Display display;
 
-  // We need either wlr-screencopy OR ext-image-copy-capture
+  // 要么需要 wlr-screencopy，要么需要 ext-image-copy-capture
   return (display.interfaceAvailable("zwlr_screencopy_manager_v1") ||
          (
             display.interfaceAvailable("ext_image_copy_capture_manager_v1") &&

@@ -30,7 +30,7 @@ static RRCrtcPtr vncPresentGetCrtc(WindowPtr window)
   ScreenPtr pScreen = window->drawable.pScreen;
   rrScrPrivPtr rp = rrGetScrPriv(pScreen);
 
-  /* All output is synchronized, so just pick the first active crtc */
+  /* 所有输出都是同步的，所以随便挑第一个活跃的 crtc 就行 */
   for (int c = 0; c < rp->numCrtcs; c++) {
     RRCrtcPtr crtc;
 

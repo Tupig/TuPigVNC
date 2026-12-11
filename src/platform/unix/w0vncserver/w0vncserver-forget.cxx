@@ -30,7 +30,7 @@
 #include <core/Configuration.h>
 #include <core/i18n.h>
 
-// Sync with RemoteDesktop.cxx
+// 和 RemoteDesktop.cxx 保持一致
 static const char* RESTORE_TOKEN_FILENAME =  "restoretoken";
 
 char* programName = nullptr;

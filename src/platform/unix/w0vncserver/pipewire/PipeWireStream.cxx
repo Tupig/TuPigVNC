@@ -91,8 +91,8 @@ PipeWireStream::~PipeWireStream()
 {
   active = false;
   pw_stream_disconnect(stream);
-  // Iterate the loop once after disconnect to ensure proper cleanup.
-  // Without this, we saw issues when re-initializing PipeWire
+  // 断开之后把循环再跑一遍，确保清理干净。
+  // 不这么做的话，重新初始化 PipeWire 时会出问题
   pw_loop_iterate(source->getLoop(), 0);
 
   pw_stream_destroy(stream);
@@ -126,7 +126,7 @@ void PipeWireStream::start(int nodeId)
 
   pw_stream_add_listener(stream, &streamListener, &streamEventsHandler, this);
 
-  // FIXME: This is a bit ugly
+  // FIXME: 这里有点丑
   spa_rectangle defaultVideoSize{1280,720};
   spa_rectangle minVideoSize{1,1};
   spa_rectangle maxVideoSize{4096,4096};
@@ -168,8 +168,8 @@ void PipeWireStream::handleStreamStateChanged(enum pw_stream_state old,
     stopped();
     return;
   case PW_STREAM_STATE_PAUSED:
-    // This can happen if the compositor shuts down the session, e.g.
-    // a user logs out.
+    // 合成器关掉会话时会出现这种情况，比如
+    // 用户注销了。
     if (old == PW_STREAM_STATE_STREAMING)
       stopped();
     break;
@@ -303,7 +303,7 @@ void PipeWireStream::handleProcess()
                                                        SPA_META_Header,
                                                        sizeof(*header));
 
-  // Frame is corrupted and does not contain any valid data
+  // 帧已损坏，里面没有任何有效数据
   if (header && header->flags & SPA_META_HEADER_FLAG_CORRUPTED) {
     vlog.debug("Skipping corrupted frame");
     pw_stream_queue_buffer(stream, buffer);

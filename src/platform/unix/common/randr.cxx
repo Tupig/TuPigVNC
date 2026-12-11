@@ -43,7 +43,7 @@ static int ResizeScreen(bool dryrun, int fb_width, int fb_height,
   vlog.debug("Resizing screen framebuffer to %dx%d", fb_width, fb_height);
 
   /*
-   * Disable outputs which are larger than the target size
+  // 把比目标尺寸大的输出都禁用掉
    */
   for (int i = 0;i < vncRandRGetOutputCount();i++) {
     int x, y, width, height;
@@ -53,8 +53,8 @@ static int ResizeScreen(bool dryrun, int fb_width, int fb_height,
         vlog.debug("Temporarily disabling output '%s'", name);
         free(name);
         if (!dryrun) {
-          /* Currently ignoring errors */
-          /* FIXME: Save output rotation and restore when configuring output */
+  // 目前先忽略错误
+  // FIXME: 保存输出的旋转角度，配置输出时再恢复
           vncRandRDisableOutput(i);
           disabledOutputs->insert(vncRandRGetOutputId(i));
         }
@@ -72,7 +72,7 @@ static int ResizeScreen(bool dryrun, int fb_width, int fb_height,
 }
 
 
-/* Return output index of preferred output, -1 on failure */
+// 返回首选输出的索引，失败返回 -1
 int getPreferredScreenOutput(OutputIdMap *outputIdMap,
                              const std::set<unsigned int>& disabledOutputs)
 {
@@ -89,12 +89,12 @@ int getPreferredScreenOutput(OutputIdMap *outputIdMap,
       continue;
     }
 
-    /* Can it be used? */
+  // 能用吗？
     if (!vncRandRIsOutputUsable(i)) {
       continue;
     }
 
-    /* Temporarily disabled? */
+  // 临时禁用了？
     if (disabledOutputs.count(output)) {
       if (firstDisabled == -1) firstDisabled = i;
     }
@@ -139,7 +139,7 @@ rfb::ScreenSet computeScreenLayout(OutputIdMap *outputIdMap)
 
     outputId = vncRandRGetOutputId(i);
 
-    /* Known output? */
+    // 认识的输出？
     if (outputIdMap->count(outputId) == 1)
       newIdMap[outputId] = (*outputIdMap)[outputId];
     else {
@@ -164,12 +164,11 @@ rfb::ScreenSet computeScreenLayout(OutputIdMap *outputIdMap)
     }
   }
 
-  /* Only keep the entries that are currently active */
+  // 只保留当前活跃的条目
   *outputIdMap = newIdMap;
 
   /*
-   * Make sure we have something to display. Hopefully it's just temporary
-   * that we have no active outputs...
+  // 确保有东西可显示。没有活跃输出应该只是暂时的……
    */
   if (layout.num_screens() == 0)
     layout.add_screen(rfb::Screen(0, 0, 0, vncGetScreenWidth(),
@@ -185,16 +184,16 @@ static unsigned int _setScreenLayout(bool dryrun,
   int ret;
   int availableOutputs;
   std::set<unsigned int> disabledOutputs;
-  /* Printing errors in the dryrun pass might be confusing */
+  // dryrun 那一趟里打错误信息可能会让人困惑
   const bool logErrors = !dryrun || vlog.getLevel() >= vlog.LEVEL_DEBUG;
 
-  // RandR support?
+  // 支持 RandR 吗？
   if (vncRandRGetOutputCount() == 0)
     return rfb::resultProhibited;
 
   /*
-   * First check that we don't have any active clone modes. That's just
-   * too messy to deal with.
+  // 先检查有没有活跃的克隆模式。那玩意儿太乱了，
+  // 我们处理不了。
    */
   if (vncRandRHasOutputClones()) {
     if (logErrors) {
@@ -204,10 +203,10 @@ static unsigned int _setScreenLayout(bool dryrun,
     return rfb::resultInvalid;
   }
 
-  /* Next count how many useful outputs we have... */
+  // 接下来数数有多少个有用的输出……
   availableOutputs = vncRandRGetAvailableOutputs();
 
-  /* Try to create more outputs if needed... (only works on Xvnc) */
+  // 需要的话试着多建几个输出……（只在 Xvnc 上有效）
   if (layout.num_screens() > availableOutputs) {
     vlog.debug("Insufficient screens. Need to create %d more.",
                layout.num_screens() - availableOutputs);
@@ -230,7 +229,7 @@ static unsigned int _setScreenLayout(bool dryrun,
     }
   }
 
-  /* First we might need to resize the screen */
+  // 可能得先改屏幕尺寸
   if ((fb_width != vncGetScreenWidth()) ||
       (fb_height != vncGetScreenHeight())) {
     ret = ResizeScreen(dryrun, fb_width, fb_height, &disabledOutputs);
@@ -243,7 +242,7 @@ static unsigned int _setScreenLayout(bool dryrun,
     }
   }
 
-  /* Next, reconfigure all known outputs */
+  // 接下来重新配置所有已知输出
   for (int i = 0;i < vncRandRGetOutputCount();i++) {
     unsigned int output;
     char *name_;
@@ -259,7 +258,7 @@ static unsigned int _setScreenLayout(bool dryrun,
     if (outputIdMap->count(output) == 0)
       continue;
 
-    /* Find the corresponding screen... */
+  // 找到对应的屏幕……
     for (iter = layout.begin();iter != layout.end();++iter) {
       if (iter->id == (*outputIdMap)[output])
         break;
@@ -271,7 +270,7 @@ static unsigned int _setScreenLayout(bool dryrun,
       continue;
     }
 
-    /* Probably not needed, but let's be safe */
+  // 大概用不着，但保险起见
     if (!vncRandRIsOutputUsable(i)) {
       if (logErrors)
         vlog.error(_("The required output '%s' is not usable"),
@@ -279,7 +278,7 @@ static unsigned int _setScreenLayout(bool dryrun,
       return rfb::resultInvalid;
     }
 
-    /* Possible mode? */
+    // 可能是模式？
     if (!vncRandRCheckOutputMode(i, iter->dimensions.width(),
                                  iter->dimensions.height())) {
       if (logErrors)
@@ -297,7 +296,7 @@ static unsigned int _setScreenLayout(bool dryrun,
     if (dryrun)
       continue;
 
-    /* Reconfigure new mode and position */
+  // 重新配置新的模式和位置
     ret = vncRandRReconfigureOutput(i,
                                     iter->dimensions.tl.x,
                                     iter->dimensions.tl.y,
@@ -314,7 +313,7 @@ static unsigned int _setScreenLayout(bool dryrun,
     }
   }
 
-  /* Allocate new outputs for new screens */
+  // 给新屏幕分配新输出
   rfb::ScreenSet::const_iterator iter;
   for (iter = layout.begin();iter != layout.end();++iter) {
     OutputIdMap::const_iterator oi;
@@ -323,7 +322,7 @@ static unsigned int _setScreenLayout(bool dryrun,
     std::string name;
     int i;
 
-    /* Does this screen have an output already? */
+  // 这块屏幕已经有输出了吗？
     for (oi = outputIdMap->begin();oi != outputIdMap->end();++oi) {
       if (oi->second == iter->id)
         break;
@@ -332,10 +331,10 @@ static unsigned int _setScreenLayout(bool dryrun,
     if (oi != outputIdMap->end())
       continue;
 
-    /* Find an unused output */
+  // 找一个没用过的输出
     i = getPreferredScreenOutput(outputIdMap, disabledOutputs);
 
-    /* Shouldn't happen */
+  // 不该发生
     if (i == -1) {
       if (logErrors)
         vlog.error(_("Cannot find an available output for new screen layout"));
@@ -346,13 +345,12 @@ static unsigned int _setScreenLayout(bool dryrun,
     free(name_);
 
     /*
-     * Make sure we already have an entry for this, or
-     * computeScreenLayout() will think it is a brand new output and
-     * assign it a random id.
+  // 确保已经有这个的条目了，否则 computeScreenLayout() 会
+  // 以为这是个全新的输出，给它分配一个随机 id。
      */
     (*outputIdMap)[output] = iter->id;
 
-    /* Probably not needed, but let's be safe */
+  // 大概用不着，但保险起见
     if (!vncRandRIsOutputUsable(i)) {
       if (logErrors)
         vlog.error(_("The required output '%s' is not usable"),
@@ -360,7 +358,7 @@ static unsigned int _setScreenLayout(bool dryrun,
       return rfb::resultInvalid;
     }
 
-    /* Possible mode? */
+    // 可能是模式？
     if (!vncRandRCheckOutputMode(i, iter->dimensions.width(),
                                  iter->dimensions.height())) {
       if (logErrors)
@@ -378,7 +376,7 @@ static unsigned int _setScreenLayout(bool dryrun,
     if (dryrun)
       continue;
 
-    /* Reconfigure new mode and position */
+  // 重新配置新的模式和位置
     ret = vncRandRReconfigureOutput(i,
                                     iter->dimensions.tl.x,
                                     iter->dimensions.tl.y,
@@ -395,7 +393,7 @@ static unsigned int _setScreenLayout(bool dryrun,
     }
   }
 
-  /* Turn off unused outputs */
+  // 把没用到的输出关掉
   for (int i = 0;i < vncRandRGetOutputCount();i++) {
     unsigned int output = vncRandRGetOutputId(i);
 
@@ -407,7 +405,7 @@ static unsigned int _setScreenLayout(bool dryrun,
     if (!vncRandRIsOutputEnabled(i))
       continue;
 
-    /* Disable and move on... */
+    // 禁用掉，继续
     ret = vncRandRDisableOutput(i);
     char *name = vncRandRGetOutputName(i);
     if (ret) {
@@ -423,9 +421,9 @@ static unsigned int _setScreenLayout(bool dryrun,
   }
 
   /*
-   * Update timestamp for when screen layout was last changed.
-   * This is normally done in the X11 request handlers, which is
-   * why we have to deal with it manually here.
+  // 更新「屏幕布局上次变化」的时间戳。
+  // 这本来是在 X11 请求处理函数里做的，
+  // 所以这儿得手工处理一下。
    */
   vncRandRUpdateSetTime();
 

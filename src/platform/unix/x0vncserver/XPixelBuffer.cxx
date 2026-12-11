@@ -43,7 +43,7 @@ XPixelBuffer::XPixelBuffer(Display *dpy, ImageFactory &factory,
     m_offsetLeft(rect.tl.x),
     m_offsetTop(rect.tl.y)
 {
-  // Fill in the PixelFormat structure of the parent class.
+  // 填好父类的 PixelFormat 结构体。
   format = rfb::PixelFormat(m_image->xim->bits_per_pixel,
                             m_image->xim->depth,
                             (m_image->xim->byte_order == MSBFirst),
@@ -55,14 +55,14 @@ XPixelBuffer::XPixelBuffer(Display *dpy, ImageFactory &factory,
                             ffs(m_image->xim->green_mask) - 1,
                             ffs(m_image->xim->blue_mask) - 1);
 
-  // Set up the remaining data of the parent class.
+  // 把父类剩下的数据也设好。
   setBuffer(rect.width(), rect.height(), (uint8_t *)m_image->xim->data,
             m_image->xim->bytes_per_line * 8 / m_image->xim->bits_per_pixel);
 
-  // Get initial screen image from the X display.
+  // 从 X display 抓初始屏幕图像。
   m_image->get(DefaultRootWindow(m_dpy), m_offsetLeft, m_offsetTop);
 
-  // PollingManager will detect changed pixels.
+  // 改变的像素由 PollingManager 检测。
   m_poller = new PollingManager(dpy, getImage(), factory,
                                 m_offsetLeft, m_offsetTop);
 }

@@ -29,7 +29,7 @@
 #include "i18n.h"
 #include "RFBGlue.h"
 
-/* This is a C header, so safe to include */
+// 这是个 C 头文件，所以可以放心包含
 #include <rfb/KeysymStr.h>
 
 #include "inputstr.h"
@@ -79,15 +79,12 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down);
 #define LOG_INFO(...) vncLogInfo(LOG_NAME, __VA_ARGS__)
 #define LOG_DEBUG(...) vncLogDebug(LOG_NAME, __VA_ARGS__)
 
-/*
- * Init input device.
- * This has to be called after core pointer/keyboard
- * initialization which unfortunately is after extensions
- * initialization (which means we cannot call it in
- * vncExtensionInit(). Check InitExtensions(),
- * InitCoreDevices() and InitInput() calls in dix/main.c.
- * Instead we call it from XserverDesktop at an appropriate
- * time.
+/* 初始化输入设备。
+ * 这必须在核心指针/键盘初始化之后调，而核心指针/键盘初始化又
+ * 不幸地排在扩展初始化之后（也就是说我们不能在 vncExtensionInit()
+ * 里调）。看看 dix/main.c 里对 InitExtensions()、InitCoreDevices()
+ * 和 InitInput() 的调用顺序。所以我们改成在 XserverDesktop 里
+ * 合适的时候调。
  */
 void vncInitInputDevice(void)
 {
@@ -98,9 +95,8 @@ void vncInitInputDevice(void)
 		return;
 
 	/*
-	 * On Linux we try to provide the same key codes as Xorg with
-	 * the evdev driver. On other platforms we mimic the older
-	 * Xorg KBD driver.
+// Linux 上我们尽量给出跟 Xorg 的 evdev 驱动一样的键码。
+// 别的平台上就模仿老的 Xorg KBD 驱动。
 	 */
 #ifdef __linux__
 	codeMap = code_map_qnum_to_xorgevdev;
@@ -178,7 +174,7 @@ void vncGetPointerPos(int *x, int *y)
 
 		miPointerGetPosition(vncPointerDev, &cursorPosX, &cursorPosY);
 
-		/* Pointer coordinates are screen relative */
+  // 指针坐标是相对屏幕的
 		ptrScreen = miPointerGetScreen(vncPointerDev);
 		cursorPosX += ptrScreen->x;
 		cursorPosY += ptrScreen->y;
@@ -194,8 +190,7 @@ static int vncPointerProc(DeviceIntPtr pDevice, int onoff)
 	DevicePtr pDev = (DevicePtr)pDevice;
 	int i;
 	/*
-	 * NOTE: map[] array is one element longer than btn_labels[] array. This
-	 * is not a bug.
+	 * 注意：map[] 数组比 btn_labels[] 数组多一个元素。这**不是** bug。
 	 */
 	Atom btn_labels[BUTTONS];
 	Atom axes_labels[2];
@@ -214,18 +209,14 @@ static int vncPointerProc(DeviceIntPtr pDevice, int onoff)
 		btn_labels[6] = XIGetKnownProperty(BTN_LABEL_PROP_BTN_HWHEEL_RIGHT);
 
 		/*
-		 * The labels BTN_LABEL_PROP_BTN_SIDE and BTN_LABEL_PROP_BTN_EXTRA
-		 * represent the side buttons on mice that are typically used to
-		 * navigate back/forward respectively in web browsers.
+		 * BTN_LABEL_PROP_BTN_SIDE 和 BTN_LABEL_PROP_BTN_EXTRA 这两个
+		 * 标签代表鼠标上的侧键，通常分别用来在浏览器里前进/后退。
 		 *
-		 * In X11, these labels are mapped to the BTN_SIDE and BTN_EXTRA
-		 * input codes, which are mapped in the Linux HID driver. These
-		 * are not to be confused with the BTN_FORWARD and BTN_BACK input
-		 * codes, which some applications also use for back/forward
-		 * navigation.
+		 * X11 里这两个标签映射到 BTN_SIDE 和 BTN_EXTRA 输入码，
+		 * 它们由 Linux HID 驱动映射。别跟 BTN_FORWARD 和 BTN_BACK
+		 * 输入码搞混了——有些应用也用后者做前进/后退。
 		 *
-		 * It seems like most mice have their side buttons mapped to
-		 * BTN_SIDE and BTN_EXTRA.
+		 * 大多数鼠标的侧键似乎都映射到 BTN_SIDE 和 BTN_EXTRA。
 		 */
 		btn_labels[7] = XIGetKnownProperty(BTN_LABEL_PROP_BTN_SIDE);
 		btn_labels[8] = XIGetKnownProperty(BTN_LABEL_PROP_BTN_EXTRA);
@@ -299,19 +290,18 @@ static inline void pressKey(DeviceIntPtr dev, int kc, Bool down, const char *msg
 }
 
 /*
- * vncKeyboardEvent() - add X11 events for the given RFB key event
+// vncKeyboardEvent() - 为给定的 RFB 按键事件加上 X11 事件
  */
 void vncKeyboardEvent(KeySym keysym, unsigned xtcode, int down)
 {
-	/* Simple case: the client has specified the key */
+	// 简单情况：客户端已经指定了键
 	if (xtcode && xtcode < codeMapLen) {
 		int keycode;
 
 		keycode = codeMap[xtcode];
 		if (!keycode) {
 			/*
-			 * Figure something out based on keysym if we
-			 * cannot find a mapping.
+		// 找不到映射的话，就根据 keysym 反推一个
 			 */
 			if (keysym)
 				vncKeysymKeyboardEvent(keysym, down);
@@ -319,8 +309,8 @@ void vncKeyboardEvent(KeySym keysym, unsigned xtcode, int down)
 		}
 
 		/*
-		 * We update the state table in case we get a mix of
-		 * events with and without key codes.
+		// 更新状态表，以防收到「带键码」和「不带键码」
+		// 混着来的事件
 		 */
 		if (down)
 			pressedKeys[keycode] = keysym;
@@ -333,14 +323,14 @@ void vncKeyboardEvent(KeySym keysym, unsigned xtcode, int down)
 	}
 
 	/*
-	 * Advanced case: We have to figure out a sequence of keys that
-	 *                result in the given keysym
+	// 复杂情况：得算出一串按键序列，
+	// 使得结果是给定的 keysym
 	 */
 	if (keysym)
 		vncKeysymKeyboardEvent(keysym, down);
 }
 
-/* altKeysym is a table of alternative keysyms which have the same meaning. */
+// altKeysym 是一张「含义相同的备选 keysym」表。
 
 static struct altKeysym_t {
 	KeySym a, b;
@@ -390,12 +380,10 @@ static struct altKeysym_t {
 };
 
 /*
- * vncKeysymKeyboardEvent() - work out the best keycode corresponding
- * to the keysym sent by the viewer. This is basically impossible in
- * the general case, but we make a best effort by assuming that all
- * useful keysyms can be reached using just the Shift and
- * Level 3 (AltGr) modifiers. For core keyboards this is basically
- * always true, and should be true for most sane, western XKB layouts.
+// vncKeysymKeyboardEvent() - 算出跟查看器发来的 keysym 对应的
+// 最佳键码。一般情况下这基本不可能，但我们尽量努力：假定所有有用
+// 的 keysym 都能靠 Shift 和 Level 3（AltGr）修饰键打出来。对核心
+// 键盘来说这基本永远成立，对大多数正常的西文 XKB 布局也应该成立。
  */
 static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 {
@@ -409,8 +397,7 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 	size_t shift_release_count, level_three_release_count;
 
 	/*
-	 * Release events must match the press event, so look up what
-	 * keycode we sent for the press.
+	// 松开事件必须跟按下事件配对，所以查一下按下时发的是哪个键码。
 	 */
 	if (!down) {
 		for (i = 0;i < 256;i++) {
@@ -423,30 +410,27 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 		}
 
 		/*
-		 * This can happen quite often as we ignore some
-		 * key presses.
+	// 我们忽略一些按键，所以这种情况会经常出现。
 		 */
 		LOG_DEBUG("Unexpected release of keysym XK_%s (0x%04x)",
                           KeySymName(keysym), keysym);
 		return;
 	}
 
-	/* 
-	 * Since we are checking the current state to determine if we need
-	 * to fake modifiers, we must make sure that everything put on the
-	 * input queue is processed before we start. Otherwise, shift may be
-	 * stuck down.
-	 */ 
+	/*
+	 * 因为我们靠当前状态来判断要不要假造修饰键，所以开干之前
+	 * 得确保输入队列上的东西都处理完了。否则 shift 可能还
+	 * 卡在按下状态。
+	 */
 	mieqProcessInputEvents();
-
 	state = vncGetKeyboardState();
 
 	keycode = vncKeysymToKeycode(keysym, state, &new_state);
 
 	/*
-	 * Shift+Alt is often mapped to Meta, so try that rather than
-	 * allocating a new entry, faking shift, or using the dummy
-	 * key entries that many layouts have.
+	// Shift+Alt 经常映射到 Meta，所以优先试这个，
+	// 而不是新分配一个条目、假造 shift、或者用很多布局
+	// 都有的哑键条目。
 	 */
 	if ((state & ShiftMask) &&
 	    ((keysym == XK_Alt_L) || (keysym == XK_Alt_R))) {
@@ -467,7 +451,7 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 		}
 	}
 
-	/* Try some equivalent keysyms if we couldn't find a perfect match */
+	// 找不到完全匹配的话，试试含义等价的 keysym
 	if (keycode == 0) {
 		for (i = 0;i < sizeof(altKeysym)/sizeof(altKeysym[0]);i++) {
 			KeySym altsym;
@@ -485,7 +469,7 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 		}
 	}
 
-	/* No matches. Will have to add a new entry... */
+		// 一个都不匹配。那就只能新加一个条目了……
 	if (keycode == 0) {
 		keycode = vncAddKeysym(keysym, state);
 		if (keycode == 0) {
@@ -498,9 +482,8 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 		          KeySymName(keysym), keysym, keycode);
 
 		/*
-		 * The state given to addKeysym() is just a hint and
-		 * the actual result might still require some state
-		 * changes.
+		 * 给 addKeysym() 的状态只是个提示，
+		 * 实际结果可能还需要做一些状态切换。
 		 */
 		keycode = vncKeysymToKeycode(keysym, state, &new_state);
 		if (keycode == 0) {
@@ -511,15 +494,13 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 	}
 
 	/*
-	 * X11 generally lets shift toggle the keys on the numeric pad
-	 * the same way NumLock does. This is however not the case on
-	 * other systems like Windows. As a result, some applications
-	 * get confused when we do a fake shift to get the same effect
-	 * that having NumLock active would produce.
+	 * X11 一般允许 shift 像 NumLock 那样切换小键盘上的键。
+	 * 但别的系统（比如 Windows）不是这样。结果就是，当我们假造
+	 * 一个 shift 去模拟「NumLock 开着」的效果时，有些应用会犯迷糊。
 	 *
-	 * Not all clients have proper NumLock synchronisation (so we
-	 * can avoid faking shift) so we try to avoid the fake shifts
-	 * if we can use an alternative keysym.
+	 * 不是所有客户端都做了正确的 NumLock 同步（所以我们本来可以
+	 * 避免假造 shift），所以只要能用备选 keysym，我们就尽量避开
+	 * 假造 shift。
 	 */
 	if (((state & ShiftMask) != (new_state & ShiftMask)) &&
 	    vncGetAvoidShiftNumLock() && vncIsAffectedByNumLock(keycode)) {
@@ -559,24 +540,23 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 	}
 
 	/*
-	 * "Shifted Tab" is a bit of a mess. Some systems have varying,
-	 * special keysyms for this symbol. VNC mandates that clients
-	 * should always send the plain XK_Tab keysym and the server
-	 * should deduce the meaning based on current Shift state.
-	 * To comply with this, we will find the keycode that sends
-	 * XK_Tab, and make sure that Shift isn't cleared. This can
-	 * possibly result in a different keysym than XK_Tab, but that
-	 * is the desired behaviour.
+	/*
+	 * 「Shifted Tab」这事儿挺乱。有些系统给这个符号用了各种
+	 * 特殊的 keysym。VNC 规定客户端永远只发普通的 XK_Tab，服务端
+	 * 根据当前 Shift 状态自己推断含义。
+	 * 为了符合这个规定，我们找出「发 XK_Tab」的键码，并确保
+	 * Shift 没被清掉。这可能导致最终发出去的 keysym 不是 XK_Tab，
+	 * 但这正是我们想要的行为。
 	 *
-	 * Note: We never get ISO_Left_Tab here because it's already
-	 *       been translated in VNCSConnectionST.
+	 * 注意：这儿永远拿不到 ISO_Left_Tab，因为它已经在
+	 * VNCSConnectionST 里被翻译过了。
 	 */
 	if (keysym == XK_Tab && (state & ShiftMask))
 		new_state |= ShiftMask;
 
 	/*
-	 * We need a bigger state change than just shift,
-	 * so we need to know what the mask is for level 3 shifts.
+	// 这里需要比 shift 更大的状态变化，
+	// 所以得知道 level 3 shift 对应的掩码是什么。
 	 */
 	if ((new_state & ~ShiftMask) != (state & ~ShiftMask))
 		level_three_mask = vncGetLevelThreeMask();
@@ -586,7 +566,7 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 	shift_press = level_three_press = 0;
 	shift_release_count = level_three_release_count = 0;
 
-	/* Need a fake press or release of shift? */
+	// 需要假造一次 shift 的按下或松开？
 	if (!(state & ShiftMask) && (new_state & ShiftMask)) {
 		shift_press = vncPressShift();
 		if (shift_press == 0) {
@@ -607,7 +587,7 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 			pressKey(vncKeyboardDev, shift_release[i], FALSE, "temp shift");
 	}
 
-	/* Need a fake press or release of level three shift? */
+	// 需要假造一次 level 3 shift 的按下或松开？
 	if (!(state & level_three_mask) && (new_state & level_three_mask)) {
 		level_three_press = vncPressLevelThree();
 		if (level_three_press == 0) {
@@ -628,13 +608,13 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 			pressKey(vncKeyboardDev, level_three_release[i], FALSE, "temp level 3 shift");
 	}
 
-	/* Now press the actual key */
+	// 现在按真正的键
 	pressKey(vncKeyboardDev, keycode, TRUE, "keycode");
 
 	if(down)
 		vncOnKeyUsed(keycode);
 
-	/* And store the mapping so that we can do a proper release later */
+	// 把映射存下来，这样以后能正确松开
 	for (i = 0;i < 256;i++) {
 		if (i == keycode)
 			continue;
@@ -647,7 +627,7 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 
 	pressedKeys[keycode] = keysym;
 
-	/* Undo any fake level three shift */
+	// 撤销假造的 level 3 shift
 	if (level_three_press != 0)
 		pressKey(vncKeyboardDev, level_three_press, FALSE, "temp level 3 shift");
 	else if (level_three_release_count != 0) {
@@ -655,7 +635,7 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 			pressKey(vncKeyboardDev, level_three_release[i], TRUE, "temp level 3 shift");
 	}
 
-	/* Undo any fake shift */
+	// 撤销假造的 shift
 	if (shift_press != 0)
 		pressKey(vncKeyboardDev, shift_press, FALSE, "temp shift");
 	else if (shift_release_count != 0) {
@@ -664,11 +644,10 @@ static void vncKeysymKeyboardEvent(KeySym keysym, int down)
 	}
 
 	/*
-	 * When faking a modifier we are putting a keycode (which can
-	 * currently activate the desired modifier) on the input
-	 * queue. A future modmap change can change the mapping so
-	 * that this keycode means something else entirely. Guard
-	 * against this by processing the queue now.
+	/*
+	 * 假造修饰键时，我们是往输入队列里塞了一个键码（这个键码
+	 * 当前能激活想要的修饰键）。以后改了 modmap 可能让这个键码
+	 * 变成别的意思。所以现在就处理掉队列，防着这一点。
 	 */
 	mieqProcessInputEvents();
 }

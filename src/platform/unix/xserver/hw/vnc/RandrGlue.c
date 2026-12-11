@@ -66,7 +66,7 @@ int vncRandRResizeScreen(int width, int height)
   ScreenPtr pScreen = screenInfo.screens[scrIdx];
   int dpi, mwidth, mheight;
 
-  /* Keep the DPI specified at start */
+  /* 保持启动时指定的 DPI 不变 */
   dpi = monitorResolution ? monitorResolution : 96;
   mwidth = width * 254 / dpi / 10;
   mheight = height * 254 / dpi / 10;
@@ -111,9 +111,9 @@ int vncRandRGetAvailableOutputs(void)
     return 0;
 
   /*
-   * This gets slightly complicated because we might need to hook a CRTC
-   * up to the output, but also check that we don't try to use the same
-   * CRTC for multiple outputs.
+   * 这里稍微有点复杂，因为我们可能得把一个 CRTC
+   * 接到输出上，同时还要确认不会把同一个
+   * CRTC 用于多个输出。
    */
   availableOutputs = 0;
   numUsed = 0;
@@ -180,7 +180,7 @@ int vncRandRIsOutputUsable(int outputIdx)
   if (output->crtc != NULL)
     return 1;
 
-  /* Any unused CRTCs? */
+  /* 有闲置的 CRTC 吗？ */
   for (i = 0;i < output->numCrtcs;i++) {
     if (output->crtcs[i]->numOutputs == 0)
       return 1;
@@ -251,7 +251,7 @@ int vncRandRDisableOutput(int outputIdx)
   if (crtc == NULL)
     return 1;
 
-  /* Remove this output from the CRTC configuration */
+  /* 把这个输出从 CRTC 配置里去掉 */
   outputs = malloc(crtc->numOutputs * sizeof(RROutputPtr));
   if (!outputs) {
     return 0;
@@ -322,7 +322,7 @@ int vncRandRReconfigureOutput(int outputIdx, int x, int y,
   output = rp->outputs[outputIdx];
   crtc = output->crtc;
 
-  /* Need a CRTC? */
+  /* 需要一个 CRTC？ */
   if (crtc == NULL) {
     for (i = 0;i < output->numCrtcs;i++) {
       if (output->crtcs[i]->numOutputs != 0)
@@ -332,12 +332,12 @@ int vncRandRReconfigureOutput(int outputIdx, int x, int y,
       break;
     }
 
-    /* Couldn't find one... */
+    /* 一个都找不到…… */
     if (crtc == NULL)
       return 0;
   }
 
-  /* Make sure we have the mode we want */
+  /* 确认我们拿到了想要的模式 */
   mode = vncRandRGetMatchingMode(outputIdx, width, height);
   if (mode == NULL) {
     mode = vncRandRCreateMode(output, width, height);
@@ -348,7 +348,7 @@ int vncRandRReconfigureOutput(int outputIdx, int x, int y,
   if (mode == NULL)
     return 0;
 
-  /* Reconfigure new mode and position */
+  /* 按新模式和新位置重新配置 */
   return RRCrtcSet(crtc, mode, x, y, crtc->rotation, 1, &output);
 }
 

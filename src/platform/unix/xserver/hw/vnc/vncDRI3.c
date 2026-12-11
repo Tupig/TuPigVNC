@@ -97,7 +97,7 @@ static int vncDRI3Open(ScreenPtr screen, RRProviderPtr provider,
 #endif
 }
 
-/* Taken from glamor */
+/* 抄自 glamor */
 #ifdef HAVE_GBM
 static uint32_t gbm_format_for_depth(CARD8 depth)
 {
@@ -213,7 +213,7 @@ static int vncFdFromPixmap(ScreenPtr screen, PixmapPtr pixmap,
   }
 
   if (pixmapPriv->bo == NULL) {
-    /* GBM_BO_USE_LINEAR ? */
+    /* GBM_BO_USE_LINEAR 呢？ */
     pixmapPriv->bo = gbm_bo_create(screenPriv->device,
                                    pixmap->drawable.width,
                                    pixmap->drawable.height,
@@ -231,7 +231,7 @@ static int vncFdFromPixmap(ScreenPtr screen, PixmapPtr pixmap,
       return -1;
     }
 
-    /* Force re-validation of any gc:s */
+    /* 强制让所有 gc 重新校验 */
     pixmap->drawable.serialNumber = NEXT_SERIAL_NUMBER;
     WalkTree(screen, vncDRI3FdFromPixmapVisitWindow, pixmap);
   }
@@ -313,12 +313,12 @@ Bool vncDRI3SyncPixmapToGPU(PixmapPtr pixmap)
 
   assert(bo_bpp == pixmap_bpp);
 
-  /* Try accelerated copy first */
+  /* 先试加速拷贝 */
   ret = pixman_blt((uint32_t*)pixmap_data, (uint32_t*)bo_data,
                    pixmap_stride, bo_stride / (bo_bpp/8),
                    pixmap_bpp, bo_bpp, 0, 0, 0, 0, width, height);
   if (!ret) {
-    /* Fall back to slow pure C version */
+    /* 退回到纯 C 的慢速版本 */
     fbBlt(pixmap_data, pixmap_stride, 0,
           bo_data, bo_stride / (bo_bpp/8), 0,
           width * bo_bpp, height,
@@ -374,12 +374,12 @@ Bool vncDRI3SyncPixmapFromGPU(PixmapPtr pixmap)
 
   assert(bo_bpp == pixmap_bpp);
 
-  /* Try accelerated copy first */
+  /* 先试加速拷贝 */
   ret = pixman_blt((uint32_t*)bo_data, (uint32_t*)pixmap_data,
                    bo_stride / (bo_bpp/8), pixmap_stride,
                    bo_bpp, pixmap_bpp, 0, 0, 0, 0, width, height);
   if (!ret) {
-    /* Fall back to slow pure C version */
+    /* 退回到纯 C 的慢速版本 */
     fbBlt(bo_data, bo_stride / (bo_bpp/8), 0,
           pixmap_data, pixmap_stride, 0,
           width * bo_bpp, height,
@@ -448,15 +448,15 @@ Bool vncDRI3Init(ScreenPtr screen)
   vncDRI3ScreenPrivatePtr screenPriv;
 
   /*
-   * We don't queue any gbm operations, so we don't have to do anything
-   * more than simply activate this extension.
+   * 我们没往队列里塞任何 gbm 操作，所以只要
+   * 启用这个扩展就行，不用多做别的。
    */
 #ifdef HAVE_XSHMFENCE
   if (!miSyncShmScreenInit(screen))
     return FALSE;
 #endif
 
-  /* Empty render node is interpreted as disabling DRI3 */
+  /* 渲染节点为空，按关闭 DRI3 处理 */
   if (renderNode[0] == '\0')
     return TRUE;
 

@@ -51,8 +51,8 @@ static bool fatalError = false;
 void fatal_error(const char *error, ...) {
   char exitError[1024];
 
-  // Prioritise the first error we get as that is probably the most
-  // relevant one.
+  // 优先报第一个错误，因为那大概率是
+  // 最相关的那个。
   if (fatalError)
     return;
 
@@ -249,8 +249,8 @@ int main(int argc, char** argv)
   for (network::SocketListener* listener : listeners)
     delete listener;
 
-  // The GDBusConnection is a singleton that we want to close once
-  // before we exit.
+  // GDBusConnection 是单例，我们只想在退出前
+  // 关它一次。
   connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
   if (connection)
     g_dbus_connection_close_sync(connection, nullptr, nullptr);

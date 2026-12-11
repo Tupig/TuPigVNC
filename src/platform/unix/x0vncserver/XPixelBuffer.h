@@ -31,7 +31,7 @@
 namespace rfb { class VNCServer; }
 
 //
-// XPixelBuffer is an Image-based implementation of FullFramePixelBuffer.
+// XPixelBuffer 是基于 Image 的 FullFramePixelBuffer 实现。
 //
 
 class XPixelBuffer : public rfb::FullFramePixelBuffer
@@ -40,13 +40,13 @@ public:
   XPixelBuffer(Display* dpy, ImageFactory& factory, const core::Rect& rect);
   virtual ~XPixelBuffer();
 
-  // Provide access to the underlying Image object.
+  // 提供对底层 Image 对象的访问。
   const Image *getImage() const { return m_image; }
 
-  // Detect changed pixels, notify the server.
+  // 检测变化的像素，通知服务端。
   inline void poll(rfb::VNCServer *server) { m_poller->poll(server); }
 
-  // Override PixelBuffer::grabRegion().
+  // 重写 PixelBuffer::grabRegion()。
   void grabRegion(const core::Region& region) override;
 
 protected:
@@ -57,7 +57,7 @@ protected:
   int m_offsetLeft;
   int m_offsetTop;
 
-  // Copy pixels from the screen to the pixel buffer,
+  // 把像素从屏幕拷到像素缓冲，
   // for the specified rectangular area of the buffer.
   inline void grabRect(const core::Rect& r) {
     m_image->get(DefaultRootWindow(m_dpy),

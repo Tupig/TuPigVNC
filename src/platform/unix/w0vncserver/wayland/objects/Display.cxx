@@ -81,7 +81,7 @@ bool Display::interfaceAvailable(const char* interface)
 
 void Display::roundtrip()
 {
-  // Display errors are fatal, the display can no longer be used
+  // Display 出错就是致命的，这个 display 不能再用了
   if (wl_display_roundtrip(display) < 0) {
     if (wl_display_get_error(display))
       fatal_error(_("Failed to communicate with Wayland server: %s"),

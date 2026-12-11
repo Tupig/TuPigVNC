@@ -169,9 +169,9 @@ void WaylandPixelBuffer::bufferEvent(uint8_t* buffer, core::Region damage,
     }
   }
 
-  // We need to capture our first frame before we know which format
-  // the display is using.
-  // FIXME: Can we query the compositor instead of doing this?
+  // 得先抓到第一帧，才知道显示用的
+  // 是哪种格式。
+  // FIXME: 能不能直接问合成器，而不是这么干？
   if (firstFrame) {
     try {
       format = shmToRfbFormat(shmFormat);
@@ -304,7 +304,7 @@ void WaylandPixelBuffer::syncBuffersTransformed(uint8_t* buffer,
   region.get_rects(&rects);
 
   if (!wasResized) {
-    // Transform the damage rects
+    // 转换损坏矩形
     for (core::Rect &rect : rects) {
       int x;
       int y;
@@ -369,7 +369,7 @@ void WaylandPixelBuffer::syncBuffersTransformed(uint8_t* buffer,
       transformedDamage.assign_union({{dx, dy, dx + dw, dy + dh}});
     }
   } else {
-    // Mark entire screen as dirty when we resize
+    // 尺寸变化时把整个屏幕标成脏
     transformedDamage = getRect();
   }
 

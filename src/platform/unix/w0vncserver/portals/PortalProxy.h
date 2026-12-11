@@ -34,36 +34,36 @@ public:
               const char* interfaceName);
   ~PortalProxy();
 
-  // Call a DBUS method using the proxy. Will call
-  // signalCallback() when a response signal is received. A
-  // requestHandleToken must be set to link the response signal.
-  // signalCallback can be set to nullptr is no response is expected.
-  // Throws an exception if the call fails
+  // 通过代理调用 DBUS 方法。收到响应信号时会
+  // 调用 signalCallback()。必须设置
+  // requestHandleToken 来关联响应信号。
+  // 不期望响应时信号回调可以设成 nullptr。
+  // 调用失败会抛异常
   void call(const char* method, GVariant* parameters,
             const char* requestHandleToken = nullptr,
             std::function<void(GVariant* parameters)>
               signalCallback = nullptr,
             GDBusCallFlags flags = G_DBUS_CALL_FLAGS_NONE);
-  // Subscribe to a DBUS signal. signalCallback() is run whenever
-  // the signal is emitted
+  // 订阅一个 DBUS 信号。信号一发出就
+  // 跑 signalCallback()
   void subscribe(const char* member,
                  std::function<void(GVariant* parameters)>
                    signalCallback);
-  // Unsubscribe from a DBUS signal
+  // 取消订阅 DBUS 信号
   void unsubscribe(uint32_t signalId);
 
-  // Generates a unique request token
+  // 生成一个唯一的请求令牌
   static std::string newToken();
-  // Generates a handle with a unique token
+  // 生成一个带唯一令牌的句柄
   static std::string newHandle();
 
-  // Checks if interfaces are available
+  // 检查接口是否可用
   static bool interfacesAvailable(std::vector<std::string> interfaces);
 
   GDBusProxy* getProxy() const { return proxy; }
 
 private:
-  // Generates a request handle from a token.
+  // 由令牌生成请求句柄。
   std::string newRequestHandle(std::string token);
 
 private:

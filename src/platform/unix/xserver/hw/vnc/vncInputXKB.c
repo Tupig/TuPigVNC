@@ -61,14 +61,13 @@ typedef struct
 } AddedKeySym;
 
 /*
- * If a KeySym recieved from client is not mapped to any KeyCode, it needs to be
- * mapped to an unused KeyCode to generate required key events.
+ * 客户端发来的 KeySym 如果没映射到任何 KeyCode，
+ * 就得把它映射到一个没用过的 KeyCode 上，才能产生需要的按键事件。
  *
- * This list tracks such assignments. A KeyCode from this list can be reused if
- * we run out of unused KeyCodes.
+ * 这张表记着这些分配。没用过的 KeyCode 用光了的话，
+ * 可以复用表里的某个 KeyCode。
  *
- * Items in this list are maintained in LRU order, with most recently used key
- * in front.
+ * 表里按 LRU 顺序维护，最近用过的键排在最前。
  */
 static struct xorg_list addedKeysyms;
 
@@ -76,7 +75,7 @@ static void vncXkbProcessDeviceEvent(int screenNum,
                                      InternalEvent *event,
                                      DeviceIntPtr dev);
 
-/* Stolen from libX11 */
+// 从 libX11 抄来的
 static Bool
 XkbTranslateKeyCode(register XkbDescPtr xkb, KeyCode key,
                     register unsigned int mods, unsigned int *mods_rtrn,
@@ -228,9 +227,8 @@ static unsigned XkbKeyEffectiveGroup(XkbDescPtr xkb, KeyCode key, unsigned int m
 void vncPrepareInputDevices(void)
 {
 	/*
-	 * Not ideal since these callbacks do not stack, but it's the only
-	 * decent way we can reliably catch events for both the slave and
-	 * master device.
+	// 这样不太理想，因为回调不能叠加，但这是我们能可靠地同时
+	// 抓到从设备和主设备事件的唯一像样的办法。
 	 */
 	mieqSetHandler(ET_KeyPress, vncXkbProcessDeviceEvent);
 	mieqSetHandler(ET_KeyRelease, vncXkbProcessDeviceEvent);
@@ -253,7 +251,7 @@ unsigned vncGetLevelThreeMask(void)
 	XkbDescPtr xkb;
 	XkbAction *act;
 
-	/* Group state is still important */
+	// Group 状态仍然很重要
 	state = vncGetKeyboardState();
 	state &= ~0xff;
 
@@ -472,11 +470,11 @@ KeyCode vncKeysymToKeycode(KeySym keysym, unsigned state, unsigned *new_state)
 			continue;
 
 		/*
-		 * Despite every known piece of documentation on
-		 * XkbTranslateKeyCode() stating that mods_rtrn returns
-		 * the unconsumed modifiers, in reality it always
-		 * returns the _potentially consumed_ modifiers.
-		 */
+	/*
+	 * 尽管所有能查到的 XkbTranslateKeyCode() 文档都说
+	 * mods_rtrn 返回的是「没被消费掉的修饰键」，但现实中它总是
+	 * 返回**可能被消费掉的**那些修饰键。
+	 */
 		state_out = state & ~state_out;
 		if (state_out & LockMask)
 			XkbConvertCase(ks, &dummy, &ks);
@@ -485,12 +483,11 @@ KeyCode vncKeysymToKeycode(KeySym keysym, unsigned state, unsigned *new_state)
 			continue;
 
 		/*
-		 * Some keys are never sent by a real keyboard and are
-		 * used in the default layouts as a fallback for
-		 * modifiers. Make sure we use them last as some
-		 * applications can be confused by these normally
-		 * unused keys.
-		 */
+	/*
+	 * 有些键真实键盘永远不会发出来，它们在默认布局里被当成
+	 * 修饰键的兜底。要确保我们最后才用它们，因为有些应用会被
+	 * 这些正常情况下用不到的键搞迷糊。
+	 */
 		for (fakeIdx = 0;
 		     fakeIdx < sizeof(fakeKeys)/sizeof(fakeKeys[0]);
 		     fakeIdx++) {
@@ -506,7 +503,7 @@ KeyCode vncKeysymToKeycode(KeySym keysym, unsigned state, unsigned *new_state)
 		return key;
 	}
 
-	/* Use the fallback key, if one was found */
+	// 找到兜底键的话就用它
 	if (fallback != 0)
 		return fallback;
 
@@ -552,14 +549,14 @@ int vncIsAffectedByNumLock(KeyCode keycode)
 	unsigned group;
 	XkbKeyTypeRec *type;
 
-	/* Group state is still important */
+	// Group 状态仍然很重要
 	state = vncGetKeyboardState();
 	state &= ~0xff;
 
 	/*
-	 * Not sure if hunting for a virtual modifier called "NumLock",
-	 * or following the keysym Num_Lock is the best approach. We
-	 * try the latter.
+	/*
+	 * 不确定「找一个叫 NumLock 的虚拟修饰键」和「跟着 Num_Lock
+	 * 这个 keysym 走」哪种更好。我们试后者。
 	 */
 	numlock_keycode = vncKeysymToKeycode(XK_Num_Lock, state, NULL);
 	if (numlock_keycode == 0)
@@ -600,7 +597,7 @@ static void saveAddedKeysym(KeyCode code, KeySym sym)
 }
 
 /*
- * Keeps the list in LRU order by moving the used key to front of the list.
+	// 保持列表按 LRU 顺序：把刚用过的键挪到最前面。
  */
 void vncOnKeyUsed(KeyCode usedKeycode)
 {
@@ -623,9 +620,9 @@ void vncOnKeyUsed(KeyCode usedKeycode)
 }
 
 /*
- * Returns keycode of oldest item from list of manually added keysyms.
- * The item is removed from the list.
- * Returns 0 if no usable keycode is found.
+	// 从「手工加进去的 keysym 列表」里返回最老那一项的键码。
+	// 该项会被移出列表。
+	// 找不到可用的键码就返回 0。
  */
 static KeyCode getReusableKeycode(XkbDescPtr xkb)
 {
@@ -636,7 +633,7 @@ static KeyCode getReusableKeycode(XkbDescPtr xkb)
 	while (result == 0 && !xorg_list_is_empty(&addedKeysyms)) {
 		last = xorg_list_last_entry(&addedKeysyms, AddedKeySym, entry);
 
-		// Make sure someone else hasn't modified the key
+	// 确保别人没改过这个键
 		if (XkbKeyNumGroups(xkb, last->keycode) > 0 &&
 			XkbKeySymsPtr(xkb, last->keycode)[0] == last->keysym &&
 			(xkb->names == NULL || xkb->names->keys[last->keycode].name[0] == 'T'))
@@ -680,8 +677,9 @@ KeyCode vncAddKeysym(KeySym keysym, unsigned state)
 	XkbSetCauseUnknown(&cause);
 
 	/*
-	 * Tools like xkbcomp get confused if there isn't a name
-	 * assigned to the keycode we're trying to use.
+	/*
+	 * 像 xkbcomp 这类工具，如果我们要用的键码上没有分配名字，
+	 * 就会犯迷糊。
 	 */
 	if (xkb->names && xkb->names->keys) {
 		xkb->names->keys[key].name[0] = 'T';
@@ -694,12 +692,12 @@ KeyCode vncAddKeysym(KeySym keysym, unsigned state)
 		changes.names.num_keys = 1;
 	}
 
-	/* FIXME: Verify that ONE_LEVEL/ALPHABETIC isn't screwed up */
+	// FIXME: 验证一下 ONE_LEVEL/ALPHABETIC 有没有搞坏
 
 	/*
-	 * For keysyms that are affected by Lock, we are better off
-	 * using ALPHABETIC rather than ONE_LEVEL as the latter
-	 * generally cannot produce lower case when Lock is active.
+	/*
+	 * 对那些受 Lock 影响的 keysym，用 ALPHABETIC 比用
+	 * ONE_LEVEL 更好，因为后者在 Lock 激活时一般打不出小写。
 	 */
 	XkbConvertCase(keysym, &lower, &upper);
 	if (upper == lower)
@@ -741,16 +739,17 @@ static void vncXkbProcessDeviceEvent(int screenNum,
 	}
 
 	/*
-	 * We need to bypass AccessX since it is timing sensitive and
-	 * the network can cause fake event delays.
+	/*
+	 * 必须绕过 AccessX，因为它对时序敏感，
+	 * 而网络可能造成假事件延迟。
 	 */
 	ctrls = dev->key->xkbInfo->desc->ctrls;
 	backupctrls = ctrls->enabled_ctrls;
 	ctrls->enabled_ctrls &= ~XkbAllFilteredEventsMask;
 
 	/*
-	 * This flag needs to be set for key repeats to be properly
-	 * respected.
+	/*
+	 * 这个标志必须置上，按键重复才能被正确处理。
 	 */
 	if ((event->device_event.type == ET_KeyPress) &&
 	    key_is_down(dev, event->device_event.detail.key, KEY_PROCESSED))

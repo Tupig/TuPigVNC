@@ -154,21 +154,19 @@ void TXWindow::getColours(Display* dpy, XColor* cols, int nCols)
     return;
   }
 
-  // AllocColor has failed.  This is because the colormap is full.  So the
-  // only thing we can do is use the "shared" pixels in the colormap.  The
-  // code below is designed to work even when the colormap isn't full so is
-  // more complex than it needs to be in this case.  However it would be
-  // useful one day to be able to restrict the number of colours allocated by
-  // an application so I'm leaving it in here.
+  // AllocColor 失败了，因为调色板满了。那眼下
+  // 能做的只有用调色板里「共享」的像素。下面这段
+  // 代码写的时候考虑的是调色板没满也能跑，所以在这个场景下
+  // 显得比需要的复杂。不过将来能限制一个应用分配
+  // 多少颜色是有用的，所以我就留在里面了。
 
-  // For each pixel in the colormap, try to allocate exactly its RGB values.
-  // If this returns a different pixel then it must be a private or
-  // unallocated pixel, so we can't use it.  If it returns us the same pixel
-  // again, it's almost certainly a shared colour, so we can use it (actually
-  // it is possible that it was an unallocated pixel which we've now
-  // allocated - by going through the pixels in reverse order we make this
-  // unlikely except for the lowest unallocated pixel - this works because of
-  // the way the X server allocates new pixels).
+  // 对调色板里的每个像素，试着按它自己的 RGB 值精确分配。
+  // 如果返回的是别的像素，那它要么是私有像素、要么是
+  // 没被分配的像素，不能用。如果返回的还是同一个像素，
+  // 那几乎可以肯定是个共享颜色，能用（实际上也有可能是
+  // 一个没分配、现在被我们占了的像素——倒序遍历像素
+  // 能把这种可能性降到很低，除了编号最小的那个未分配像素——
+  // 这能成立是因为 X 服务端分配新像素的方式）。
 
   int cmapSize = DisplayCells(dpy,DefaultScreen(dpy));
 

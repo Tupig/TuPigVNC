@@ -17,7 +17,7 @@
  */
 
 //
-// PollingScheduler class implementation.
+// PollingScheduler 类的实现。
 //
 
 #ifdef HAVE_CONFIG_H
@@ -70,7 +70,7 @@ void PollingScheduler::newPass()
 
   if (m_initialState) {
 
-    // First polling pass: initialize statistics.
+    // 第一轮轮询：初始化统计。
     m_initialState = false;
     m_ratedDuration = 0;
     m_sleeping = 0;
@@ -86,11 +86,11 @@ void PollingScheduler::newPass()
 
   } else {
 
-    // Stop sleeping if not yet.
+    // 还没睡的话就停止睡觉。
     if (m_sleeping)
       sleepFinished();
 
-    // Update statistics on sleeping time and total pass duration.
+    // 更新睡觉时间和本轮总时长的统计。
     int duration = timeNow.diffFrom(m_passStarted);
 
     int oldest = m_durations[m_idx];
@@ -101,7 +101,7 @@ void PollingScheduler::newPass()
     m_slept[m_idx] = m_sleptThisPass;
     m_sleptSum = m_sleptSum - oldest + m_sleptThisPass;
 
-    // Compute and save the difference between actual and planned time.
+    // 算出实际时间和计划时间之间的差，存下来。
     int newError = duration - m_interval;
     oldest = m_errors[m_idx];
     m_errors[m_idx] = newError;
@@ -109,29 +109,29 @@ void PollingScheduler::newPass()
     m_errorAbsSum = m_errorAbsSum - abs(oldest) + abs(newError);
 
     //
-    // Below is the most important part.
-    // Compute desired duration of the upcoming polling pass.
+    // 下面是重点。
+    // 估算下一轮轮询该持续多久。
     //
 
-    // Estimation based on keeping up constant interval.
+    // 按「保持固定间隔」来估算。
     m_ratedDuration = m_interval - m_errorSum / 2;
 
-    // Estimations based on keeping up desired CPU load.
+    // 按「保持期望的 CPU 占用」来估算。
     int optimalLoadDuration1 = 0;
     int optimalLoadDuration8 = 0;
     int optimalLoadDuration = 0;
 
     if (m_count > 4) {
-      // Estimation 1 (use previous pass statistics).
+      // 估算方法 1（用上一轮的统计）。
       optimalLoadDuration1 =
         ((duration - m_sleptThisPass) * 100 + m_maxload/2) / m_maxload;
 
       if (m_count > 16) {
-        // Estimation 2 (use history of 8 previous passes).
+        // 估算方法 2（用前 8 轮的历史）。
         optimalLoadDuration8 =
           ((m_durationSum - m_sleptSum) * 900 + m_maxload*4) / (m_maxload*8)
           - m_durationSum;
-        // Mix the above two giving more priority to the first.
+        // 把上面两种混起来，偏向第一种。
         optimalLoadDuration =
           (2 * optimalLoadDuration1 + optimalLoadDuration8) / 3;
       } else {
@@ -144,7 +144,7 @@ void PollingScheduler::newPass()
             m_ratedDuration, optimalLoadDuration1, optimalLoadDuration8);
 #endif
 
-    // Choose final estimation.
+    // 选出最终估算值。
     if (m_ratedDuration < optimalLoadDuration) {
       m_ratedDuration = optimalLoadDuration;
     }
@@ -160,10 +160,10 @@ void PollingScheduler::newPass()
     fprintf(stderr, "<final est %3d>\t", m_ratedDuration);
 #endif
 
-    // Update ring buffer indexer (8 elements per each arrays).
+    // 更新环形缓冲的下标（每个数组 8 个元素）。
     m_idx = (m_idx + 1) & 7;
 
-    // Update pass counter.
+    // 更新轮次计数器。
     m_count++;
 
   }
@@ -215,6 +215,6 @@ bool PollingScheduler::goodTimeToPoll() const
   // Average error (per 8 elements in the ring buffer).
   int errorAvg = (m_errorAbsSum + 4) / 8;
 
-  // It's ok to poll earlier if new error is no more than half-average.
+  // 新误差不超过平均值的一半的话，提前轮询也没问题。
   return (millisRemaining() <= errorAvg / 2);
 }

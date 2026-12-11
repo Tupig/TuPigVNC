@@ -37,7 +37,7 @@ void vncGetPointerPos(int *x, int *y);
 
 void vncKeyboardEvent(KeySym keysym, unsigned xtcode, int down);
 
-/* Backend dependent functions below here */
+/* 下面是跟后端有关的部分 */
 
 void vncPrepareInputDevices(void);
 

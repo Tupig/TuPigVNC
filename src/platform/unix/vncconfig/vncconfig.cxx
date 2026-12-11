@@ -17,7 +17,7 @@
  * USA.
  */
 //
-// VNC server configuration utility
+// VNC 服务端配置工具
 //
 
 #ifdef HAVE_CONFIG_H
@@ -134,12 +134,12 @@ public:
     }
   }
 
-  // TXDeleteWindowCallback method
+  // TXDeleteWindowCallback 方法
   void deleteWindow(TXWindow* /*w*/) override {
     exit(1);
   }
 
-  // TXCheckboxCallback method
+  // TXCheckboxCallback 方法
   void checkboxSelect(TXCheckbox* checkbox) override {
     if (checkbox == &acceptClipboard) {
       XVncExtSetParam(dpy, ACCEPT_CUT_TEXT,
@@ -158,7 +158,7 @@ public:
     }
   }
 
-  // QueryResultCallback interface
+  // QueryResultCallback 接口
   void queryApproved() override {
     XVncExtApproveConnect(dpy, queryConnectId, 1);
   }
@@ -214,8 +214,8 @@ int main(int argc, char** argv)
   core::initStdIOLoggers();
   core::LogWriter::setLogParams("*:stderr:30");
 
-  // Process vncconfig's own parameters first, then we process the
-  // other arguments when we have the X display.
+  // 先处理 vncconfig 自己的参数，等拿到 X display
+  // 之后再处理其他参数。
   int i;
   for (i = 1; i < argc;) {
     int ret;
@@ -362,10 +362,10 @@ int main(int argc, char** argv)
       struct timeval tv;
       struct timeval* tvp = nullptr;
 
-      // Process any incoming X events
+      // 处理所有已到达的 X 事件
       TXWindow::handleXEvents(dpy);
       
-      // Process expired timers and get the time until the next one
+      // 触发到点的定时器，并算出到下一个定时器还有多久
       int timeoutMs = core::Timer::checkTimeouts();
       if (timeoutMs >= 0) {
         tv.tv_sec = timeoutMs / 1000;
@@ -373,13 +373,13 @@ int main(int argc, char** argv)
         tvp = &tv;
       }
       
-      // If there are X requests pending then poll, don't wait!
+      // 如果有 X 请求挂着没处理，那就轮询，别干等！
       if (XPending(dpy)) {
         tv.tv_usec = tv.tv_sec = 0;
         tvp = &tv;
       }
       
-      // Wait for X events, VNC traffic, or the next timer expiry
+      // 等 X 事件、VNC 流量，或者下一个定时器到期
       fd_set rfds;
       FD_ZERO(&rfds);
       FD_SET(ConnectionNumber(dpy), &rfds);

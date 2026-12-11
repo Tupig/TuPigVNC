@@ -71,7 +71,7 @@ static inline vncDRI3GCPrivatePtr vncDRI3GCPrivate(GCPtr gc)
 static GCFuncs vncDRI3GCFuncs;
 static GCOps vncDRI3GCOps;
 
-/* GC functions */
+/* GC 函数 */
 
 static void vncDRI3ValidateGC(GCPtr gc, unsigned long changes,
                               DrawablePtr drawable)
@@ -164,7 +164,7 @@ static void vncDRI3CopyClip(GCPtr dst, GCPtr src)
   wrap(gcPriv, dst, funcs, &vncDRI3GCFuncs);
 }
 
-/* GC operations */
+/* GC 操作 */
 
 static void vncDRI3FillSpans(DrawablePtr drawable, GCPtr gc, int nInit,
                              DDXPointPtr pptInit, int *pwidthInit,
@@ -172,7 +172,7 @@ static void vncDRI3FillSpans(DrawablePtr drawable, GCPtr gc, int nInit,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -190,7 +190,7 @@ static void vncDRI3SetSpans(DrawablePtr drawable, GCPtr gc, char *psrc,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -208,7 +208,7 @@ static void vncDRI3PutImage(DrawablePtr drawable, GCPtr gc, int depth,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -227,7 +227,7 @@ static RegionPtr vncDRI3CopyArea(DrawablePtr src, DrawablePtr dst,
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
   RegionPtr ret;
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(dst);
 
   unwrap(gcPriv, gc, funcs);
@@ -249,7 +249,7 @@ static RegionPtr vncDRI3CopyPlane(DrawablePtr src, DrawablePtr dst,
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
   RegionPtr ret;
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(dst);
 
   unwrap(gcPriv, gc, funcs);
@@ -268,7 +268,7 @@ static void vncDRI3PolyPoint(DrawablePtr drawable, GCPtr gc, int mode,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -285,7 +285,7 @@ static void vncDRI3Polylines(DrawablePtr drawable, GCPtr gc, int mode,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -302,7 +302,7 @@ static void vncDRI3PolySegment(DrawablePtr drawable, GCPtr gc, int nseg,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -319,7 +319,7 @@ static void vncDRI3PolyRectangle(DrawablePtr drawable, GCPtr gc,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -336,7 +336,7 @@ static void vncDRI3PolyArc(DrawablePtr drawable, GCPtr gc, int narcs,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -354,7 +354,7 @@ static void vncDRI3FillPolygon(DrawablePtr drawable, GCPtr gc,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -371,7 +371,7 @@ static void vncDRI3PolyFillRect(DrawablePtr drawable, GCPtr gc,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -388,7 +388,7 @@ static void vncDRI3PolyFillArc(DrawablePtr drawable, GCPtr gc,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -406,7 +406,7 @@ static int vncDRI3PolyText8(DrawablePtr drawable, GCPtr gc,
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
   int ret;
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -427,7 +427,7 @@ static int vncDRI3PolyText16(DrawablePtr drawable, GCPtr gc,
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
   int ret;
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -446,7 +446,7 @@ static void vncDRI3ImageText8(DrawablePtr drawable, GCPtr gc,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -464,7 +464,7 @@ static void vncDRI3ImageText16(DrawablePtr drawable, GCPtr gc,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -482,7 +482,7 @@ static void vncDRI3ImageGlyphBlt(DrawablePtr drawable, GCPtr gc, int x,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -500,7 +500,7 @@ static void vncDRI3PolyGlyphBlt(DrawablePtr drawable, GCPtr gc, int x,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -518,7 +518,7 @@ static void vncDRI3PushPixels(GCPtr gc, PixmapPtr pBitMap,
 {
   vncDRI3GCPrivatePtr gcPriv = vncDRI3GCPrivate(gc);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(gcPriv, gc, funcs);
@@ -589,7 +589,7 @@ static void vncDRI3SourceValidate(DrawablePtr drawable,
   ScreenPtr screen = drawable->pScreen;
   vncDRI3DrawScreenPrivatePtr screenPriv = vncDRI3DrawScreenPrivate(screen);
 
-  /* FIXME: Compute what we need to sync */
+  /* FIXME: 算出需要同步什么 */
   vncDRI3SyncDrawableFromGPU(drawable);
 
   unwrap(screenPriv, screen, SourceValidate);
@@ -660,7 +660,7 @@ static void vncDRI3Trapezoids(CARD8 op, PicturePtr pSrc, PicturePtr pDst,
   PictureScreenPtr ps = GetPictureScreen(screen);
   vncDRI3DrawScreenPrivatePtr screenPriv = vncDRI3DrawScreenPrivate(screen);
 
-  /* FIXME: Rarely used, so we just sync everything */
+  /* FIXME: 很少用到，干脆全部同步 */
   vncDRI3SyncDrawableFromGPU(pDst->pDrawable);
 
   unwrap(screenPriv, ps, Trapezoids);
@@ -679,7 +679,7 @@ static void vncDRI3Triangles(CARD8 op, PicturePtr pSrc, PicturePtr pDst,
   PictureScreenPtr ps = GetPictureScreen(screen);
   vncDRI3DrawScreenPrivatePtr screenPriv = vncDRI3DrawScreenPrivate(screen);
 
-  /* FIXME: Rarely used, so we just sync everything */
+  /* FIXME: 很少用到，干脆全部同步 */
   vncDRI3SyncDrawableFromGPU(pDst->pDrawable);
 
   unwrap(screenPriv, ps, Triangles);
@@ -697,7 +697,7 @@ static void vncDRI3TriStrip(CARD8 op, PicturePtr pSrc, PicturePtr pDst,
   PictureScreenPtr ps = GetPictureScreen(screen);
   vncDRI3DrawScreenPrivatePtr screenPriv = vncDRI3DrawScreenPrivate(screen);
 
-  /* FIXME: Rarely used, so we just sync everything */
+  /* FIXME: 很少用到，干脆全部同步 */
   vncDRI3SyncDrawableFromGPU(pDst->pDrawable);
 
   unwrap(screenPriv, ps, TriStrip);
@@ -716,7 +716,7 @@ static void vncDRI3TriFan(CARD8 op, PicturePtr pSrc, PicturePtr pDst,
   PictureScreenPtr ps = GetPictureScreen(screen);
   vncDRI3DrawScreenPrivatePtr screenPriv = vncDRI3DrawScreenPrivate(screen);
 
-  /* FIXME: Rarely used, so we just sync everything */
+  /* FIXME: 很少用到，干脆全部同步 */
   vncDRI3SyncDrawableFromGPU(pDst->pDrawable);
 
   unwrap(screenPriv, ps, TriFan);

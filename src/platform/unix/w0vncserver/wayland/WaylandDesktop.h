@@ -58,7 +58,7 @@ public:
   virtual void handleClipboardAnnounce(bool available) override;
   virtual void handleClipboardData(const char* data) override;
 
-  // Check if necessary wayland protocols are available
+  // 检查需要的 wayland 协议是否可用
   static bool available();
 
 private:

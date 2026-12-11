@@ -131,7 +131,7 @@ static int ProcVncExtSetParam(ClientPtr client)
   rep.sequenceNumber = client->sequence;
 
   /*
-   * Prevent change of clipboard related parameters if clipboard is disabled.
+   * 剪贴板被禁用时，不许改跟剪贴板相关的参数。
    */
   if (vncNoClipboard &&
       (strcasecmp(param, "SendCutText") == 0 ||
@@ -143,7 +143,7 @@ static int ProcVncExtSetParam(ClientPtr client)
 
   rep.success = 1;
 
-  // Send DesktopName update if desktop name has been changed
+  // 桌面名变了就发 DesktopName 更新
   if (strcasecmp(param, "desktop") == 0)
     vncUpdateDesktopName();
 
@@ -434,7 +434,7 @@ static int ProcVncExtApproveConnect(ClientPtr client)
   REQUEST(xVncExtApproveConnectReq);
   REQUEST_SIZE_MATCH(xVncExtApproveConnectReq);
   vncApproveConnection(stuff->opaqueId, stuff->approve);
-  // Inform other clients of the event and tidy up
+  // 通知其他客户端这个事件，然后收尾
   vncNotifyQueryConnect();
   return (client->noClientException);
 }

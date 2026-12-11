@@ -67,8 +67,8 @@ void vncBell(void);
 
 void vncSetLEDState(unsigned long leds);
 
-// Must match rfb::ShortRect in common/rfb/Region.h, and BoxRec in the
-// Xorg source.
+// 必须和 common/rfb/Region.h 里的 rfb::ShortRect、
+// 以及 Xorg 源码里的 BoxRec 保持一致。
 struct UpdateRect {
   short x1, y1, x2, y2;
 };

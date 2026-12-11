@@ -40,8 +40,8 @@
 #include "Image.h"
 
 //
-// ImageCleanup is used to delete Image instances automatically on
-// program shutdown. This is important for shared memory images.
+// ImageCleanup 用来在程序退出时自动删掉 Image 实例。
+// 对共享内存图像来说这一点很重要。
 //
 
 #include <list>
@@ -61,7 +61,7 @@ public:
 ImageCleanup imageCleanup;
 
 //
-// Image class implementation.
+// Image 类的实现。
 //
 
 static core::LogWriter vlog("Image");
@@ -99,7 +99,7 @@ Image::~Image()
 {
   imageCleanup.images.remove(this);
 
-  // XDestroyImage will free xim->data if necessary
+  // 必要时 XDestroyImage 会释放 xim->data
   if (xim != nullptr)
     XDestroyImage(xim);
 }
@@ -116,10 +116,10 @@ void Image::get(Window wnd, int x, int y, int w, int h,
 }
 
 //
-// Copying pixels from one image to another.
+// 把像素从一张图像拷到另一张图像。
 //
-// FIXME: Use Point and Rect structures?
-// FIXME: Too many similar methods?
+// FIXME: 要不要改用 Point 和 Rect 结构体？
+// FIXME: 长得像的方法是不是太多了？
 //
 
 inline
@@ -146,7 +146,7 @@ void Image::copyPixels(XImage *src,
 
 void Image::updateRect(XImage *src, int dst_x, int dst_y)
 {
-  // Limit width and height at destination image size.
+  // 把宽高限制在目标图像的尺寸内。
   int w = src->width;
   if (dst_x + w > xim->width)
     w = xim->width - dst_x;
@@ -164,7 +164,7 @@ void Image::updateRect(Image *src, int dst_x, int dst_y)
 
 void Image::updateRect(XImage *src, int dst_x, int dst_y, int w, int h)
 {
-  // Correct width and height if necessary.
+  // 必要时修正宽和高。
   if (w > src->width)
     w = src->width;
   if (dst_x + w > xim->width)
@@ -185,7 +185,7 @@ void Image::updateRect(Image *src, int dst_x, int dst_y, int w, int h)
 void Image::updateRect(XImage *src, int dst_x, int dst_y,
                        int src_x, int src_y, int w, int h)
 {
-  // Correct width and height if necessary.
+  // 必要时修正宽和高。
   if (src_x + w > src->width)
     w = src->width - src_x;
   if (dst_x + w > xim->width)
@@ -205,7 +205,7 @@ void Image::updateRect(Image *src, int dst_x, int dst_y,
 }
 
 //
-// ShmImage class implementation.
+// ShmImage 类的实现。
 //
 
 static bool caughtShmError = false;
@@ -228,7 +228,7 @@ ShmImage::ShmImage(Display *d, int width, int height)
   Init(width, height);
 }
 
-// FIXME: Remove duplication of cleanup operations.
+// FIXME: 去掉重复的清理操作。
 void ShmImage::Init(int width, int height, const XVisualInfo *vinfo)
 {
   int major, minor;
@@ -317,8 +317,8 @@ void ShmImage::get(Window wnd, int x, int y)
 void ShmImage::get(Window wnd, int x, int y, int w, int h,
                    int dst_x, int dst_y)
 {
-  // XShmGetImage is faster, but can only retrieve the entire
-  // window. Use it for large reads.
+  // XShmGetImage 更快，但只能抓整个窗口。
+  // 大块读取时用它。
   if (x == dst_x && y == dst_y && (long)w * h > (long)xim->width * xim->height / 4) {
     XShmGetImage(dpy, wnd, xim, 0, 0, AllPlanes);
   } else {
@@ -327,9 +327,9 @@ void ShmImage::get(Window wnd, int x, int y, int w, int h,
 }
 
 //
-// ImageFactory class implementation
+// ImageFactory 类的实现
 //
-// FIXME: Make ImageFactory always create images of the same class?
+// FIXME: 让 ImageFactory 永远创建同一类的图像？
 //
 
 ImageFactory::ImageFactory(bool allowShm)
@@ -345,7 +345,7 @@ Image *ImageFactory::newImage(Display *d, int width, int height)
 {
   Image *image = nullptr;
 
-  // Now, try to use shared memory image.
+  // 接下来试试用共享内存图像。
 
   if (mayUseShm) {
     image = new ShmImage(d, width, height);
@@ -358,7 +358,7 @@ Image *ImageFactory::newImage(Display *d, int width, int height)
                  "to Xlib image"));
   }
 
-  // Fall back to Xlib image.
+  // 退回到 Xlib 图像。
 
   image = new Image(d, width, height);
   return image;

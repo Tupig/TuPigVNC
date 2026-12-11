@@ -42,36 +42,36 @@ public:
 
   static bool available();
 
-  // Subscribe to the SelctionOwnerChanged and SelectionTransfer signals.
-  // Must be called once for setSelection() and selectionRead() to work.
+  // 订阅 SelctionOwnerChanged 和 SelectionTransfer 信号。
+  // 想让 setSelection() 和 selectionRead() 能用，必须调一次。
   void subscribe();
 
-  // Portal methods
+  // Portal 方法
   void requestClipboard();
   void setSelection();
   void selectionRead();
-  // Called from rfb::SDesktop, writes to all pending requests
+  // 由 rfb::SDesktop 调用，把数据写给所有挂起的请求
   void selectionWrite(const char* data);
 
-  // Resets the clipboard when data is no longer avaialble.
+  // 数据没了的时候重置剪贴板。
   void clearSelection();
 
 private:
-  // Portal methods
+  // Portal 方法
   void selectionWrite(PendingData pendingData, const char* data);
   void selectionWriteDone(uint32_t serial, bool success);
 
-  // Portal method callbacks
+  // Portal 方法回调
   void handleRequestClipboard(GVariant *parameters);
   void handleSelectionWrite(GObject* proxy, GAsyncResult* res);
   void handleSelectionRead(GObject* proxy, GAsyncResult* res);
 
-  // Portal signals
+  // Portal 信号
   void handleSelectionTransfer(GVariant* parameters);
   void handleSelectionOwnerChanged(GVariant* parameters);
 
-  // Asynchronously reads the clipboard data. This will send the
-  // clipboard data to the client when it has finished reading.
+  // 异步读取剪贴板数据。读完之后会把
+  // 剪贴板数据发给客户端。
   void handleReadDataCallback(GAsyncResult* res);
 
   void clearPendingSerials();

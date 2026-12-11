@@ -18,9 +18,9 @@
 //
 // TXLabel.h
 //
-// An TXLabel allows you to put up multiline text in a window with various
-// alignments.  The label must be big enough to contain the text - if not then
-// it will be resized appropriately.
+// TXLabel 让你能在窗口里显示多行文字，并且可以
+// 各种对齐。标签必须足够大能放下文字——放不下时
+// 会自动调整到合适尺寸。
 //
 
 #ifndef __TXLABEL_H__
@@ -48,7 +48,7 @@ public:
     addEventMask(ExposureMask);
   }
 
-  // setText() changes the text in the label.
+  // setText() 修改标签上的文字。
   void setText(const char* text_) {
     text = text_;
     lines = 0;

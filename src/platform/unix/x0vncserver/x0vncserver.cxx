@@ -17,8 +17,8 @@
  * USA.
  */
 
-// FIXME: Check cases when screen width/height is not a multiply of 32.
-//        e.g. 800x600.
+// FIXME: 处理屏幕宽/高不是 32 的整数倍的情况。
+// 比如 800x600。
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
@@ -132,7 +132,7 @@ static const char* defaultDesktopName()
 
 
 //
-// Allow the main loop terminate itself gracefully on receiving a signal.
+// 让主循环收到信号后能优雅地自己结束。
 //
 
 static bool caughtSignal = false;
@@ -145,8 +145,8 @@ static void CleanupSignalHandler(int /*sig*/)
 static bool hasSystemdListeners()
 {
 #ifdef HAVE_LIBSYSTEMD
-  // This also returns true on errors, because we then assume we were
-  // meant to use systemd but failed somewhere
+  // 出错时也返回 true，因为这种情况我们默认
+  // 本来就是想用 systemd，只是中途失败了
   return sd_listen_fds(0) != 0;
 #else
   return false;
@@ -217,15 +217,15 @@ protected:
       return false;
 
     if (st.st_mtime != lastModTime) {
-      // Actually reload only if the file was modified
+      // 只有文件确实被改过才真的重新加载
       FILE *fp = fopen(fileName, "r");
       if (fp == nullptr)
         return false;
 
-      // Remove all the rules from the parent class
+      // 先把父类里的规则全清掉
       filter.clear();
 
-      // Parse the file contents adding rules to the parent class
+      // 解析文件内容，把规则加进父类
       char buf[32];
       while (readLine(buf, 32, fp)) {
         if (buf[0] && strchr("+-?", buf[0])) {
@@ -247,7 +247,7 @@ protected:
 private:
 
   //
-  // NOTE: we silently truncate long lines in this function.
+  // 注意：这个函数会悄悄截断过长的行。
   //
 
   bool readLine(char *buf, int bufSize, FILE *fp)
@@ -312,7 +312,7 @@ int main(int argc, char** argv)
   programName = argv[0];
   Display* dpy;
 
-  // Assume different defaults when socket activated
+  // 套接字激活时用另一套默认值
   if (hasSystemdListeners())
     rfbport.setParam(-1);
 
@@ -354,7 +354,7 @@ int main(int argc, char** argv)
 
   const char *displayName = XDisplayName(displayname);
   if (!(dpy = XOpenDisplay(displayname))) {
-    // FIXME: Why not vlog.error(...)?
+    // FIXME: 为什么不用 vlog.error(...)？
     fprintf(stderr, _("%s: Unable to open display \"%s\"\n"),
             programName, displayName);
     exit(1);
@@ -385,7 +385,7 @@ int main(int argc, char** argv)
     FileTcpFilter fileTcpFilter(hostsFile);
 
     if (createSystemdListeners(&listeners) > 0) {
-      // When systemd is in charge of listeners, do not listen to anything else
+      // systemd 负责监听时，别的什么都别听
       vlog.info(_("Listening for VNC connections on systemd sockets"));
     }
 
@@ -437,7 +437,7 @@ int main(int argc, char** argv)
       std::list<network::Socket*> sockets;
       std::list<network::Socket*>::iterator i;
 
-      // Process any incoming X events
+      // 处理所有已到达的 X 事件
       TXWindow::handleXEvents(dpy);
 
       FD_ZERO(&rfds);
@@ -475,7 +475,7 @@ int main(int argc, char** argv)
         }
       }
 
-      // Trigger timers and check when the next will expire
+      // 触发到点的定时器，并算出下一个定时器还有多久到期
       nextTimeout = core::Timer::checkTimeouts();
       if (nextTimeout >= 0 && (wait_ms == -1 || nextTimeout < wait_ms))
         wait_ms = nextTimeout;
@@ -483,7 +483,7 @@ int main(int argc, char** argv)
       tv.tv_sec = wait_ms / 1000;
       tv.tv_usec = (wait_ms % 1000) * 1000;
 
-      // Do the wait...
+      // 真正进入等待……
       sched.sleepStarted();
       int n = select(FD_SETSIZE, &rfds, &wfds, nullptr,
                      wait_ms >= 0 ? &tv : nullptr);
@@ -498,7 +498,7 @@ int main(int argc, char** argv)
         }
       }
 
-      // Accept new VNC connections
+      // 接受新的 VNC 连接
       for (network::SocketListener* listener : listeners) {
         if (FD_ISSET(listener->getFd(), &rfds)) {
           network::Socket* sock = listener->accept();
@@ -513,14 +513,14 @@ int main(int argc, char** argv)
 
       core::Timer::checkTimeouts();
 
-      // Client list could have been changed.
+      // 客户端列表可能已经变了。
       server.getSockets(&sockets);
 
-      // Nothing more to do if there are no client connections.
+      // 没有客户端连接时就没别的事可做了。
       if (sockets.empty())
         continue;
 
-      // Process events on existing VNC connections
+      // 处理已有 VNC 连接上的事件
       for (i = sockets.begin(); i != sockets.end(); i++) {
         if (FD_ISSET((*i)->getFd(), &rfds))
           server.processSocketReadEvent(*i);
@@ -541,7 +541,7 @@ int main(int argc, char** argv)
 
   TXWindow::handleXEvents(dpy);
 
-  // Run listener destructors; remove UNIX sockets etc
+  // 跑监听器的析构函数；删掉 UNIX 套接字等
   for (network::SocketListener* listener : listeners)
     delete listener;
 

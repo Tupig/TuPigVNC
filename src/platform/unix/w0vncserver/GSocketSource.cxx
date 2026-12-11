@@ -94,7 +94,7 @@ GSocketSource::~GSocketSource()
   }
 
   sources.erase(source);
-  // GLib will take care of the monitored FDs on our source
+  // 被监视的文件描述符由 GLib 替我们的 source 管着
   g_source_unref(source);
   g_source_destroy(source);
 }
@@ -166,12 +166,12 @@ int GSocketSource::prepare(int* timeout)
     }
 
     if (state->prevHadBufferedData != sock->outStream().hasBufferedData()) {
-      // FIXME: Calling g_source_modify_unix_fd() will cause the main
-      // loop to wake up immediately if it is currently blocked.
-      // Calling it while we are in prepare() will skip polling FDs
-      // and just dispatch() instead, essentially causing a busy wait.
-      // To circumvent this, we only modify which events we want to
-      // listen for if they differ from the last event loop iteration.
+      // FIXME: 调 g_source_modify_unix_fd() 会让主循环
+      // 在阻塞状态下立刻醒来。
+      // 如果是在 prepare() 里调它，就会跳过轮询文件描述符
+      // 直接 dispatch()，本质上是空转。
+      // 为了绕开这个问题，只有当要监听的事件和上一轮
+      // 事件循环不一样时，我们才去改。
       GIOCondition newEvents = static_cast<GIOCondition>(G_IO_IN | G_IO_HUP | G_IO_ERR);
       if (sock->outStream().hasBufferedData())
         newEvents = static_cast<GIOCondition>(newEvents | G_IO_OUT);
@@ -231,7 +231,7 @@ int GSocketSource::handleListenerReady(ListenerReadyEvent* event)
   condition = event->condition;
 
   if (condition & G_IO_ERR || condition & G_IO_HUP) {
-    /* Not sure how this can happen on a listening socket */
+    /* 不知道监听套接字上怎么会出这种事 */
     return G_SOURCE_CONTINUE;
   }
 

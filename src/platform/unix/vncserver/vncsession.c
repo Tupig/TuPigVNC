@@ -44,13 +44,13 @@
 
 extern char **environ;
 
-// PAM service name
+// PAM 服务名
 const char *SERVICE_NAME = "tigervnc";
 
-// Main script PID
+// 主脚本进程号
 static volatile pid_t script = -1;
 
-// Daemon completion pipe
+// 守护进程完成通知管道
 int daemon_pipe_fd = -1;
 
 static int
@@ -59,13 +59,13 @@ begin_daemon(void)
     int devnull, fds[2];
     pid_t pid;
 
-    /* Pipe to report startup success */
+    /* 报告启动成功的管道 */
     if (pipe(fds) < 0) {
         perror("pipe");
         return -1;
     }
 
-    /* First fork */
+    /* 第一次 fork */
     pid = fork();
     if (pid < 0) {
         perror("fork");
@@ -78,7 +78,7 @@ begin_daemon(void)
 
         close(fds[1]);
 
-        /* Wait for child to finish startup */
+        /* 等子进程启动完 */
         len = read(fds[0], buf, 1);
         if (len != 1) {
             fprintf(stderr, "Failed to start session\n");
@@ -91,13 +91,13 @@ begin_daemon(void)
     close(fds[0]);
     daemon_pipe_fd = fds[1];
 
-    /* Detach from terminal */
+    /* 脱离终端 */
     if (setsid() < 0) {
         perror("setsid");
         return -1;
     }
 
-    /* Another fork required to fully detach */
+    /* 还得再 fork 一次才能彻底脱离 */
     pid = fork();
     if (pid < 0) {
         perror("fork");
@@ -107,13 +107,13 @@ begin_daemon(void)
     if (pid != 0)
         _exit(0);
 
-    /* A safe working directory */
+    /* 一个安全的工作目录 */
     if (chdir("/") < 0) {
         perror("chdir");
         return -1;
     }
 
-    /* Send all stdio to /dev/null */
+    /* 把标准输入输出全丢到 /dev/null */
     devnull = open("/dev/null", O_RDWR);
     if (devnull < 0) {
         fprintf(stderr, "Failed to open /dev/null: %s\n", strerror(errno));
@@ -174,7 +174,7 @@ conv(int num_msg,
     (void)msg;
     (void)resp;
     (void)appdata_ptr;
-    /* Opening a session should not require a conversation */
+    /* 开会话不该需要对话交互 */
     return PAM_CONV_ERR;
 }
 
@@ -183,28 +183,26 @@ run_pam(int *pamret, const char *username, const char *display)
 {
     pam_handle_t *pamh;
 
-    /* Say hello to PAM */
+    /* 跟 PAM 打个招呼 */
     struct pam_conv pconv;
     pconv.conv = conv;
     pconv.appdata_ptr = NULL;
     *pamret = pam_start(SERVICE_NAME, username, &pconv, &pamh);
     if (*pamret != PAM_SUCCESS) {
-        /* pam_strerror requires a pamh argument, but if pam_start
-           fails, pamh is invalid. In practice, at least the Linux
-           implementation of pam_strerror does not use the pamh
-           argument, but let's take care - avoid pam_strerror here. */
+        /* pam_strerror 要一个 pamh 参数，但 pam_start 失败的话
+           pamh 就是无效的。实践中至少 Linux 上的 pam_strerror
+           实现根本不用这个参数，但还是小心点——这儿就别调
+           pam_strerror 了。 */
         syslog(LOG_CRIT, "pam_start failed: %d", *pamret);
         return NULL;
     }
 
-    /* ConsoleKit and systemd (and possibly others) uses this to
-       determine if the session is local or not. It needs to be set to
-       something that can't be interpreted as localhost. We don't know
-       what the client's address is though, and that might change on
-       reconnects. We also don't want to set it to some text string as
-       that results in a DNS lookup with e.g. libaudit. Let's use a
-       fake IPv4 address from the documentation range. */
-    /* FIXME: This might throw an error on a IPv6-only host */
+    /* ConsoleKit 和 systemd（可能还有别的）用这个来判断
+       会话是不是本地的。得设成一个不能被当成 localhost 的值。
+       但我们不知道客户端地址，而且重连时还可能变。也不想设成
+       某个文本串，因为那会触发 DNS 查询（比如 libaudit 干的）。
+       干脆用文档保留段里的一个假 IPv4 地址。 */
+    /* FIXME: 在纯 IPv6 的主机上这可能会报错 */
     *pamret = pam_set_item(pamh, PAM_RHOST, "203.0.113.20");
     if (*pamret != PAM_SUCCESS) {
         syslog(LOG_CRIT, "pam_set_item(PAM_RHOST) failed: %d (%s)",
@@ -213,9 +211,9 @@ run_pam(int *pamret, const char *username, const char *display)
     }
 
 #ifdef PAM_XDISPLAY
-    /* Let PAM modules use this to tag the session as a graphical one */
+    /* 让 PAM 模块用这个把会话标记成图形会话 */
     *pamret = pam_set_item(pamh, PAM_XDISPLAY, display);
-    /* Note: PAM_XDISPLAY is only supported by modern versions of PAM */
+    /* 注意：PAM_XDISPLAY 只有新版本的 PAM 才支持 */
     if (*pamret != PAM_BAD_ITEM && *pamret != PAM_SUCCESS) {
         syslog(LOG_CRIT, "pam_set_item(PAM_XDISPLAY) failed: %d (%s)",
                *pamret, pam_strerror(pamh, *pamret));
@@ -223,7 +221,7 @@ run_pam(int *pamret, const char *username, const char *display)
     }
 #endif
 
-    /* Open session */
+    /* 打开会话 */
     *pamret = pam_open_session(pamh, PAM_SILENT);
     if (*pamret != PAM_SUCCESS) {
         syslog(LOG_CRIT, "pam_open_session failed: %d (%s)",
@@ -237,7 +235,7 @@ run_pam(int *pamret, const char *username, const char *display)
 static int
 stop_pam(pam_handle_t * pamh, int pamret)
 {
-    /* Close session */
+    /* 关闭会话 */
     if (pamret == PAM_SUCCESS) {
         pamret = pam_close_session(pamh, PAM_SILENT);
         if (pamret != PAM_SUCCESS) {
@@ -246,13 +244,13 @@ stop_pam(pam_handle_t * pamh, int pamret)
         }
     }
 
-    /* If PAM was OK and we are running on a SELinux system, new
-       processes images will be executed in the root context. */
+    /* PAM 过了、而且我们跑在 SELinux 系统上，新的
+       进程映像会在 root 上下文里执行。 */
 
-    /* Say goodbye */
+    /* 说再见 */
     pamret = pam_end(pamh, pamret);
     if (pamret != PAM_SUCCESS) {
-        /* avoid pam_strerror - we have no pamh. */
+        /* 躲开 pam_strerror —— 我们手上没有 pamh。 */
         syslog(LOG_ERR, "pam_end failed: %d", pamret);
         return EX_OSERR;
     }
@@ -278,15 +276,14 @@ prepare_environ(pam_handle_t * pamh)
     char **pam_env, **child_env, **entry;
     int orig_count, pam_count;
 
-    /* This function merges the normal environment with PAM's changes */
+    /* 这个函数把正常的环境变量和 PAM 的改动合并起来 */
 
     pam_env = pam_getenvlist(pamh);
     if (pam_env == NULL)
         return NULL;
 
     /*
-     * Worst case scenario is that PAM only adds variables, so allocate
-     * based on that assumption.
+     * 最坏情况是 PAM 只添加变量，所以就按这个假设分配内存。
      */
     orig_count = 0;
     for (entry = environ; *entry != NULL; entry++)
@@ -312,7 +309,7 @@ prepare_environ(pam_handle_t * pamh)
 
         varlen = strcspn(*entry, "=") + 1;
 
-        /* Check for overwrite */
+        /* 检查是否要覆盖 */
         for (orig_entry = child_env; *orig_entry != NULL; orig_entry++) {
             if (strncmp(*entry, *orig_entry, varlen) != 0)
                 continue;
@@ -322,12 +319,11 @@ prepare_environ(pam_handle_t * pamh)
             break;
         }
 
-        /* New variable? */
+        /* 新变量？ */
         if (*orig_entry == NULL) {
             /*
-             * orig_entry will be pointing at the terminating entry,
-             * so we can just tack it on here. The new NULL was already
-             * prepared by calloc().
+             * orig_entry 会指向结尾那个空条目，所以直接接在这儿就行。
+             * 新的 NULL 已经由 calloc() 准备好了。
              */
             *orig_entry = *entry;
         }
@@ -339,19 +335,19 @@ prepare_environ(pam_handle_t * pamh)
 static void
 switch_user(const char *username, uid_t uid, gid_t gid)
 {
-    // We must change group stuff first, because only root can do that.
+    // 得先改组相关的东西，因为只有 root 能干这个。
     if (setgid(gid) < 0) {
         syslog(LOG_CRIT, "setgid: %s", strerror(errno));
         _exit(EX_OSERR);
     }
 
-    // Supplementary groups.
+    // 附加组。
     if (initgroups(username, gid) < 0) {
         syslog(LOG_CRIT, "initgroups: %s", strerror(errno));
         _exit(EX_OSERR);
     }
 
-    // Set euid, ruid and suid
+    // 设置 euid、ruid 和 suid
     if (setuid(uid) < 0) {
         syslog(LOG_CRIT, "setuid: %s", strerror(errno));
         _exit(EX_OSERR);
@@ -429,7 +425,7 @@ redir_stdio(const char *homedir, const char *display, char **envp)
         strcpy(logdir, legacy);
 
 #ifdef HAVE_SELINUX
-        /* this is only needed to handle historical type changes for the legacy dir */
+        /* 这只是为了兼容老式目录的历史类型变化才需要的 */
         int result;
         if (selinux_file_context_verify(legacy, 0) == 0) {
             result = selinux_restorecon(legacy, SELINUX_RESTORECON_RECURSE);
@@ -502,8 +498,8 @@ close_fds(void)
         _exit(EX_OSERR);
     }
 
-    // We'll close the file descriptor that the logging uses, so might
-    // as well do it cleanly
+    // 日志用的文件描述符我们要关掉，所以干脆
+    // 干净利落地做
     closelog();
 
     while ((entry = readdir(dir)) != NULL) {
@@ -536,18 +532,18 @@ run_script(const char *username, const char *display, char **envp)
         return pid;
     }
 
-    /* two processes now */
+    /* 现在有两个进程 */
 
     if (pid > 0)
         return pid;
 
-    /* child */
+    /* 子进程 */
 
     switch_user(pwent->pw_name, pwent->pw_uid, pwent->pw_gid);
 
     if (chdir(pwent->pw_dir) == -1) {
         syslog(LOG_CRIT, "chdir(\"%s\") failed: %s", pwent->pw_dir, strerror(errno));
-        // fallback to "/"
+        // 退回到 "/"
         if (chdir("/") == -1)
             syslog(LOG_CRIT, "chdir(\"%s\") failed: %s", "/", strerror(errno));
     }
@@ -556,8 +552,8 @@ run_script(const char *username, const char *display, char **envp)
 
     redir_stdio(pwent->pw_dir, display, envp);
 
-    // execvpe() is not POSIX and is missing from older glibc
-    // First clear out everything
+    // execvpe() 不是 POSIX 的，老版本 glibc 里没有
+    // 先把所有东西清空
     while ((environ != NULL) && (*environ != NULL)) {
         char *var, *eq;
         var = strdup(*environ);
@@ -568,11 +564,11 @@ run_script(const char *username, const char *display, char **envp)
         free(var);
     }
 
-    // Then copy over the desired environment
+    // 再把想要的环境变量拷过去
     for (; *envp != NULL; envp++)
         putenv(*envp);
 
-    // Set up some basic environment for the script
+    // 给脚本搭一些基本的环境变量
     setenv("HOME", pwent->pw_dir, 1);
     setenv("SHELL", *pwent->pw_shell != '\0' ? pwent->pw_shell : "/bin/sh", 1);
     setenv("LOGNAME", pwent->pw_name, 1);
@@ -587,7 +583,7 @@ run_script(const char *username, const char *display, char **envp)
 
     execvp(child_argv[0], (char*const*)child_argv);
 
-    // execvp failed
+    // execvp 失败
     openlog("vncsession", LOG_PID, LOG_AUTH);
     syslog(LOG_CRIT, "execvp: %s", strerror(errno));
 
@@ -649,15 +645,15 @@ main(int argc, char **argv)
 
     openlog("vncsession", LOG_PID, LOG_AUTH);
 
-    /* Indicate that this is a graphical user session. We need to do
-       this here before PAM as pam_systemd.so looks at these. */
+    /* 表示这是个图形用户会话。得赶在 PAM 之前做，
+       因为 pam_systemd.so 会看这些。 */
     if ((putenv("XDG_SESSION_CLASS=user") < 0) ||
         (putenv("XDG_SESSION_TYPE=x11") < 0)) {
         syslog(LOG_CRIT, "putenv: %s", strerror(errno));
         return EX_OSERR;
     }
 
-    /* Init PAM */
+    /* 初始化 PAM */
     int pamret;
     pam_handle_t *pamh = run_pam(&pamret, username, display);
     if (!pamh) {

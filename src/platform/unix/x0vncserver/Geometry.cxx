@@ -51,7 +51,7 @@ void Geometry::recalc(int fullWidth, int fullHeight)
   m_fullHeight = fullHeight;
   m_rect.setXYWH(0, 0, fullWidth, fullHeight);
 
-  // Parse geometry specification and save the result in m_rect.
+  // 解析几何参数，把结果存进 m_rect。
   const char *param = m_geometryParam;
   bool geometrySpecified = (strlen(param) > 0);
   if (geometrySpecified) {
@@ -62,7 +62,7 @@ void Geometry::recalc(int fullWidth, int fullHeight)
     return;                     // further processing does not make sense
   }
 
-  // Everything went good so far.
+  // 到目前一切正常。
   vlog.info(_("Desktop geometry is set to %dx%d+%d+%d"),
             width(), height(), offsetLeft(), offsetTop());
 }

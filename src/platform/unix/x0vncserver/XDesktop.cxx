@@ -82,7 +82,7 @@ core::IntParameter
 
 static core::LogWriter vlog("XDesktop");
 
-// order is important as it must match RFB extension
+  // 顺序很重要，必须跟 RFB 扩展对上
 static const char * ledNames[XDESKTOP_N_LEDS] = {
   "Scroll Lock", "Num Lock", "Caps Lock"
 };
@@ -109,7 +109,7 @@ XDesktop::XDesktop(Display* dpy_, Geometry *geometry_)
   XkbSelectEvents(dpy, XkbUseCoreKbd, XkbIndicatorStateNotifyMask,
                   XkbIndicatorStateNotifyMask);
 
-  // figure out bit masks for the indicators we are interested in
+  // 算出我们关心的那几个指示灯对应的位掩码
   for (int i = 0; i < XDESKTOP_N_LEDS; i++) {
     Atom a;
     int shift;
@@ -125,8 +125,8 @@ XDesktop::XDesktop(Display* dpy_, Geometry *geometry_)
       ledState |= 1u << i;
   }
 
-  // X11 unfortunately uses keyboard driver specific keycodes and provides no
-  // direct way to query this, so guess based on the keyboard mapping
+  // X11 不幸用的是跟键盘驱动相关的键码，而且没有直接查询的办法，
+  // 所以只能根据键盘映射来猜
   XkbDescPtr desc = XkbGetKeyboard(dpy, XkbAllComponentsMask, XkbUseCoreKbd);
   if (desc && desc->names) {
     char *keycodes = XGetAtomName(dpy, desc->names->keycodes);
@@ -207,7 +207,7 @@ XDesktop::XDesktop(Display* dpy_, Geometry *geometry_)
   if (XRRQueryExtension(dpy, &xrandrEventBase, &xrandrErrorBase)) {
     XRRSelectInput(dpy, DefaultRootWindow(dpy),
                    RRScreenChangeNotifyMask | RRCrtcChangeNotifyMask);
-    /* Override TXWindow::init input mask */
+  // 覆写 TXWindow::init 的输入掩码
     XSelectInput(dpy, DefaultRootWindow(dpy),
                  PropertyChangeMask | StructureNotifyMask |
                  ExposureMask | EnterWindowMask | LeaveWindowMask);
@@ -252,17 +252,17 @@ void XDesktop::init(rfb::VNCServer* vs)
 
 void XDesktop::start()
 {
-  // Determine actual number of buttons of the X pointer device.
+  // 确定 X 指针设备实际有几个按键。
   unsigned char btnMap[9];
   int numButtons = XGetPointerMapping(dpy, btnMap, 9);
   maxButtons = (numButtons > 9) ? 9 : numButtons;
   vlog.debug("Enabling %d button%s of X pointer device",
              maxButtons, (maxButtons != 1) ? "s" : "");
 
-  // Create an ImageFactory instance for producing Image objects.
+  // 建一个 ImageFactory 实例来生产 Image 对象。
   ImageFactory factory((bool)useShm);
 
-  // Create pixel buffer and provide it to the server object.
+  // 建像素缓冲并交给服务端对象。
   pb = new XPixelBuffer(dpy, factory, geometry->getRect());
   vlog.debug("Allocated %s", pb->getImage()->classDesc());
 
@@ -279,7 +279,7 @@ void XDesktop::start()
   Window root, child;
   int x, y, wx, wy;
   unsigned int mask;
-  // Check whether the cursor is initially on our screen
+  // 检查光标一开始是不是在我们的屏幕上
   if (XQueryPointer(dpy, DefaultRootWindow(dpy), &root, &child,
                     &x, &y, &wx, &wy, &mask))
     setCursor();
@@ -295,7 +295,7 @@ void XDesktop::stop() {
   running = false;
 
 #ifdef HAVE_XTEST
-  // Delete added keycodes
+  // 删掉刚才加进去的键码
   deleteAddedKeysyms();
 #endif
 
@@ -327,11 +327,11 @@ void XDesktop::queryConnection(rfb::SConnection* conn)
 
   assert(isRunning());
 
-  // Someone already querying?
+  // 已经有人在查了？
   if (pendingQuery) {
     std::list<network::Socket*> sockets;
 
-    // Check if this connection is still valid
+  // 检查这个连接是否还有效
     server->getSockets(&sockets);
     if (std::find_if(sockets.begin(), sockets.end(),
                      [this](network::Socket* sock) {
@@ -398,8 +398,8 @@ KeyCode XDesktop::XkbKeysymToKeycode(KeySym keysym) {
     return 0;
 
   XkbGetState(dpy, XkbUseCoreKbd, &state);
-  // XkbStateFieldFromRec() doesn't work properly because
-  // state.lookup_mods isn't properly updated, so we do this manually
+  // XkbStateFieldFromRec() 不好使，因为 state.lookup_mods
+  // 没正确更新，所以这儿我们手工来
   mods = XkbBuildCoreState(XkbStateMods(&state), state.group);
 
   for (keycode = xkb->min_key_code;
@@ -417,8 +417,8 @@ KeyCode XDesktop::XkbKeysymToKeycode(KeySym keysym) {
 
   XkbFreeKeyboard(xkb, XkbAllComponentsMask, True);
 
-  // Shift+Tab is usually ISO_Left_Tab, but RFB hides this fact. Do
-  // another attempt if we failed the initial lookup
+  // Shift+Tab 通常是 ISO_Left_Tab，但 RFB 把这事藏起来了。
+  // 第一次查找失败了的话，再试一次
   if ((keycode == 0) && (keysym == XK_Tab) && (mods & ShiftMask))
     return XkbKeysymToKeycode(XK_ISO_Left_Tab);
 
@@ -426,7 +426,7 @@ KeyCode XDesktop::XkbKeysymToKeycode(KeySym keysym) {
 }
 
 /*
- * Keeps the list in LRU order by moving the used key to front of the list.
+  // 保持列表按 LRU 顺序：把刚用过的键挪到最前面。
  */
 static void onKeyUsed(std::list<AddedKeySym> &list, KeyCode usedKeycode) {
   if (list.empty() || list.front().keycode == usedKeycode)
@@ -445,16 +445,16 @@ static void onKeyUsed(std::list<AddedKeySym> &list, KeyCode usedKeycode) {
 }
 
 /*
- * Returns keycode of oldest item from list of manually added keysyms.
- * The item is removed from the list.
- * Returns 0 if no usable keycode is found.
+  // 从「手工加进去的 keysym 列表」里返回最老那一项的键码。
+  // 该项会被移出列表。
+  // 找不到可用的键码就返回 0。
  */
 KeyCode XDesktop::getReusableKeycode(XkbDescPtr xkb) {
   while (!addedKeysyms.empty()) {
     AddedKeySym last = addedKeysyms.back();
     addedKeysyms.pop_back();
 
-    // Make sure someone else hasn't modified the key
+  // 确保别人没改过这个键
     if (XkbKeyNumGroups(xkb, last.keycode) > 0 &&
       XkbKeySymsPtr(xkb, last.keycode)[0] == last.keysym)
       return last.keycode;
@@ -545,7 +545,7 @@ void XDesktop::deleteAddedKeysyms() {
     keyCode = getReusableKeycode(xkb);
   }
 
-  // Did we actually find something to remove?
+  // 到底找到要删的东西了吗？
   if (highestKeyCode < lowestKeyCode)
     return;
 
@@ -558,14 +558,13 @@ void XDesktop::deleteAddedKeysyms() {
 KeyCode XDesktop::keysymToKeycode(KeySym keysym) {
   int keycode = 0;
 
-  // XKeysymToKeycode() doesn't respect state, so we have to use
-  // something slightly more complex
+  // XKeysymToKeycode() 不看状态，所以得用稍微复杂点的办法
   keycode = XkbKeysymToKeycode(keysym);
 
   if (keycode != 0)
     return keycode;
 
-  // TODO: try to further guess keycode with all possible mods as Xvnc does
+  // TODO: 像 Xvnc 那样，用所有可能的修饰键再猜一遍键码
 
   keycode = addKeysym(keysym);
 
@@ -585,7 +584,7 @@ void XDesktop::keyEvent(uint32_t keysym, uint32_t xtcode, bool down) {
   if (!haveXtest)
     return;
 
-  // Use scan code if provided and mapping exists
+  // 有扫描码、而且映射存在的话就直接用
   if (codeMap && rawKeyboard && xtcode < codeMapLen)
       keycode = codeMap[xtcode];
 
@@ -636,7 +635,7 @@ rfb::ScreenSet XDesktop::computeScreenLayout()
   layout = ::computeScreenLayout(&outputIdMap);
   XRRFreeScreenResources(res);
 
-  // Adjust the layout relative to the geometry
+  // 按几何尺寸调整布局
   rfb::ScreenSet::iterator iter, iter_next;
   core::Point offset(-geometry->offsetLeft(), -geometry->offsetTop());
   for (iter = layout.begin();iter != layout.end();iter = iter_next) {
@@ -649,7 +648,7 @@ rfb::ScreenSet XDesktop::computeScreenLayout()
   }
 #endif
 
-  // Make sure that we have at least one screen
+  // 确保至少有一块屏幕
   if (layout.num_screens() == 0)
     layout.add_screen(rfb::Screen(0, 0, 0, geometry->width(),
                                   geometry->height(), 0));
@@ -661,8 +660,8 @@ rfb::ScreenSet XDesktop::computeScreenLayout()
 }
 
 #ifdef HAVE_XRANDR
-/* Get the biggest mode which is equal or smaller to requested
-   size. If no such mode exists, return the smallest. */
+  /* 取「等于或小于请求值」里最大的那个模式。
+     没有这样的模式时返回最小的。 */
 static void GetSmallerMode(XRRScreenResources *res,
                     XRROutputInfo *output,
                     unsigned int *width, unsigned int *height)
@@ -706,11 +705,10 @@ unsigned int XDesktop::setScreenLayout(int fb_width, int fb_height,
   }
   vncSetGlueContext(dpy, res);
 
-  /* The client may request a screen layout which is not supported by
-     the Xserver. This happens, for example, when adjusting the size
-     of a non-fullscreen vncviewer window. To handle this and other
-     cases, we first call tryScreenLayout. If this fails, we try to
-     adjust the request to one screen with a smaller mode. */
+  /* 客户端可能请求一套服务端并不支持的屏幕布局。比如把
+     非全屏的 vncviewer 窗口调大时就会这样。为了处理这种情况
+     以及其他情况，我们先调 tryScreenLayout。失败了的话，
+     就试着把请求调整成「一块屏幕配一个更小的模式」。 */
   vlog.debug("Testing screen layout");
   unsigned int tryresult = ::tryScreenLayout(fb_width, fb_height, layout, &outputIdMap);
   rfb::ScreenSet adjustedLayout;
@@ -731,7 +729,7 @@ unsigned int XDesktop::setScreenLayout(int fb_width, int fb_height,
       if (outputIdMap.count(oi) == 0)
         continue;
 
-      /* Find the corresponding screen... */
+  // 找到对应的屏幕……
       if (iter->id == outputIdMap[oi]) {
         outputId = oi;
       } else {
@@ -813,10 +811,10 @@ unsigned int XDesktop::setScreenLayout(int fb_width, int fb_height,
   unsigned int ret = ::setScreenLayout(fb_width, fb_height, adjustedLayout, &outputIdMap);
   XRRFreeScreenResources(res);
 
-  /* Send a dummy event to the root window. When this event is seen,
-     earlier change events (ConfigureNotify and/or CrtcChange) have
-     been processed. An Expose event is used for simplicity; does not
-     require any Atoms, and will not affect other applications. */
+  /* 往根窗口发一个假事件。这个事件被看到时，
+     之前的变更事件（ConfigureNotify 和/或 CrtcChange）都已经
+     处理完了。这里用 Expose 事件图省事；它不需要任何
+     Atom，也不会影响别的应用。 */
   unsigned long serial = XNextRequest(dpy);
   XExposeEvent ev = {}; /* zero x, y, width, height, count */
   ev.type = Expose;
@@ -830,19 +828,18 @@ unsigned int XDesktop::setScreenLayout(int fb_width, int fb_height,
     vlog.debug("XSendEvent failed");
   }
 
-  /* The protocol requires that an error is returned if the requested
-     layout could not be set. This is checked by
-     VNCSConnectionST::setDesktopSize. Another ExtendedDesktopSize
-     with reason=0 will be sent in response to the changes seen by the
-     event handler. */
+  /* 协议规定「请求的布局设不上」时必须返回错误。这一点由
+     VNCSConnectionST::setDesktopSize 检查。事件处理器看到变化后，
+     还会再回一条 reason=0 的 ExtendedDesktopSize。 */
   if (adjustedLayout != layout)
     return rfb::resultInvalid;
 
-  // Explicitly update the server state with the result as there
-  // can be corner cases where we don't get feedback from the X server
+  // 显式把结果更新到服务端状态里，因为有些边角情况下
+  // 我们收不到 X 服务端的反馈
   server->setScreenLayout(computeScreenLayout());
 
   return ret;
+
 
 #else
   (void)fb_width;
@@ -904,7 +901,7 @@ bool XDesktop::handleGlobalEvent(XEvent* ev) {
     int x, y, wx, wy;
     unsigned int mask;
 
-    // Check whether the cursor is initially on our screen
+    // 检查光标一开始是不是在我们的屏幕上
     if (!XQueryPointer(dpy, DefaultRootWindow(dpy), &root, &child,
                       &x, &y, &wx, &wy, &mask))
       return false;
@@ -947,13 +944,13 @@ bool XDesktop::handleGlobalEvent(XEvent* ev) {
     }
 
     if ((cev->width != pb->width() || (cev->height != pb->height()))) {
-      // Recreate pixel buffer
+  // 重建像素缓冲
       ImageFactory factory((bool)useShm);
       delete pb;
       pb = new XPixelBuffer(dpy, factory, geometry->getRect());
       server->setPixelBuffer(pb, computeScreenLayout());
 
-      // Mark entire screen as changed
+  // 把整块屏幕标记成已变更
       server->add_changed({{0, 0, cev->width, cev->height}});
     }
 
@@ -1031,16 +1028,16 @@ bool XDesktop::setCursor()
   if (cim == nullptr)
     return false;
 
-  // Copied from XserverDesktop::setCursor() in
-  // unix/xserver/hw/vnc/XserverDesktop.cc and adapted to
-  // handle long -> uint32_t conversion for 64-bit Xlib
+  // 抄自 unix/xserver/hw/vnc/XserverDesktop.cc 里的
+  // XserverDesktop::setCursor()，并做了适配：
+  // 64 位 Xlib 下 long -> uint32_t 的转换
   uint8_t* cursorData;
   uint8_t *out;
   const unsigned long *pixels;
 
   cursorData = new uint8_t[cim->width * cim->height * 4];
 
-  // Un-premultiply alpha
+  // 把 alpha 反预乘回去
   pixels = cim->pixels;
   out = cursorData;
   for (int y = 0; y < cim->height; y++) {
@@ -1072,27 +1069,27 @@ bool XDesktop::setCursor()
 }
 #endif
 
-// X selection availability changed, let VNC clients know
+// X 选择可用性变了，通知 VNC 客户端
 void XDesktop::handleXSelectionAnnounce(bool available) {
   server->announceClipboard(available);
 }
 
-// A VNC client wants data, send request to selection owner
+// VNC 客户端要数据，向选择所有者发起请求
 void XDesktop::handleClipboardRequest() { 
   selection.requestSelectionData(); 
 }
 
-// Data is available, send it to clients
+// 数据到了，发给客户端
 void XDesktop::handleXSelectionData(const char* data) {
   server->sendClipboardData(data);
 }
 
-// When a client says it has clipboard data, request it 
+// 客户端说它那边有剪贴板数据，去要过来
 void XDesktop::handleClipboardAnnounce(bool available) {
    if(available) server->requestClipboard();
 }
 
-// Client has sent the data
+// 客户端把数据发过来了
 void XDesktop::handleClipboardData(const char* data) {
   if (data) selection.handleClientClipboardData(data);
 }

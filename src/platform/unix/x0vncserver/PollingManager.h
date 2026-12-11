@@ -44,7 +44,7 @@ public:
 
 protected:
 
-  // Screen polling. Returns true if some changes were detected.
+  // 屏幕轮询。检测到变化就返回 true。
   bool pollScreen(rfb::VNCServer *server);
 
   Display *m_dpy;
@@ -61,7 +61,7 @@ private:
 
   inline void getRow(int x, int y, int w) {
     if (w == m_width) {
-      // Getting full row may be more efficient.
+      // 整行取可能更高效。
       m_rowImage->get(DefaultRootWindow(m_dpy),
                       m_offsetLeft, m_offsetTop + y);
     } else {
@@ -85,13 +85,13 @@ private:
   int checkColumn(int x, int y, int h, bool *pChangeFlags);
   int sendChanges(rfb::VNCServer *server) const;
 
-  // Check neighboring tiles and update m_changeFlags[].
+  // 检查相邻的块，更新 m_changeFlags[]。
   void checkNeighbors();
 
-  // DEBUG: Print the list of changed tiles.
+  // 调试用：打印有变化的块列表。
   void printChanges(const char *header) const;
 
-  // Additional images used in polling algorithms.
+  // 轮询算法里用到的额外图像。
   Image *m_rowImage;            // one row of the framebuffer
   Image *m_columnImage;         // one column of the framebuffer
 
@@ -99,9 +99,9 @@ private:
   const int m_heightTiles;      // shortcut for ((m_height + 31) / 32)
   const int m_numTiles;         // shortcut for (m_widthTiles * m_heightTiles)
 
-  // m_changeFlags[] array will hold boolean values corresponding to
-  // each 32x32 tile. If a value is true, then we've detected a change
-  // in that tile.
+  // m_changeFlags[] 数组里每个 32x32 的块对应一个布尔值。
+  // 值为 true 表示我们检测到
+  // 这个块有变化。
   bool *m_changeFlags;
 
   unsigned int m_pollingStep;

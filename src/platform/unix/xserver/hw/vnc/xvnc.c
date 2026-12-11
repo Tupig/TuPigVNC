@@ -153,7 +153,7 @@ static void vncFreeFramebufferMemory(VncFramebufferInfoPtr pfb);
 void
 ddxGiveUp(enum ExitCode error)
 {
-    /* clean up the framebuffers */
+  // 清理帧缓冲
     vncFreeFramebufferMemory(&vncScreenInfo.fb);
 }
 
@@ -168,8 +168,8 @@ AbortDDX(enum ExitCode error)
 void
 OsVendorInit(void)
 {
-    /* At this point, display has been set, so we can use it to
-     * initialize UnixPasswordValidator */
+  // 到这儿 display 已经设好了，可以用它来
+  // 初始化 UnixPasswordValidator
     vncSetDisplayName(display);
 }
 
@@ -188,8 +188,7 @@ ddxBeforeReset(void)
 
 #if INPUTTHREAD
 #if XORG_AT_LEAST(1, 20, 7)
-/** This function is called in Xserver/os/inputthread.c when starting
-    the input thread. */
+/** 启动输入线程时，Xserver/os/inputthread.c 里会调这个函数。 */
 void
 ddxInputThreadInit(void)
 {
@@ -255,7 +254,7 @@ ddxProcessArgument(int argc, char *argv[], int i)
     static Bool firstTime = TRUE;
 
     if (firstTime) {
-        /* Force -noreset as default until we properly handle resets */
+  // 强制把 -noreset 当默认值，等我们真正处理好重置再说
         dispatchExceptionAtReset = 0;
 
         vncInitializePixmapDepths();
@@ -368,9 +367,9 @@ ddxProcessArgument(int argc, char *argv[], int i)
             FatalError(_("Failed to allocate a new file descriptor for "
                          "-inetd: %s\n"), strerror(errno));
 
-        /* Avoid xserver >= 1.19's epoll-fd becoming fd 2 / stderr only to be
-           replaced by /dev/null by OsInit() because the pollfd is not
-           writable, breaking ospoll_wait(). */
+        /* 躲开 xserver >= 1.19 的一个坑：epoll-fd 会变成 fd 2 / stderr，
+           然后被 OsInit() 换成 /dev/null，因为 pollfd 不可写，
+           结果把 ospoll_wait() 搞坏。 */
         nullfd = open("/dev/null", O_WRONLY);
         dup2(nullfd, 2);
         close(nullfd);
@@ -455,16 +454,16 @@ vncAllocateFramebufferMemory(VncFramebufferInfoPtr pfb)
     if (pfb->pfbMemory != NULL)
         return pfb->pfbMemory;  /* already done */
 
-    /* Compute memory layout */
+  // 算内存布局
     pfb->paddedBytesWidth = PixmapBytePad(pfb->width, pfb->depth);
     pfb->bitsPerPixel = vncBitsPerPixel(pfb->depth);
     pfb->paddedWidth = pfb->paddedBytesWidth * 8 / pfb->bitsPerPixel;
 
-    /* And allocate buffer */
+  // 分配缓冲
     sizeInBytes = pfb->paddedBytesWidth * pfb->height;
     pfb->pfbMemory = malloc(sizeInBytes);
 
-    /* This will be NULL if the above failed */
+  // 上面失败了的话这儿是 NULL
     return pfb->pfbMemory;
 }
 
@@ -541,8 +540,7 @@ static miPointerScreenFuncRec vncPointerCursorFuncs = {
 static Bool
 vncRandRGetInfo(ScreenPtr pScreen, Rotation * rotations)
 {
-    // We update all information right away, so there is nothing to
-    // do here.
+  // 所有信息我们立刻就更新了，所以这儿没事可做。
     return TRUE;
 }
 
@@ -563,22 +561,22 @@ vncRandRScreenSetSize(ScreenPtr pScreen,
     Bool ret;
     int oldwidth, oldheight, oldmmWidth, oldmmHeight;
 
-    /* Prevent updates while we fiddle */
+  // 折腾的时候先别更新
     SetRootClip(pScreen, ROOT_CLIP_NONE);
 
-    /* Store current state in case we fail */
+  // 万一失败，先把当前状态存下来
     oldwidth = pScreen->width;
     oldheight = pScreen->height;
     oldmmWidth = pScreen->mmWidth;
     oldmmHeight = pScreen->mmHeight;
 
-    /* Then set the new dimensions */
+  // 然后设新的尺寸
     pScreen->width = width;
     pScreen->height = height;
     pScreen->mmWidth = mmWidth;
     pScreen->mmHeight = mmHeight;
 
-    /* Allocate a new framebuffer */
+  // 分配新帧缓冲
     memset(&fb, 0, sizeof(VncFramebufferInfo));
 
     fb.width = pScreen->width;
@@ -587,7 +585,7 @@ vncRandRScreenSetSize(ScreenPtr pScreen,
 
     pbits = vncAllocateFramebufferMemory(&fb);
     if (!pbits) {
-        /* Allocation failed. Restore old state */
+  // 分配失败。恢复旧状态
         pScreen->width = oldwidth;
         pScreen->height = oldheight;
         pScreen->mmWidth = oldmmWidth;
@@ -598,11 +596,11 @@ vncRandRScreenSetSize(ScreenPtr pScreen,
         return FALSE;
     }
 
-    /* Update root pixmap with the new dimensions and buffer */
+  // 用新尺寸和缓冲更新根 pixmap
     ret = pScreen->ModifyPixmapHeader(rootPixmap, fb.width, fb.height,
                                       -1, -1, fb.paddedBytesWidth, pbits);
     if (!ret) {
-        /* Update failed. Free the new framebuffer and restore old state */
+  // 更新失败。把新帧缓冲释放掉，恢复旧状态
         vncFreeFramebufferMemory(&fb);
 
         pScreen->width = oldwidth;
@@ -615,24 +613,25 @@ vncRandRScreenSetSize(ScreenPtr pScreen,
         return FALSE;
     }
 
-    /* Free the old framebuffer and keep the info about the new one */
+  // 把旧帧缓冲释放掉，保留新帧缓冲的信息
     vncFreeFramebufferMemory(&vncScreenInfo.fb);
     vncScreenInfo.fb = fb;
 
-    /* Let VNC get the new framebuffer (actual update is in vncHooks.cc) */
+  // 让 VNC 拿到新帧缓冲（实际更新在 vncHooks.cc 里）
     vncFbptr[pScreen->myNum] = pbits;
     vncFbstride[pScreen->myNum] = fb.paddedWidth;
 
-    /* Restore ability to update screen, now with new dimensions */
+  // 恢复「能更新屏幕」的能力，这回用新尺寸
     SetRootClip(pScreen, ROOT_CLIP_FULL);
 
     /*
-     * Let RandR know we changed something (it doesn't assume that
-     * TRUE means something changed for some reason...).
+    /*
+     * 告诉 RandR 我们改了东西（不知为何它就是不肯假定
+     * TRUE 表示有变化……）。
      */
     RRScreenSizeNotify(pScreen);
 
-    /* Crop all CRTCs to the new screen */
+  // 把所有 CRTC 裁剪到新屏幕上
     for (int i = 0; i < rp->numCrtcs; i++) {
         RRCrtcPtr crtc;
         RRModePtr mode;
@@ -643,12 +642,12 @@ vncRandRScreenSetSize(ScreenPtr pScreen,
         if (crtc->mode == NULL)
             continue;
 
-        /* Fully inside? */
+    // 完全在里面？
         if ((crtc->x + crtc->mode->mode.width <= width) &&
             (crtc->y + crtc->mode->mode.height <= height))
             continue;
 
-        /* Fully outside? */
+    // 完全在外面？
         if ((crtc->x >= width) || (crtc->y >= height)) {
             /* Disable it */
             ret = vncRandRCrtcSet(pScreen, crtc, NULL,
@@ -659,7 +658,7 @@ vncRandRScreenSetSize(ScreenPtr pScreen,
             continue;
         }
 
-        /* Just needs to be resized to a temporary mode */
+    // 只需要缩放到一个临时模式
         mode = vncRandRModeGet(width - crtc->x, height - crtc->y);
         if (mode == NULL) {
             ErrorF(_("Unable to create a custom display mode for %dx%d\n"),
@@ -687,8 +686,9 @@ vncRandRCrtcSet(ScreenPtr pScreen, RRCrtcPtr crtc, RRModePtr mode,
     int i;
 
     /*
-     * Some applications get confused by a connected output without a
-     * mode or CRTC, so we need to fiddle with the connection state as well.
+    /*
+     * 有些应用会被「连着但没模式、也没 CRTC 的输出」搞迷糊，
+     * 所以连接状态也得跟着摆弄一下。
      */
     for (i = 0; i < crtc->numOutputs; i++)
         RROutputSetConnection(crtc->outputs[i], RR_Disconnected);
@@ -700,7 +700,7 @@ vncRandRCrtcSet(ScreenPtr pScreen, RRCrtcPtr crtc, RRModePtr mode,
             RROutputSetConnection(outputs[i], RR_Disconnected);
     }
 
-    /* Let RandR know we approve, and let it update its internal state */
+  // 告诉 RandR 我们批准了，让它更新自己的内部状态
     ret = RRCrtcNotify(crtc, mode, x, y, rotation, NULL, num_outputs, outputs);
     if (!ret)
         return FALSE;
@@ -712,14 +712,14 @@ static Bool
 vncRandROutputValidateMode(ScreenPtr pScreen,
                            RROutputPtr output, RRModePtr mode)
 {
-    /* We have no hardware so any mode works */
+  // 我们没硬件，所以什么模式都能用
     return TRUE;
 }
 
 static void
 vncRandRModeDestroy(ScreenPtr pScreen, RRModePtr mode)
 {
-    /* We haven't allocated anything so nothing to destroy */
+  // 我们什么都没分配，所以没什么要销毁的
 }
 
 static const int vncRandRWidths[] =
@@ -757,7 +757,7 @@ vncRandRModeGet(int width, int height)
 
     free(cvtMode);
 
-    /* libxcvt rounds up to multiples of 8, so override them here */
+  // libxcvt 会向上取整到 8 的倍数，所以在这儿覆盖掉
     modeInfo.width = width;
     modeInfo.height = height;
 #else
@@ -824,13 +824,13 @@ vncRandRCrtcCreate(ScreenPtr pScreen)
     RROutputPtr output;
     char name[100];
 
-    /* First we create the CRTC... */
+  // 先创建 CRTC……
     crtc = RRCrtcCreate(pScreen, NULL);
 
-    /* We don't actually support gamma, but xrandr complains when it is missing */
+  // 我们其实不支持 gamma，但缺了它 xrandr 会抱怨
     RRCrtcGammaSetSize(crtc, 256);
 
-    /* Then we create a dummy output for it... */
+  // 然后给它建个哑输出……
     sprintf(name, "VNC-%d", vncRandRIndex);
     vncRandRIndex++;
 
@@ -839,16 +839,16 @@ vncRandRCrtcCreate(ScreenPtr pScreen)
     RROutputSetCrtcs(output, &crtc, 1);
     RROutputSetConnection(output, RR_Disconnected);
 
-    /* Make sure the CRTC has this output set */
+  // 确保 CRTC 上挂了这个输出
     vncRandRCrtcSet(pScreen, crtc, NULL, 0, 0, RR_Rotate_0, 1, &output);
 
-    /* Populate a list of default modes */
+  // 填一份默认模式列表
     vncRandRSetModes(output, -1, -1);
 
     return crtc;
 }
 
-/* Used from XserverDesktop when it needs more outputs... */
+  // XserverDesktop 需要更多输出时用它……
 
 int
 vncRandRCanCreateScreenOutputs(int scrIdx, int extraOutputs)
@@ -871,7 +871,7 @@ vncRandRCreateScreenOutputs(int scrIdx, int extraOutputs)
     return 1;
 }
 
-/* Creating and modifying modes, used by XserverDesktop and init here */
+  // 创建和修改模式，XserverDesktop 和这儿的 init 都用
 
 int
 vncRandRCanCreateModes(void)
@@ -886,24 +886,24 @@ vncRandRCreateMode(void *out, int width, int height)
 
     output = out;
 
-    /* Do we already have the mode? */
+  // 已经有这个模式了吗？
     for (int i = 0; i < output->numModes; i++) {
         if ((output->modes[i]->mode.width == width) &&
             (output->modes[i]->mode.height == height))
             return output->modes[i];
     }
 
-    /* Just recreate the entire list */
+  // 把整个列表重建一遍
     vncRandRSetModes(output, width, height);
 
-    /* Find the new mode */
+  // 找新加的那个模式
     for (int i = 0; i < output->numModes; i++) {
         if ((output->modes[i]->mode.width == width) &&
             (output->modes[i]->mode.height == height))
             return output->modes[i];
     }
 
-    /* Something went horribly wrong */
+  // 出大问题了
     return NULL;
 }
 
@@ -920,21 +920,21 @@ vncRandRSetPreferredMode(void *out, void *m)
     width = mode->mode.width;
     height = mode->mode.height;
 
-    /* Already the preferred mode? */
+  // 已经是首选模式了？
     if ((output->numModes >= 1) && (output->numPreferred == 1) &&
         (output->modes[0] == mode))
         return mode;
 
-    /* Recreate the list, with the mode we want as preferred */
+  // 重建列表，把我们想要的模式设成首选
     vncRandRSetModes(output, width, height);
 
-    /* Sanity check */
+  // 兜底检查
     if ((output->numModes >= 1) && (output->numPreferred == 1) &&
         (output->modes[0]->mode.width == width) &&
         (output->modes[0]->mode.height == height))
         return output->modes[0];
 
-    /* Something went horribly wrong */
+  // 出大问题了
     return NULL;
 }
 
@@ -958,16 +958,16 @@ vncRandRInit(ScreenPtr pScreen)
     pScrPriv->rrOutputValidateMode = vncRandROutputValidateMode;
     pScrPriv->rrModeDestroy = vncRandRModeDestroy;
 
-    /* These are completely arbitrary */
+  /* 这两个值完全是随便定的 */
     RRScreenSetSizeRange(pScreen, 32, 32, 32768, 32768);
 
     /*
-     * Start with a single CRTC with a single output. More will be
-     * allocated as needed...
+     * 先来个单个 CRTC 带单个输出。需要更多的话，
+     * 再往后分配……
      */
     crtc = vncRandRCrtcCreate(pScreen);
 
-    /* Make sure the current screen size is the active mode */
+    /* 确保当前屏幕尺寸就是活跃模式 */
     mode = vncRandRCreateMode(crtc->outputs[0],
                               pScreen->width, pScreen->height);
     if (mode == NULL)
@@ -991,7 +991,7 @@ vncScreenInit(ScreenPtr pScreen, int argc, char **argv)
     int ret;
     void *pbits;
 
-    /* 96 is the default used by most other systems */
+  // 96 是大多数其他系统用的默认值
     dpi = 96;
     if (monitorResolution)
         dpi = monitorResolution;
@@ -1139,12 +1139,12 @@ InitOutput(ScreenInfo * scrInfo, int argc, char **argv)
 
     xorgGlxCreateVendor();
 
-    /* initialize pixmap formats */
+    /* 初始化 pixmap 格式 */
 
-    /* must have a pixmap depth to match every screen depth */
+    /* 每个屏幕位深都必须有对应的 pixmap 位深 */
     vncPixmapDepths[vncScreenInfo.fb.depth] = TRUE;
 
-    /* RENDER needs a good set of pixmaps. */
+    /* RENDER 需要一套像样的 pixmap。 */
     if (Render) {
         vncPixmapDepths[1] = TRUE;
         vncPixmapDepths[4] = TRUE;
@@ -1172,7 +1172,7 @@ InitOutput(ScreenInfo * scrInfo, int argc, char **argv)
     scrInfo->bitmapBitOrder = BITMAP_BIT_ORDER;
     scrInfo->numPixmapFormats = NumFormats;
 
-    /* initialize screen */
+  // 初始化屏幕
 
     if (AddScreen(vncScreenInit, argc, argv) == -1) {
         FatalError("Couldn't add screen\n");

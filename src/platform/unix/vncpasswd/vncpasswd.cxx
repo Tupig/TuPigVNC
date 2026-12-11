@@ -80,11 +80,11 @@ static const char* getpassword(const char* prompt) {
   return nullptr;
 }
 
-// Reads passwords from stdin and prints encrypted passwords to stdout.
+// 从标准输入读密码，把加密后的密码打到标准输出。
 static int encrypt_pipe() {
   int i;
 
-  // We support a maximum of two passwords right now
+  // 目前最多支持两个密码
   for (i = 0;i < 2;i++) {
     const char *result = getpassword(nullptr);
     if (!result)
@@ -98,7 +98,7 @@ static int encrypt_pipe() {
     }
   }
 
-  // Did we fail to produce even one password?
+  // 该不会连一个密码都没生成出来吧？
   if (i == 0)
     return 1;
 
@@ -166,7 +166,7 @@ static std::vector<uint8_t> readpassword() {
     }
 
 #ifdef HAVE_PWQUALITY
-    //the function return score of password quality
+    //这个函数返回密码强度的评分
     int r = check_passwd_pwquality(passwd);
     if (r < 0)
       continue;
@@ -211,7 +211,7 @@ int main(int argc, char** argv)
       fprintf(stderr, "vncpasswd (TuPigVNC) %s\n", PACKAGE_VERSION);
       exit(0);
     } else if (strcmp(argv[i], "-q") == 0) {
-      // allowed for backwards compatibility
+      // 为了向后兼容才保留
     } else if (strncmp(argv[i], "-f", 2) == 0) {
       return encrypt_pipe();
     } else if (argv[i][0] == '-') {

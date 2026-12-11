@@ -43,7 +43,7 @@ struct AddedKeySym
   KeyCode keycode;
 };
 
-// number of XKb indicator leds to handle
+// 要处理的 XKb 指示灯数量
 #define XDESKTOP_N_LEDS 3
 
 class XDesktop : public rfb::SDesktop,

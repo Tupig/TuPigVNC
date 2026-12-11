@@ -102,11 +102,11 @@ void Output::handleMode(uint32_t flags, int32_t width, int32_t height,
                 width, height);
   }
 
-  // FIXME: Handle multiple screens
-  // FIXME: The flags "describe properties of an output mode".
-  //        possible values are 0x1 - current
-  //                            0x2 - preferred
-  //        Don't think we care?
+  // FIXME: 处理多屏
+  // FIXME: flags「描述一个输出模式的属性」。
+  // 可能的值有 0x1 - 当前
+  // 0x2 - 首选
+  // 估计我们不用管？
   mode = {
     .flags = flags,
     .width = width,
@@ -117,20 +117,20 @@ void Output::handleMode(uint32_t flags, int32_t width, int32_t height,
 
 void Output::handleDone()
 {
-  // All properties have been sent.
+  // 所有属性都发完了。
 }
 
 void Output::handleScale(int32_t /* factor */)
 {
-  // FIXME: Handle scaling
+  // FIXME: 处理缩放
 }
 
 void Output::handleName(const char* /* name */)
 {
-  // Output name, e.g. "HDMI-1", "WL-1" etc.
+  // 输出名，比如 "HDMI-1"、"WL-1" 等。
 }
 
 void Output::handleDescription(const char* /* description */)
 {
-  // Optional description, e.g. "Dell inc. 24"
+  // 可选的描述，比如 "Dell inc. 24"
 }

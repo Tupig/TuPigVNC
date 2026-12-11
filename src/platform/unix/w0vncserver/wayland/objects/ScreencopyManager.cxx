@@ -139,10 +139,10 @@ void ScreencopyManager::captureFrame()
 
   accumulatedDamage.clear();
 
-  // FIXME: Handle multiple outputs
-  // FIXME: This will render the cursor as part of the stream.
-  //        Getting the cursor position requires the newer
-  //        ext-image-copy-capture-v1 protocol
+  // FIXME: 处理多个输出
+  // FIXME: 这样会把光标画进流里。
+  // 要拿到光标位置得用更新的
+  // ext-image-copy-capture-v1 协议
   frame = zwlr_screencopy_manager_v1_capture_output(screencopyManager,
                                                     1, output->getOutput());
   zwlr_screencopy_frame_v1_add_listener(frame, &listener, this);
@@ -234,8 +234,8 @@ void ScreencopyManager::handleScreencopyBuffer(uint32_t format,
 
 void ScreencopyManager::handleScreencopyFlags(uint32_t /* flags */)
 {
-  // FIXME: This tells us if the contents are y-inverted.
-  //        Should probably handle this.
+  // FIXME: 这里告诉我们内容是不是上下翻转的。
+  // 大概应该处理一下。
 }
 
 void ScreencopyManager::handleScreencopyReady()
@@ -245,8 +245,8 @@ void ScreencopyManager::handleScreencopyReady()
 
 void ScreencopyManager::handleScreencopyFailed()
 {
-  // We will get a failure if the output size has changed, which is
-  // expected during a resize.
+  // 输出尺寸变了就会失败，这属于
+  // 改分辨率时的正常现象。
   if (output->getWidth() != info->width || output->getHeight() != info->height) {
     captureFrameDone();
   } else {
@@ -273,7 +273,7 @@ void ScreencopyManager::handleScreencopyLinuxDmabuf(uint32_t /* format */,
                                                     uint32_t /* width */,
                                                     uint32_t /* height */)
 {
-  // FIXME: Implement this?
+  // FIXME: 要实现这个吗？
 }
 
 void ScreencopyManager::handleScreencopyBufferDone()
@@ -285,8 +285,8 @@ void ScreencopyManager::handleScreencopyBufferDone()
   }
 
   if (!buffer) {
-    // FIXME: Check if buffer paramters have changed
-    // FIXME: Sanity check with BufferInfo
+    // FIXME: 检查缓冲参数有没有变
+    // FIXME: 拿 BufferInfo 做一次合理性检查
     buffer = pool->createBuffer(0, output->getWidth(), output->getHeight(),
                                 output->getWidth() * 4, info->format);
     if (!buffer) {

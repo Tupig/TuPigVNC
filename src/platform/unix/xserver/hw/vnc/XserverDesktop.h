@@ -56,7 +56,7 @@ public:
                  int width, int height, void* fbptr, int stride);
   virtual ~XserverDesktop();
 
-  // methods called from X server code
+  // 由 X 服务端代码调用的方法
   void blockUpdates();
   void unblockUpdates();
   void setFramebuffer(int w, int h, void* fbptr, int stride);
@@ -80,19 +80,19 @@ public:
   bool addClient(network::Socket* sock, bool reverse, bool viewOnly);
   void disconnectClients();
 
-  // QueryConnect methods called from X server code
+  // 由 X 服务端代码调用的 QueryConnect 方法
   // getQueryConnect()
-  //   Returns information about the currently waiting query
-  //   (or an id of 0 if there is none waiting)
+  // 返回当前等待中的查询信息
+  // （没有等待的话返回 id 0）
   void getQueryConnect(uint32_t* opaqueId, const char** address,
                        const char** username, int *timeout);
 
   // approveConnection()
-  //   Used by X server code to supply the result of a query.
+  // 由 X 服务端代码用来提供查询结果。
   void approveConnection(uint32_t opaqueId, bool accept,
                          const char* rejectMsg=0);
 
-  // rfb::SDesktop callbacks
+  // rfb::SDesktop 回调
   void init(rfb::VNCServer* vs) override;
   void terminate() override;
   void queryConnection(rfb::SConnection* conn) override;
@@ -106,7 +106,7 @@ public:
   void handleClipboardAnnounce(bool available) override;
   void handleClipboardData(const char* data) override;
 
-  // rfb::PixelBuffer callbacks
+  // rfb::PixelBuffer 回调
   void grabRegion(const core::Region& r) override;
 
 protected:

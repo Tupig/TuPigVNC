@@ -135,8 +135,8 @@ void Keyboard::handleKeyMap(uint32_t format, int32_t fd, uint32_t size)
     return;
 
   // https://wayland.app/protocols/wayland#wl_keyboard:enum:keymap_format
-  // Format is either:
-  //  no_keymap 0, or
+  // 格式只能是下面之一：
+  // no_keymap 0，或者
   //  xkb_v1    1
   if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1) {
     xkb_keymap* map;
@@ -152,9 +152,9 @@ void Keyboard::handleKeyMap(uint32_t format, int32_t fd, uint32_t size)
     }
 
     if (keyMap && strcmp(keyMap, newKeyMap) == 0) {
-      // Keymap unchanged, no need to update anything.
-      // This is a workaround for where zwp_virtual_keyboard_v1_keymap()
-      // will trigger a keymap event with the same keymap as before
+      // 键位表没变，不用更新任何东西。
+      // 这是绕开一个问题的临时办法：zwp_virtual_keyboard_v1_keymap()
+      // 会拿同一个键位表再触发一次 keymap 事件
       return;
     }
 
@@ -241,7 +241,7 @@ void Keyboard::handleModifiers(uint32_t /* serial */,
   if (!context || !context->state)
     return;
 
-  // FIXME: What do we set the latched/locked layouts to?
+  // FIXME: latched/locked 布局该设成什么？
   changed = xkb_state_update_mask(context->state, modsDepressed, modsLatched,
                         modsLocked, group, 0, 0);
 
@@ -274,20 +274,17 @@ void Keyboard::generateKeycodeMap()
 
   memset(codeMapQnumToKeyCode, 0, sizeof(codeMapQnumToKeyCode));
 
-  /* Here, we generate a mapping from qnumcode (RFB) to our keyboard's
-   * configured keycodes. We iterate through code_map_xkb_to_qnum in
-   * reverse and try to find matches between the keycodemap and our
-   * keymap.
-   *
-   * Note that we have to iterate through the xkb_to_qnum map in reverse
-   * (instead of using a qnum_to_xkb map) since the mapping between
-   * keycodes and keynames is one-to-many. This means that the same
-   * keycode may be mapped by multiple keynames (such as TLDE and AB00
-   * both mapping to 0x29).
-   *
-   * The only exception to this rule is SYRQ, which for historical
-   * reasons is mapped by both 0x54 and 0xb7.
-   */
+  /* 这里我们建一张从 qnumcode（RFB）到本键盘所配键码的映射。
+     我们倒着遍历 code_map_xkb_to_qnum，在 keycodemap 和我们的
+     键位表之间找对应关系。
+
+     注意必须倒着遍历 xkb_to_qnum 映射（而不是用 qnum_to_xkb 映射），
+     因为键码和键名之间是一对多的关系。也就是说同一个键码
+     可能被多个键名映射到（比如 TLDE 和 AB00 都映射到 0x29）。
+
+     这条规则唯一的例外是 SYRQ——因为历史原因，
+     它同时被 0x54 和 0xb7 映射。
+  */
 
   for (unsigned int rfbcode = 1; rfbcode < 255; rfbcode++) {
     unsigned int xkbKeyCode;

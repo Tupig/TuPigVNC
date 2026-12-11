@@ -18,11 +18,11 @@
 //
 // TXDialog.h
 //
-// A TXDialog is a pop-up dialog window.  The dialog can be made visible by
-// calling its show() method.  Dialogs can be modal or non-modal.  For a modal
-// dialog box, the show() method only returns when the dialog box has been
-// dismissed.  For a non-modal dialog box, the show() method returns
-// immediately.
+// TXDialog 是弹出式对话框窗口。调用它的 show() 方法
+// 就能让对话框显示出来。对话框分模态和非模态两种。
+// 模态对话框的 show() 要等到对话框被关掉才返回；
+// 非模态对话框的 show() 立刻
+// 返回。
 //
 
 #ifndef __TXDIALOG_H__
@@ -45,10 +45,10 @@ public:
 
   virtual ~TXDialog() {}
 
-  // show() makes the dialog visible.  For a modal dialog box, this processes X
-  // events until the done flag has been set, after which it returns the value
-  // of the ok flag.  For a non-modal dialog box it always returns true
-  // immediately.
+  // show() 让对话框显示出来。对模态对话框，它会一直
+  // 处理 X 事件直到 done 标志被置上，然后返回 ok 标志的值。
+  // 对非模态对话框，它总是立刻
+  // 返回 true。
   bool show() {
     ok = false;
     done = false;
@@ -71,11 +71,11 @@ public:
     return true;
   }
 
-  // initDialog() can be overridden in a derived class.  Typically it is used
-  // to make sure that checkboxes have the right state, etc.
+  // initDialog() 可以在派生类里重写。通常用来
+  // 保证各个复选框的状态是对的，等等。
   virtual void initDialog() {}
 
-  // resize() is overridden here to re-center the dialog
+  // 这里重写 resize() 是为了把对话框重新居中
   void resize(int w, int h) {
     TXWindow::resize(w,h);
     int dpyWidth = WidthOfScreen(DefaultScreenOfDisplay(dpy));

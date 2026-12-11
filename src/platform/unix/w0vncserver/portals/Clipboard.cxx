@@ -190,7 +190,7 @@ void Clipboard::selectionWrite(PendingData pendingData, const char* data)
   g_variant_get(response, "(h)", &fdIndex);
   g_variant_unref(response);
 
-  // FIXME: Can we always assume index 0?
+  // FIXME: 能一直假定下标是 0 吗？
   fd = g_unix_fd_list_get(fdList, 0, &error);
   g_object_unref(fdList);
   if (error) {
@@ -244,7 +244,7 @@ void Clipboard::clearSelection()
   GVariantBuilder optionsBuilder;
   GVariant* params;
 
-  // Not sending 'mime_types' should make us no longer own the clipboard
+  // 不发 'mime_types' 应该就能让我们不再持有剪贴板
   g_variant_builder_init(&optionsBuilder, G_VARIANT_TYPE_VARDICT);
   params = g_variant_new("(oa{sv})", sessionHandle.c_str(),
                          &optionsBuilder);
@@ -296,7 +296,7 @@ void Clipboard::selectionRead()
     return;
 
   if (readContext) {
-    // FIXME: Do we cancel our current read and read again?
+    // FIXME: 要不要取消当前的读取再重新读？
     return;
   }
 
@@ -462,8 +462,8 @@ void Clipboard::handleSelectionOwnerChanged(GVariant* parameters)
     return;
   }
 
-  // The specification says that mime_types is of type "as", but GNOME
-  // incorrectly uses "(as)", so we have to double check here.
+  // 规范里说 mime_types 的类型是 "as"，但 GNOME
+  // 错用了 "(as)"，所以这里得再确认一遍。
   // https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/issues/136
   if (g_variant_is_of_type(mimeTypes, G_VARIANT_TYPE("as"))) {
     wrappedMimeTypes = false;
@@ -527,7 +527,7 @@ void Clipboard::handleReadDataCallback(GAsyncResult* res)
 
   bytesRead = g_bytes_get_size(bytes);
 
-  // Zero is returned on EOF, we are finished reading
+  // 读到 EOF 时返回 0，说明读完了
   if (bytesRead == 0) {
     g_object_unref(readStream);
     g_object_unref(readCancellable);
@@ -566,7 +566,7 @@ void Clipboard::handleReadDataCallback(GAsyncResult* res)
   readBuffer.append(data, dataSize);
   g_bytes_unref(bytes);
 
-  // While bytesRead > 0, continue reading until we reach EOF
+  // 只要 bytesRead > 0 就接着读，直到 EOF
   g_input_stream_read_bytes_async(
     readStream, 4096, G_PRIORITY_DEFAULT, readCancellable,
     [](GObject*, GAsyncResult* result, void* userData) {

@@ -30,7 +30,7 @@ using namespace wayland;
 
 Pointer::Pointer(Display* /* display */, Seat* seat)
 {
-  // FIXME: Implement this class properly
+  // FIXME: 把这个类正经实现了
   pointer = wl_seat_get_pointer(seat->getSeat());
 }
 

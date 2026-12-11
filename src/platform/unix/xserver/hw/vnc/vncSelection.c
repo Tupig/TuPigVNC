@@ -93,8 +93,8 @@ void vncSelectionInit(void)
   xaTEXT = MakeAtom("TEXT", 4, TRUE);
   xaUTF8_STRING = MakeAtom("UTF8_STRING", 11, TRUE);
 
-  /* There are no hooks for when these are internal windows, so
-   * override the relevant handlers. */
+  /* 这些内部窗口没有对应的钩子，所以
+   * 直接重写相关的处理函数。 */
   origProcConvertSelection = ProcVector[X_ConvertSelection];
   ProcVector[X_ConvertSelection] = vncProcConvertSelection;
   origProcSendEvent = ProcVector[X_SendEvent];
@@ -121,8 +121,8 @@ void vncHandleClipboardRequest(void)
 
 void vncHandleClipboardAnnounce(int available)
 {
-  /* The data has changed in some way, so whatever is in our cache is
-   * now stale */
+  /* 数据以某种方式变了，所以缓存里存的东西
+   * 已经过时了 */
   free(cachedData);
   cachedData = NULL;
 
@@ -150,7 +150,7 @@ void vncHandleClipboardAnnounce(int available)
 
     DeleteWindowFromAnySelections(pWindow);
 
-    /* Abort any pending transfer */
+    /* 中止所有挂起的传输 */
     while (vncDataTargetHead != NULL) {
       xEvent event;
 
@@ -308,14 +308,14 @@ static Bool vncWeAreOwner(Atom selection)
 
 static void vncMaybeRequestCache(void)
 {
-  /* Telling a client that we have clipboard data will likely mean that
-   * we can no longer request its clipboard data. This is a problem as
-   * we might initially own multiple selections and we now just lost
-   * one, and we still want to be able to service the other one. Solve
-   * this by requesting the data from the client when we can't affort to
-   * lose it and cache it. */
+  /* 告诉客户端我们有剪贴板数据，往往意味着
+   * 我们没法再去请求它的剪贴板数据了。这很成问题，
+   * 因为一开始我们可能持有多个选择区，现在丢了一个，
+   * 另一个还得能正常提供服务。解决办法是：
+   * 趁我们还没失去它的时候，先向客户端请求数据
+   * 并缓存起来。 */
 
-  /* Already cached? */
+  /* 已经缓存过了？ */
   if (cachedData != NULL)
     return;
 
@@ -356,8 +356,8 @@ static int vncConvertSelection(ClientPtr client, Atom selection,
   if (rc != Success)
     return rc;
 
-  /* We do not validate the time argument because neither does
-   * dix/selection.c and some clients (e.g. Qt) relies on this */
+  /* 我们不校验 time 参数，因为
+   * dix/selection.c 也不校验，而且有些客户端（比如 Qt）依赖这一点 */
 
   rc = dixLookupWindow(&pWin, requestor, client, DixSetAttrAccess);
   if (rc != Success)
@@ -368,7 +368,7 @@ static int vncConvertSelection(ClientPtr client, Atom selection,
   else
     realProperty = target;
 
-  /* FIXME: MULTIPLE target */
+  /* FIXME: MULTIPLE 目标 */
 
   if (target == xaTARGETS) {
     Atom targets[] = { xaTARGETS, xaTIMESTAMP,
@@ -473,12 +473,12 @@ static int vncProcConvertSelection(ClientPtr client)
     return BadAtom;
   }
 
-  /* Do we own this selection? */
+  /* 这个选择区是我们的吗？ */
   rc = dixLookupSelection(&pSel, stuff->selection, client, DixReadAccess);
   if (rc == Success && pSel->client == serverClient &&
       pSel->window == wid) {
-    /* cachedData will be NULL for the first request, but can then be
-     * reused once we've gotten the data once from the client */
+    /* 第一次请求时 cachedData 是 NULL，但只要从客户端
+     * 拿到过一次数据，之后就能复用 */
     rc = vncConvertSelection(client, stuff->selection,
                              stuff->target, stuff->property,
                              stuff->requestor, stuff->time,

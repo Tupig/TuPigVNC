@@ -49,10 +49,10 @@ const int PollingManager::m_pollingOrder[32] = {
 };
 
 //
-// Constructor.
+  // 构造函数。
 //
-// Note that dpy and image should remain valid during the object
-// lifetime, while factory is used only in the constructor itself.
+  // 注意：dpy 和 image 在对象整个生命周期内都必须有效，
+  // 而 factory 只在构造函数里用一下。
 //
 
 PollingManager::PollingManager(Display *dpy, const Image *image,
@@ -71,9 +71,8 @@ PollingManager::PollingManager(Display *dpy, const Image *image,
                ((image->xim->height + 31) / 32)),
     m_pollingStep(0)
 {
-  // Create additional images used in polling algorithm, warn if
-  // underlying class names are different from the class name of the
-  // primary image.
+  // 创建轮询算法要用的额外图像；底层类名跟主图像的类名
+  // 不一样的话，给个警告。
   m_rowImage = factory.newImage(m_dpy, m_width, 1);
   m_columnImage = factory.newImage(m_dpy, 1, m_height);
   const char *primaryImgClass = m_image->className();
@@ -98,8 +97,8 @@ PollingManager::~PollingManager()
 }
 
 //
-// DEBUG: Measuring time spent in the poll() function,
-//        as well as time intervals between poll() calls.
+  // DEBUG: 统计 poll() 函数里花掉的时间，
+  // 以及两次 poll() 调用之间的间隔。
 //
 
 #ifdef DEBUG
@@ -122,7 +121,7 @@ void PollingManager::debugAfterPoll()
 #endif
 
 //
-// Search for changed rectangles on the screen.
+  // 在屏幕上找发生变化的矩形。
 //
 
 void PollingManager::poll(rfb::VNCServer* server)
@@ -149,14 +148,13 @@ bool PollingManager::pollScreen(rfb::VNCServer* server)
   if (!server)
     return false;
 
-  // Clear the m_changeFlags[] array, indicating that no changes have
-  // been detected yet.
+  // 清空 m_changeFlags[] 数组，表示还没检测到任何变化。
   memset(m_changeFlags, 0, m_numTiles * sizeof(bool));
 
-  // First pass over the framebuffer. Here we scan 1/32 part of the
-  // framebuffer -- that is, one line in each (32 * m_width) stripe.
-  // We compare the pixels of that line with previous framebuffer
-  // contents and raise corresponding elements of m_changeFlags[].
+  // 第一遍扫帧缓冲。这里扫的是帧缓冲的 1/32——
+  // 也就是每 (32 * m_width) 那一条里取一行。
+  // 把这一行跟之前帧缓冲的内容比对，并置上 m_changeFlags[]
+  // 里对应的元素。
   int scanOffset = m_pollingOrder[m_pollingStep++ % 32];
   int nTilesChanged = 0;
   for (int y = scanOffset; y < m_height; y += 32) {
@@ -165,12 +163,12 @@ bool PollingManager::pollScreen(rfb::VNCServer* server)
 
   DBG_REPORT_CHANGES("After 1st pass");
 
-  // If some changes have been detected:
+  // 检测到变化的话：
   if (nTilesChanged) {
-    // Try to find more changes around.
+    // 在周围找找还有没有更多变化。
     checkNeighbors();
     DBG_REPORT_CHANGES("After checking neighbors");
-    // Inform the server about the changes.
+    // 把变化告诉服务端。
     nTilesChanged = sendChanges(server);
   }
 
@@ -192,26 +190,26 @@ bool PollingManager::pollScreen(rfb::VNCServer* server)
 
 int PollingManager::checkRow(int x, int y, int w)
 {
-  // If necessary, expand the row to the left, to the tile border.
-  // In other words, x must be a multiple of 32.
+  // 需要的话，把这一行往左扩到 tile 边界。
+  // 换句话说，x 必须是 32 的倍数。
   if (x % 32 != 0) {
     int correction = x % 32;
     x -= correction;
     w += correction;
   }
 
-  // Read a row from the screen into m_rowImage.
+  // 从屏幕上读一行到 m_rowImage 里。
   getRow(x, y, w);
 
-  // Compute a pointer to the initial element of m_changeFlags.
+  // 算出指向 m_changeFlags 首元素的指针。
   bool *pChangeFlags = &m_changeFlags[getTileIndex(x, y)];
 
-  // Compute pointers to image data to be compared.
+  // 算出要比较的图像数据的指针。
   char *ptr_old = m_image->locatePixel(x, y);
   char *ptr_new = m_rowImage->xim->data;
 
-  // Compare pixels, raise corresponding elements of m_changeFlags[].
-  // First, handle full-size (32 pixels wide) tiles.
+  // 比较像素，置上 m_changeFlags[] 里对应的元素。
+  // 先处理整尺寸（32 像素宽）的 tile。
   int nTilesChanged = 0;
   int nBytesPerTile = 32 * m_bytesPerPixel;
   for (int i = 0; i < w / 32; i++) {
@@ -224,7 +222,7 @@ int PollingManager::checkRow(int x, int y, int w)
     ptr_new += nBytesPerTile;
   }
 
-  // Handle the rightmost pixels, if the width is not a multiple of 32.
+  // 宽度不是 32 的倍数的话，处理最右边那几个像素。
   int nBytesLeft = (w % 32) * m_bytesPerPixel;
   if (nBytesLeft != 0) {
     if (memcmp(ptr_old, ptr_new, nBytesLeft)) {
@@ -245,7 +243,7 @@ int PollingManager::checkColumn(int x, int y, int h, bool *pChangeFlags)
     if (!*pChangeFlags) {
       int tile_h = (h - nTile * 32 >= 32) ? 32 : h - nTile * 32;
       for (int i = 0; i < tile_h; i++) {
-        // FIXME: Do not compute these pointers in the inner cycle.
+  // FIXME: 别在内层循环里算这些指针。
         char *ptr_old = m_image->locatePixel(x, y + nTile * 32 + i);
         char *ptr_new = m_columnImage->locatePixel(0, nTile * 32 + i);
         if (memcmp(ptr_old, ptr_new, m_bytesPerPixel)) {
@@ -270,21 +268,21 @@ int PollingManager::sendChanges(rfb::VNCServer* server) const
   for (int y = 0; y < m_heightTiles; y++) {
     for (int x = 0; x < m_widthTiles; x++) {
       if (*pChangeFlags++) {
-        // Count successive tiles marked as changed.
+  // 数一数连续有多少个 tile 被标记成已变更。
         int count = 1;
         while (x + count < m_widthTiles && *pChangeFlags++) {
           count++;
         }
         nTilesChanged += count;
-        // Compute the coordinates and the size of this band.
+  // 算出这一带的坐标和尺寸。
         rect.setXYWH(x * 32, y * 32, count * 32, 32);
         if (rect.br.x > m_width)
           rect.br.x = m_width;
         if (rect.br.y > m_height)
           rect.br.y = m_height;
-        // Add to the changed region maintained by the server.
+  // 加进服务端维护的变更区域里。
         server->add_changed(rect);
-        // Skip processed tiles.
+  // 跳过已经处理过的 tile。
         x += count;
       }
     }
@@ -297,9 +295,9 @@ PollingManager::checkNeighbors()
 {
   int x, y;
 
-  // Check neighboring pixels above and below changed tiles.
-  // FIXME: Fast skip to the first changed tile (and to the last, too).
-  // FIXME: Check the full-width line above the first changed tile?
+  // 检查已变更 tile 上方和下方的相邻像素。
+  // FIXME: 快进到第一个变更的 tile（最后一个也一样快进）。
+  // FIXME: 要检查第一个变更 tile 上方那一整行吗？
   for (y = 0; y < m_heightTiles; y++) {
     bool doneAbove = false;
     bool doneBelow = false;
@@ -307,14 +305,14 @@ PollingManager::checkNeighbors()
       if (!doneAbove && y > 0 &&
           m_changeFlags[y * m_widthTiles + x] &&
           !m_changeFlags[(y - 1) * m_widthTiles + x]) {
-        // FIXME: Check m_changeFlags[] to decrease height of the row.
+  // FIXME: 检查 m_changeFlags[]，把这一行的高度减一减。
         checkRow(x * 32, y * 32 - 1, m_width - x * 32);
         doneAbove = true;
       }
       if (!doneBelow && y < m_heightTiles - 1 &&
           m_changeFlags[y * m_widthTiles + x] &&
           !m_changeFlags[(y + 1) * m_widthTiles + x]) {
-        // FIXME: Check m_changeFlags[] to decrease height of the row.
+  // FIXME: 检查 m_changeFlags[]，把这一行的高度减一减。
         checkRow(x * 32, (y + 1) * 32, m_width - x * 32);
         doneBelow = true;
       }
@@ -323,12 +321,12 @@ PollingManager::checkNeighbors()
     }
   }
 
-  // Check neighboring pixels at the right side of changed tiles.
+  // 检查已变更 tile 右侧的相邻像素。
   for (x = 0; x < m_widthTiles - 1; x++) {
     for (y = 0; y < m_heightTiles; y++) {
       if (m_changeFlags[y * m_widthTiles + x] &&
           !m_changeFlags[y * m_widthTiles + x + 1]) {
-        // FIXME: Check m_changeFlags[] to decrease height of the column.
+  // FIXME: 检查 m_changeFlags[]，把这一列的宽度减一减。
         checkColumn((x + 1) * 32, y * 32, m_height - y * 32,
                     &m_changeFlags[y * m_widthTiles + x + 1]);
         break;
@@ -336,12 +334,12 @@ PollingManager::checkNeighbors()
     }
   }
 
-  // Check neighboring pixels at the left side of changed tiles.
+  // 检查已变更 tile 左侧的相邻像素。
   for (x = m_widthTiles - 1; x > 0; x--) {
     for (y = 0; y < m_heightTiles; y++) {
       if (m_changeFlags[y * m_widthTiles + x] &&
           !m_changeFlags[y * m_widthTiles + x - 1]) {
-        // FIXME: Check m_changeFlags[] to decrease height of the column.
+  // FIXME: 检查 m_changeFlags[]，把这一列的宽度减一减。
         checkColumn(x * 32 - 1, y * 32, m_height - y * 32,
                     &m_changeFlags[y * m_widthTiles + x - 1]);
         break;
@@ -360,14 +358,14 @@ PollingManager::printChanges(const char *header) const
   for (int y = 0; y < m_heightTiles; y++) {
     for (int x = 0; x < m_widthTiles; x++) {
       if (*pChangeFlags++) {
-        // Count successive tiles marked as changed.
+  // 数一数连续有多少个 tile 被标记成已变更。
         int count = 1;
         while (x + count < m_widthTiles && *pChangeFlags++) {
           count++;
         }
         // Print.
         fprintf(stderr, " (%d,%d)*%d", x, y, count);
-        // Skip processed tiles.
+  // 跳过已经处理过的 tile。
         x += count;
       }
     }

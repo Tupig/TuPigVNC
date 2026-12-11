@@ -48,18 +48,18 @@ namespace wayland {
                       std::function<void()> stoppedCb);
     virtual ~ScreencopyManager();
 
-    // Called when the remote output is resized
+    // 远端输出尺寸变化时调用
     void resize();
 
     uint8_t* getBufferData();
 
   private:
-    // Capture the next frame. This function is asynchronous.
-    // Framebuffer data is available after handleScreencopyReady() has
-    // been called, in which case captureFrameDone() will be called.
+    // 抓下一帧。这个函数是异步的。
+    // handleScreencopyReady() 调过之后帧缓冲
+    // 数据才可用，这时会调 captureFrameDone()。
     void captureFrame();
 
-    // Called when the buffer is safe to read from, the frame is ready.
+    // 缓冲可以安全读取、帧准备好时调用。
     void captureFrameDone();
 
     void stopped();
@@ -67,7 +67,7 @@ namespace wayland {
   private:
     void initBuffers(size_t size);
 
-    // zwlr_screencopy_frame_v1_listener handlers
+    // zwlr_screencopy_frame_v1 的监听器处理函数
     void handleScreencopyBuffer(uint32_t format, uint32_t width, uint32_t height,
                                 uint32_t stride);
     void handleScreencopyFlags(uint32_t flags);

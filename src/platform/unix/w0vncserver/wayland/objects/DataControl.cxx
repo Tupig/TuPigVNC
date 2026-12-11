@@ -55,13 +55,12 @@ struct ReadContext {
   bool isAlive;
 };
 
-/* FIXME: There is currently no way of knowing if it is us or some
-*  other application that owns the clipboard. This means we can't
-*  distinguish if a clipboard change was initiated by us, or by
-*  someone else. A workaround for now is to use a unique mime type to
-*  indicate ownership.
-*  https://gitlab.freedesktop.org/wlroots/wlr-protocols/-/issues/111
-*/
+/* FIXME: 现在没法知道剪贴板是我们在持有还是别的应用在持有。
+ *  也就是说，我们分不清剪贴板的变化是我们发起的，还是
+ *  别人发起的。眼下的绕法是：用一个独特的 mime 类型
+ *  来表示归属。
+ *  https://gitlab.freedesktop.org/wlroots/wlr-protocols/-/issues/111
+ */
 static std::string tigervncMimeType = "application/x-tigervnc-data-control-" + std::to_string(getpid());
 
 struct PendingData {
@@ -232,7 +231,7 @@ void DataControl::receive()
   int pipeFd[2];
   const char* mimeType;
 
-  // Nothing to receive
+  // 没有东西可收
   if (!lastOffer)
     return;
 
@@ -303,7 +302,7 @@ void DataControl::writePending(const char* data)
     } else if (strcmp(mimeType, MIME_TEXT_PLAIN) == 0) {
       clientData = core::utf8ToAscii(data, strlen(data));
     } else {
-      // FIXME: This shouldn't be possible
+      // FIXME: 这不应该发生
       vlog.error(_("Failed to update the clipboard: %s"),
                 core::format(_("Unsupported mime type '%s'"),
                               mimeType).c_str());
@@ -361,7 +360,7 @@ void DataControl::handleSelection(ext_data_control_offer_v1* offer)
     return;
   }
 
-  // Ignore our own requests
+  // 忽略我们自己的请求
   if (availableMimeTypes.find(tigervncMimeType) != availableMimeTypes.end())
     return;
 
@@ -394,7 +393,7 @@ void DataControl::handlePrimarySelection(ext_data_control_offer_v1* offer)
     return;
   }
 
-  // Ignore our own requests
+  // 忽略我们自己的请求
   if (availableMimeTypes.find(tigervncMimeType) != availableMimeTypes.end())
     return;
 
@@ -433,7 +432,7 @@ void DataControl::handleSend(const char* mimeType, int32_t fd)
     }
   }
 
-  // FIXME: There doesn't seem to be a way to indicate a failure properly
+  // FIXME: 好像没有正经办法来表示失败
   if (!validMimeType) {
     vlog.error(_("Failed to update the clipboard: %s"),
                core::format(_("Unsupported mime type '%s'"),
@@ -459,12 +458,12 @@ void DataControl::handleCancelled(ext_data_control_source_v1* source)
 
 void DataControl::handleOffer(const char* mimeType)
 {
-  // FIXME: How do we distinguish between selection and primary?
+  // FIXME: selection 和 primary 怎么区分？
   availableMimeTypes.insert(mimeType);
 }
 
-// FIXME: This is identical to the Portal's
-//        Clipboard::handleReadDataCallback(). Keep in sync
+// FIXME: 这和 Portal 里的
+// Clipboard::handleReadDataCallback() 完全一样。改的时候两边一起改
 void DataControl::handleReadDataCallback(GAsyncResult* res)
 {
   GError* error = nullptr;
@@ -495,7 +494,7 @@ void DataControl::handleReadDataCallback(GAsyncResult* res)
 
   bytesRead = g_bytes_get_size(bytes);
 
-  // Zero is returned on EOF, we are finished reading
+  // 读到 EOF 时返回 0，说明读完了
   if (bytesRead == 0) {
     std::string utf8string;
 
@@ -538,7 +537,7 @@ void DataControl::handleReadDataCallback(GAsyncResult* res)
   readBuffer.append(data, dataSize);
   g_bytes_unref(bytes);
 
-  // While bytesRead > 0, continue reading until we reach EOF
+  // 只要 bytesRead > 0 就接着读，直到 EOF
   g_input_stream_read_bytes_async(
     readStream, 4096, G_PRIORITY_DEFAULT, readCancellable,
     [](GObject*, GAsyncResult* result, void* userData) {

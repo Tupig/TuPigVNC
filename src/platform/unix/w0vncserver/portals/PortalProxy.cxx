@@ -191,8 +191,8 @@ std::string PortalProxy::newToken()
   uuid_generate(uuid);
   uuid_unparse(uuid, uuidStr);
 
-  // Valid DBus object paths may only contain
-  // the ASCII characters "[A-Z][a-z][0-9]_"
+  // 合法的 DBus 对象路径只能包含
+  // ASCII 字符 "[A-Z][a-z][0-9]_"
   for (char* p = uuidStr; *p; ++p) {
     if (*p == '-')
       *p = '_';
@@ -282,9 +282,9 @@ std::string PortalProxy::newRequestHandle(std::string token)
   uniqueName = g_dbus_connection_get_unique_name(connection);
 
   /* https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Request.html#org-freedesktop-portal-request
-   * From the documentation: the caller's unique name should have its
-   * initial ':' removed, and all '.' replaced by '_'.
-   * e.g. :15759.1 -> 15759_1
+   * 文档里说：调用方的唯一名要先把开头的 ':' 去掉，
+   * 再把所有 '.' 换成 '_'。
+   * 比如 :15759.1 -> 15759_1
    */
   uniqueName.erase(0,1);
   std::replace(uniqueName.begin(), uniqueName.end(), '.', '_');

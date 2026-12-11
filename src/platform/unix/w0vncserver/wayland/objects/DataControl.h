@@ -50,31 +50,31 @@ namespace wayland {
                 std::function<void(const char* data)> sendClipboardDataCb);
     virtual ~DataControl();
 
-    // ext_data_control_device_v1 functions
+    // ext_data_control_device_v1 的函数
     void setSelection();
     void setPrimarySelection();
 
     void clearSelection();
     void clearPrimarySelection();
 
-    // ext_data_control_offer_v1 functions
+    // ext_data_control_offer_v1 的函数
     void receive();
 
-    // Write to all pending clipboard requests
+    // 把数据写给所有挂起的剪贴板请求
     void writePending(const char* data);
 
   private:
-    // ext_data_control_device_v1 handlers
+    // ext_data_control_device_v1 的处理函数
     void handleDataOffer(ext_data_control_offer_v1* offer);
     void handleSelection(ext_data_control_offer_v1* offer);
     void handlePrimarySelection(ext_data_control_offer_v1* offer);
     void handleFinished();
 
-    // ext_data_control_source_v1 handlers
+    // ext_data_control_source_v1 的处理函数
     void handleSend(const char* mimeType, int32_t fd);
     void handleCancelled(ext_data_control_source_v1* source);
 
-    // ext_data_control_offer_v1 handlers
+    // ext_data_control_offer_v1 的处理函数
     void handleOffer(const char* mimeType);
 
     void handleReadDataCallback(GAsyncResult* res);
@@ -87,7 +87,7 @@ namespace wayland {
     ext_data_control_manager_v1* manager;
     ext_data_control_device_v1* device;
 
-    // Keep track of the most recent offer
+    // 记住最近一次的 offer
     ext_data_control_offer_v1* lastOffer;
 
     ext_data_control_source_v1* selectionSource;

@@ -121,9 +121,9 @@ void VirtualKeyboard::key(uint32_t keysym, uint32_t keycode, bool down)
   time = (static_cast<uint64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000) &
          0xFFFFFFFF;
 
-  // The Wayland documentation states that:
-  //   "clients must add 8 to the key event keycode"
-  // when format xkb_v1 is used. Subtract 8 to get the correct keycode.
+  // Wayland 文档里写着：
+  // 「用 xkb_v1 格式时，客户端必须在按键事件的键码上加 8」
+  // 减 8 就得到正确的键码。
   if (wKeyboard->getFormat() == XKB_KEYMAP_FORMAT_TEXT_V1)
     zwp_virtual_keyboard_v1_key(keyboard, time, key - 8, down);
   else

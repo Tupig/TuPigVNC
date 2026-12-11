@@ -27,7 +27,7 @@
 #include <X11/Xutil.h>
 
 //
-// Image class is an Xlib-based implementation of screen image storage.
+// Image 类是基于 Xlib 的屏幕图像存储实现。
 //
 
 class Image {
@@ -49,7 +49,7 @@ public:
   virtual void get(Window wnd, int x, int y, int w, int h,
                    int dst_x = 0, int dst_y = 0);
 
-  // Copying pixels from one image to another.
+  // 把像素从一张图像拷到另一张图像。
   virtual void updateRect(XImage *src, int dst_x = 0, int dst_y = 0);
   virtual void updateRect(Image *src, int dst_x = 0, int dst_y = 0);
   virtual void updateRect(XImage *src, int dst_x, int dst_y, int w, int h);
@@ -59,12 +59,12 @@ public:
   virtual void updateRect(Image *src, int dst_x, int dst_y,
                           int src_x, int src_y, int w, int h);
 
-  // Pointer to corresponding XImage, made public for efficiency.
-  // NOTE: if this field is NULL, then no methods other than Init()
-  //       may be called.
+  // 指向对应 XImage 的指针，为了效率设为 public。
+  // 注意：这个字段为 NULL 时，除了 Init() 之外
+  // 别的什么方法都不能调。
   XImage *xim;
 
-  // Get a pointer to the data corresponding to the given coordinates.
+  // 取指向给定坐标处数据的指针。
   inline char *locatePixel(int x, int y) const {
     return (xim->data +
             y * xim->bytes_per_line +
@@ -85,7 +85,7 @@ protected:
 };
 
 //
-// ShmImage uses MIT-SHM extension of an X server to get image data.
+// ShmImage 用 X 服务端的 MIT-SHM 扩展来取图像数据。
 //
 
 #include <X11/extensions/XShm.h>
@@ -118,8 +118,8 @@ protected:
 };
 
 //
-// ImageFactory class is used to produce instances of Image-derived
-// objects that are most appropriate for current X server and user
+// ImageFactory 类用来创建最适合当前 X 服务端和
+// 用户环境的 Image 派生对象
 // settings.
 //
 

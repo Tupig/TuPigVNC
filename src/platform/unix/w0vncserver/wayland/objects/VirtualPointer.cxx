@@ -37,7 +37,7 @@
 
 using namespace wayland;
 
-// Scroll wheel events
+// 滚轮事件
 #define WHEEL_VERTICAL_DOWN    3
 #define WHEEL_VERTICAL_UP      4
 #define WHEEL_HORIZONTAL_LEFT  5
@@ -90,7 +90,7 @@ void VirtualPointer::motionAbsolute(uint32_t x, uint32_t y,
   uint32_t time;
 
   clock_gettime(CLOCK_MONOTONIC, &ts);
-  // Avoid overflow
+  // 防止溢出
   time = (static_cast<uint64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000)
           & 0xFFFFFFFF;
 
@@ -104,7 +104,7 @@ void VirtualPointer::button(uint16_t button, bool down)
   uint32_t time;
 
   clock_gettime(CLOCK_MONOTONIC, &ts);
-  // Avoid overflow
+  // 防止溢出
   time = (static_cast<uint64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000)
           & 0xFFFFFFFF;
 
@@ -124,11 +124,11 @@ void VirtualPointer::axisDiscrete(int16_t button)
   assert(button > 2 && button < 7);
 
   clock_gettime(CLOCK_MONOTONIC, &ts);
-  // Avoid overflow
+  // 防止溢出
   time = (static_cast<uint64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000)
           & 0xFFFFFFFF;
 
-  // FIXME: Not sure what this is supposed to be.
+  // FIXME: 不确定这本来该是什么。
   value = 1;
 
   switch (button) {

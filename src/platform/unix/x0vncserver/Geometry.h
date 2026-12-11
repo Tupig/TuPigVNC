@@ -33,21 +33,21 @@ public:
   Geometry(int fullWidth, int fullHeight);
   void recalc(int fullWidth, int fullHeight);
 
-  // Return coordinates and dimensions that specify a rectangular part
-  // of the desktop that would be shown to RFB clients. This
-  // information is extracted in the constructor from the "Geometry"
+  // 返回描述桌面中一块矩形区域的坐标和尺寸，
+  // 这块区域会展示给 RFB 客户端。这些
+  // 信息是在构造函数里从 "Geometry"
   // parameter.
   int width() const { return m_rect.width(); }
   int height() const { return m_rect.height(); }
   int offsetLeft() const { return m_rect.tl.x; }
   int offsetTop() const { return m_rect.tl.y; }
 
-  // Return the same information as a Rect structure.
+  // 以 Rect 结构的形式返回同样的信息。
   const core::Rect& getRect() const { return m_rect; }
 
 protected:
-  // Parse a string, extract size and coordinates,
-  // and return that rectangle clipped to m_rect.
+  // 解析字符串，取出尺寸和坐标，
+  // 并返回裁剪到 m_rect 之内的矩形。
   core::Rect parseString(const char* arg) const;
 
   static core::StringParameter m_geometryParam;

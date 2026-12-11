@@ -47,8 +47,8 @@ static RRMode vncRandRGetMatchingMode(XRROutputInfo *output,
   vncGlueContext *ctx = &randrGlueContext;
 
   /*
-   * We're not going to change which modes are preferred, but let's
-   * see if we can at least find a mode with matching dimensions.
+   * 我们不打算改首选哪些模式，但至少看看
+   * 能不能找到一个尺寸对得上的模式。
    */
 
   if (output->crtc) {
@@ -99,7 +99,7 @@ int vncGetScreenHeight(void)
 int vncRandRIsValidScreenSize(int width, int height)
 {
   vncGlueContext *ctx = &randrGlueContext;
-  /* Assert size ranges */
+  /* 校验尺寸范围 */
   int minwidth, minheight, maxwidth, maxheight;
   int ret = XRRGetScreenSizeRange(ctx->dpy, DefaultRootWindow(ctx->dpy),
                                   &minwidth, &minheight,
@@ -123,8 +123,8 @@ int vncRandRResizeScreen(int width, int height)
 
   int mwidth, mheight;
 
-  // Always calculate a DPI of 96.
-  // It's what mutter does, so good enough for us.
+  // 固定按 96 DPI 计算。
+  // mutter 就是这么干的，那我们也照做。
   mwidth = width * 254 / 96 / 10;
   mheight = height * 254 / 96 / 10;
 
@@ -177,9 +177,9 @@ int vncRandRGetAvailableOutputs(void)
     return 0;
 
   /*
-   * This gets slightly complicated because we might need to hook a CRTC
-   * up to the output, but also check that we don't try to use the same
-   * CRTC for multiple outputs.
+   * 这里稍微有点复杂，因为我们可能得把一个 CRTC
+   * 接到输出上，同时还要确认不会把同一个
+   * CRTC 用于多个输出。
    */
   availableOutputs = 0;
   numUsed = 0;
@@ -282,7 +282,7 @@ int vncRandRIsOutputUsable(int outputIdx)
     return 1;
   }
 
-  /* Any unused CRTCs? */
+  /* 有闲置的 CRTC 吗？ */
   for (i = 0;i < output->ncrtc;i++) {
     XRRCrtcInfo *crtc = XRRGetCrtcInfo(ctx->dpy, ctx->res, output->crtcs[i]);
     if (crtc->noutput == 0) {
@@ -322,7 +322,7 @@ int vncRandRCheckOutputMode(int outputIdx, int width, int height)
   if (!output)
     return 0;
 
-  /* Make sure we have the mode we want */
+  /* 确认我们拿到了想要的模式 */
   mode = vncRandRGetMatchingMode(output, width, height);
   XRRFreeOutputInfo(output);
 
@@ -356,7 +356,7 @@ int vncRandRDisableOutput(int outputIdx)
     return 0;
   }
 
-  /* Remove this output from the CRTC configuration */
+  /* 把这个输出从 CRTC 配置里去掉 */
   for (i = 0; i < crtc->noutput; i++) {
     if (ctx->res->outputs[outputIdx] == crtc->outputs[i]) {
       crtc->noutput -= 1;
@@ -458,7 +458,7 @@ int vncRandRReconfigureOutput(int outputIdx, int x, int y,
 
   crtcid = output->crtc;
 
-  /* Need a CRTC? */
+  /* 需要一个 CRTC？ */
   if (crtcid == None) {
     for (i = 0;i < output->ncrtc;i++) {
       crtc = XRRGetCrtcInfo(ctx->dpy, ctx->res, output->crtcs[i]);
@@ -479,13 +479,13 @@ int vncRandRReconfigureOutput(int outputIdx, int x, int y,
     crtc = XRRGetCrtcInfo(ctx->dpy, ctx->res, crtcid);
   }
 
-  /* Couldn't find one... */
+  /* 一个都找不到…… */
   if (crtc == NULL) {
     XRRFreeOutputInfo(output);
     return 0;
   }
 
-  /* Make sure we have the mode we want */
+  /* 确认我们拿到了想要的模式 */
   mode = vncRandRGetMatchingMode(output, width, height);
   if (mode == None) {
     XRRFreeCrtcInfo(crtc);
@@ -493,7 +493,7 @@ int vncRandRReconfigureOutput(int outputIdx, int x, int y,
     return 0;
   }
 
-  /* Reconfigure new mode and position */
+  /* 按新模式和新位置重新配置 */
   ret = XRRSetCrtcConfig (ctx->dpy, ctx->res, crtcid, CurrentTime, x, y,
                     mode, crtc->rotation, ctx->res->outputs+outputIdx, 1);
 

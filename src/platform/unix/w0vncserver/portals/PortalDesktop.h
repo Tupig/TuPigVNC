@@ -53,7 +53,7 @@ public:
   void handleClipboardAnnounce(bool available) override;
   void handleClipboardData(const char* data) override;
 
-  // Check if portals implementations are available
+  // 检查有哪些 portal 实现可用
   static bool available();
 
 protected:

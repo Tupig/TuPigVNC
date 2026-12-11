@@ -125,15 +125,15 @@ void PipeWirePixelBuffer::processFrame(spa_buffer* buffer)
                                                        SPA_META_Header,
                                                        sizeof(*header));
 
-  // Detect dropped frames. We can't rely on the damage events we've
-  // gotten and have to mark the entire frame as damaged
+  // 检测丢帧。不能只信收到的 damage 事件，
+  // 必须把整帧都标成损坏
   // https://bugs.kde.org/show_bug.cgi?id=510561
   frameDropped = (header->seq != lastSequence + 1);
   lastSequence = header->seq;
 
   region = frameDropped ? getRect() : accumulatedDamage;
 
-  // Clamp damage outside of framebuffer
+  // 把 damage 裁剪到帧缓冲范围之内
   region = region.intersect(getRect());
 
   if (region.is_empty())
@@ -187,7 +187,7 @@ void PipeWirePixelBuffer::processCursor(spa_buffer* buffer)
 
   server->setCursorPos({cursor->x, cursor->y}, true);
 
-  // No new cursor bitmap
+  // 没有新的光标位图
   if (!cursorData->bitmap_offset)
     return;
 
@@ -236,7 +236,7 @@ bool PipeWirePixelBuffer::hasCursorData(spa_buffer* buffer)
                                                     sizeof(*mcs));
 
   if (mcs && spa_meta_cursor_is_valid(mcs)) {
-      // We got new cursor position / new cursor bitmap
+      // 收到了新的光标位置 / 新的光标位图
       return true;
     }
 
@@ -247,7 +247,7 @@ void PipeWirePixelBuffer::setCursor(int width, int height, int hotX,
                                     int hotY,
                                     const unsigned char* rgbaData)
 {
-  // Copied from XserverDesktop.cc
+  // 从 XserverDesktop.cc 抄过来的
   uint8_t* cursorData;
 
   uint8_t *out;
@@ -255,7 +255,7 @@ void PipeWirePixelBuffer::setCursor(int width, int height, int hotX,
 
   cursorData = new uint8_t[width * height * 4];
 
-  // Un-premultiply alpha
+  // 把 alpha 还原成非预乘
   in = rgbaData;
   out = cursorData;
   for (int y = 0; y < height; y++) {

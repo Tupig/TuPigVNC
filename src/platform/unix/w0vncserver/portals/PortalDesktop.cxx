@@ -75,9 +75,9 @@ void PortalDesktop::start()
     }
   };
 
-  // FIXME: If the session startup is canceled (e.g. the local user
-  // denies the connection), we need to close the connections to all
-  // clients. This is not the cleanest solution, but it will do for now.
+  // FIXME: 如果会话启动被取消了（比如本地用户
+  // 拒绝了连接），得断开所有客户端的连接。这算不上
+  // 最干净的做法，但眼下先这样。
   std::function<void(const char*)> cancelStart = [this](const char* reason) {
     server->closeClients(reason);
   };
@@ -151,7 +151,7 @@ void PortalDesktop::stop()
 
 void PortalDesktop::queryConnection(rfb::SConnection* conn)
 {
-  // FIXME: Implement this.
+  // FIXME: 待实现。
   server->approveConnection(conn, false,
                             _("Unable to query the local user to "
                               "accept the connection."));
@@ -171,11 +171,11 @@ unsigned int PortalDesktop::setScreenLayout(int /* fb_width */,
 
 void PortalDesktop::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
 {
-  // FIXME: The RemoteDesktop API does currently not specify this, but
-  //        the keyboard methods expect evdev keycodes and
-  //        xkbcommon keysyms.
-  //        Using the Portals for input is not recommended. We should
-  //        switch over to using libei entirely instead.
+  // FIXME: RemoteDesktop API 目前没规定这一点，但
+  // 键盘方法期望的是 evdev 键码和
+  // xkbcommon 键符。
+  // 不建议用 Portal 做输入。我们应该
+  // 彻底改用 libei。
   if (rawKeyboard && (keycode < code_map_qnum_to_xorgevdev_len)) {
     int evdevKeycode;
     evdevKeycode = code_map_qnum_to_xorgevdev[keycode];

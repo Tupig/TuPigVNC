@@ -84,8 +84,8 @@ void ImageCopyCaptureManager::createSession()
                                         bufferEventCb, stoppedCb);
 
   pointer = seat->getPointer();
-  // FIXME: Make it possible to re-enable this if a cursor is added in
-  // the future like we do in VirtualKeyboard
+  // FIXME: 以后要是加了光标，得能让它像
+  // VirtualKeyboard 那样重新启用
   if (!pointer) {
     vlog.error(_("No pointer available for desktop session"));
     return;

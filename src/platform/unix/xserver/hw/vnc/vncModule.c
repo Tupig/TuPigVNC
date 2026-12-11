@@ -16,7 +16,7 @@
  * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307,
  * USA.
  */
-/*  This is the xf86 module code for the vnc extension.
+/*  这是 vnc 扩展的 xf86 模块代码。
  */
 
 #ifdef HAVE_DIX_CONFIG_H
@@ -66,7 +66,7 @@ _X_EXPORT XF86ModuleData vncModuleData = { &vncVersRec, vncSetup, NULL };
 static void *
 vncSetup(void * module, void * opts, int *errmaj, int *errmin) {
     LoadExtensionList(&vncExt, 1, FALSE);
-    /* Need a non-NULL return value to indicate success */
+    /* 得返回一个非 NULL 的值才能表示成功 */
     return (void *)1;
 }
 
@@ -122,8 +122,8 @@ void* vncRandRCreateMode(void* output, int width, int height)
 void* vncRandRSetPreferredMode(void* output, void* mode)
 {
   /*
-   * We're not going to change which modes are preferred,
-   * so just return the incoming mode.
+   * 我们不打算改首选哪些模式，
+   * 所以把传进来的模式原样返回。
    */
   return mode;
 }

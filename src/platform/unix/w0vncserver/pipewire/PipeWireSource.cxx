@@ -53,7 +53,7 @@ GSourceFuncs PipeWireSource::pipewireSourceFuncs {
 
 PipeWireSource::PipeWireSource()
 {
-  // pw_init() and pw_deinit() may only be called once prior to version
+  // 在某个版本之前，pw_init() 和 pw_deinit() 只能调一次
   // 0.3.49.
   if (pwInitCount++ == 0)
     pw_init(nullptr, nullptr);
