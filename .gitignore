@@ -44,7 +44,7 @@ project.lock.json
 /build/
 # 全部可重建的中间产物、日志、验证输出
 /tmp/
-# 依赖缓存（离线包已经在 tool/packages 入库，这里是解包后的副本）
+# 依赖缓存（离线包已经在 tool/nuget 入库，这里是解包后的副本）
 /tmp/nuget/
 
 # ---------- 工具链缓存 ----------
@@ -62,10 +62,6 @@ project.lock.json
 /tool/vcpkg/**/build.ninja
 /tool/vcpkg/**/.ninja_deps
 /tool/vcpkg/**/.ninja_log
-# vcpkg 已安装的依赖：静态库和头文件是构建产物，但我们的构建需要它们。
-# 只排除 pkgconfig/cmake 这类写死本机绝对路径的文件。
-/tool/vcpkg/installed/**/pkgconfig/
-/tool/vcpkg/installed/**/cmake/
 
 # ---------- 系统垃圾 ----------
 .DS_Store
@@ -102,11 +98,12 @@ desktop.ini
 !/tool/dotnet/**/*.json
 # NuGet 离线包
 !/tool/nuget/**/*.nupkg
-# Inno Setup：安装器本体入库，解压产物可重建
-/tool/innosetup/*
-!/tool/innosetup/innosetup-*.exe
-# vcpkg 已安装的依赖（静态库 + 头文件）是构建必需的，必须入库。
-# 已删除 tool/vcpkg/.gitignore 里的 /installed*/ 规则。
-# 这里只排除写死本机绝对路径的 pkgconfig/cmake 描述文件。
-/tool/vcpkg/installed/**/pkgconfig/
-/tool/vcpkg/installed/**/cmake/
+# Inno Setup：安装器和解压产物都要入库（零配置构建）。
+# build.ps1 直接用 tool/innosetup/ISCC.exe，只放行安装器会导致
+# 干净 clone 后构建安装包失败。
+# 注意：tool/innosetup/Examples 只是官方示例，可删。
+# vcpkg 已安装的依赖（静态库 + 头文件 + pkgconfig + cmake 描述）全部入库。
+# 已实测：.pc 用 ${pcfiledir} 相对路径、vcpkg-cmake-wrapper.cmake 也没有
+# 写死本机绝对路径，跨机器可用。零配置构建的前提就是这些全在仓库里。
+# 唯一排除的是 Debug 版库：本项目只构建 Release。
+/tool/vcpkg/installed/**/debug/
