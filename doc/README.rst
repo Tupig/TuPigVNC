@@ -53,48 +53,35 @@ Windows 用户可以直接从 `GitHub Releases <https://github.com/TuPig/TuPigVN
 从源码构建
 ==========
 
-Windows x64 构建使用 MSVC 2022、CMake 3.21 或更高版本以及 vcpkg，依赖以
-静态三元组 ``x64-windows-static`` 安装。以下命令在仓库根目录执行，原生构建
-产物建议放在 ``tmp/build/native``；``.github/workflows/msvc.yml`` 中的 CI 使用
-``tmp/build/ci-native``。构建目录内的 ``release`` 等子布局不变。
+Windows x64 构建使用 MSVC（Visual Studio 2022 或更高版本）和 vcpkg，依赖以
+静态三元组 ``x64-windows-static`` 安装。
 
-安装依赖（在源码根目录执行）::
-
-    vcpkg install --triplet x64-windows-static ^
-      zlib libjpeg-turbo pixman fltk nettle "gettext[tools]"
-
-配置与编译，假设 vcpkg 安装在 ``C:\vcpkg``：
+**完整的工具链和依赖都已入库**（``tool/cmake``、``tool/dotnet``、
+``tool/vcpkg``、``tool/innosetup``、``tool/nuget``），clone 下来**零配置**即可
+构建，不需要单独安装 CMake、.NET SDK 或 vcpkg：
 
 .. code-block:: bat
 
-    set VCPKG_ROOT=C:\vcpkg
-    set PATH=%VCPKG_ROOT%\installed\x64-windows-static\bin;%PATH%
-    cmake ^
-      -A x64 ^
-      -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%/scripts/buildsystems/vcpkg.cmake ^
-      -DVCPKG_TARGET_TRIPLET=x64-windows-static ^
-      -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded ^
-      -DENABLE_NLS=ON ^
-      -DENABLE_H264=ON ^
-      -DENABLE_AUDIO=ON ^
-      -DENABLE_GNUTLS=OFF ^
-      -DENABLE_NETTLE=ON ^
-      -DBUILD_VIEWER=ON ^
-      -S . -B tmp/build/native
-    cmake --build tmp/build/native --config Release
+    build.cmd
 
-构建 Windows 安装程序需要预先安装 Inno Setup 6，并执行：
+构建脚本会自动探测仓库内的工具链，产物发布到 ``tmp/build/publish``。
+
+需要同时构建 Windows 安装程序时：
 
 .. code-block:: bat
 
-    cmake --build tmp/build/native --config Release --target installer
+    build.cmd -Installer
 
-生成的安装包位于 ``tmp\build\native\release`` 目录。更详细的各平台构建说明参见
-`build/BUILDING.txt <build/BUILDING.txt>`_ 。
+生成的安装包位于 ``tmp\build`` 目录。更详细的构建说明（含上游 CMake 配方和
+Unix 构建参考）参见 `build/BUILDING.txt <build/BUILDING.txt>`_ 。
 
 
 组件
 ====
+
+本仓库聚焦 **Windows x64 客户端**：原生核心（C++20，RFB 协议与输入注入）
++ WPF 前端（.NET 11）。上游 TigerVNC 的完整组件清单如下，**本仓库只构建
+客户端**，服务器组件仅作上游参考：
 
 .. list-table::
    :header-rows: 1
@@ -103,7 +90,7 @@ Windows x64 构建使用 MSVC 2022、CMake 3.21 或更高版本以及 vcpkg，�
    * - 组件
      - 用途
    * - ``vncviewer``
-     - 跨平台 TuPigVNC 查看器，使用 FLTK 编写，可连接 VNC 服务器并操作远程桌面。
+     - 跨平台 TuPigVNC 查看器，可连接 VNC 服务器并操作远程桌面（本仓库基于此改造）。
    * - ``Xvnc``
      - Unix 平台的 VNC 服务器，同时是带虚拟帧缓冲的 X 服务器，通常由 vncserver 服务启动。
    * - ``x0vncserver``

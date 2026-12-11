@@ -17,8 +17,8 @@ Windows x64 版本由两部分组成：
 第一章 Windows x64 发布包（推荐）
 =================================
 
-不需要预装任何编译器或 SDK：MinGW GCC、CMake、Ninja、.NET SDK、
-zlib / libjpeg-turbo / pixman 静态库、Inno Setup 全部在 tool/ 内随仓库分发。
+不需要预装任何编译器或 SDK：CMake、.NET SDK、Ninja、zlib / libjpeg-turbo /
+pixman 静态库、Inno Setup 全部在 tool/ 内随仓库分发。
 
 -- 一键构建 --
 
@@ -95,11 +95,10 @@ zlib / libjpeg-turbo / pixman 静态库、Inno Setup 全部在 tool/ 内随仓�
 
 MultiThreaded 表示静态 CRT，务必搭配 CMake ≥ 3.21（见上文原因）。
 
--- 3. 测试（仅维护者本机） --
+-- 3. 测试（不在本仓库） --
 
-测试不属于本仓库（2026-12-10 起测试挪到维护者本机 tmp/tests/，不入库）；
-本仓库的构建脚本和 CI 不引用任何测试代码。维护者的测试运行方式见
-build-support/build.ps1.txt 的 -Test 分支，此处不展开。
+本仓库不包含任何测试代码，构建脚本和 CI 也不引用测试（2026-12-10 起）。
+测试是维护者的本机资产，不随仓库分发。
 
 -- 树外构建 --
 
