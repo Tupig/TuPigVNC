@@ -95,7 +95,7 @@ desktop.ini
 # NuGet 离线包
 !/tool/nuget/**/*.nupkg
 # Inno Setup：安装器和解压产物都要入库（零配置构建）。
-# build.ps1 直接用 tool/innosetup/ISCC.exe，只放行安装器会导致
+# build.cmd 直接用 tool/innosetup/ISCC.exe，只放行安装器会导致
 # 干净 clone 后构建安装包失败。
 # 注意：tool/innosetup/Examples 只是官方示例，可删。
 # vcpkg 已安装的依赖（静态库 + 头文件 + pkgconfig + cmake 描述）全部入库。

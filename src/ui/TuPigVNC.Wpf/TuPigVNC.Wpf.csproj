@@ -51,7 +51,7 @@
     原生核心 DLL 的路径随生成器不同：
       - Visual Studio / MSBuild 多配置生成器：<dir>\ui\TuPigVNC.Core\Release\TuPigVNC.Core.dll
       - Ninja / Makefile 单配置生成器：       <dir>\ui\TuPigVNC.Core\TuPigVNC.Core.dll
-    两种都要支持，否则 build.ps1 用 Ninja 构建后就找不到 DLL。
+    两种都要支持，否则 build.cmd 用 Ninja 构建后就找不到 DLL。
   -->
   <PropertyGroup>
     <_CoreDllMultiConfig>$(TupigVncBuildDir)\ui\TuPigVNC.Core\Release\TuPigVNC.Core.dll</_CoreDllMultiConfig>
@@ -74,7 +74,7 @@
   <Target Name="ValidateNativeCoreForPublish" BeforeTargets="PrepareForPublish"
           Condition="'$(TupigVncUiOnly)' != 'true'">
     <Error Condition="'$(_CoreDllPath)' == ''"
-           Text="缺少原生核心 TuPigVNC.Core.dll。请先运行 build.ps1 构建核心；仅界面检查可显式设置 TupigVncUiOnly=true，不能将其作为完整客户端发布。查找路径：$(_CoreDllMultiConfig) 或 $(_CoreDllSingleConfig)" />
+           Text="缺少原生核心 TuPigVNC.Core.dll。请先运行 build.cmd 构建核心；仅界面检查可显式设置 TupigVncUiOnly=true，不能将其作为完整客户端发布。查找路径：$(_CoreDllMultiConfig) 或 $(_CoreDllSingleConfig)" />
   </Target>
 
 </Project>

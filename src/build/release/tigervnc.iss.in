@@ -43,7 +43,7 @@ WizardStyle=modern
 AppComments=跨平台 VNC 远程桌面客户端
 
 [Languages]
-Name: "chinesesimplified"; MessagesFile: "@CMAKE_SOURCE_DIR@\build-support\release\Languages\ChineseSimplified.isl"
+Name: "chinesesimplified"; MessagesFile: "@CMAKE_SOURCE_DIR@\src\build\release\Languages\ChineseSimplified.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -57,7 +57,7 @@ Name: "{app}\logs"; Permissions: users-modify; Flags: uninsneveruninstall
 
 [Files]
 ; ---- bin\：主程序 + host 加载器 + WPF 原生渲染 + 原生核心 ----
-; build-support/restructure-publish.ps1 已经把发布产物分成：
+; src/build/build.cs 已经把发布产物分成：
 ;   publish\bin\   exe + 22 个必须同目录的 DLL + deps/runtimeconfig
 ;                  + 各语言资源子目录（cs/de/es/...）
 ;   publish\lib\   229 个托管程序集（deps.json 里指向 ..\lib\）

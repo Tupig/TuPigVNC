@@ -759,7 +759,7 @@ internal static class RemoteDeployService
     /// 把系统工具名解析成绝对路径。
     ///
     /// 为什么不直接 Process.Start("powershell.exe")：那是靠 PATH 找的。
-    /// 一旦 PATH 被裁剪（比如 build.ps1 为了复现性只留仓库内工具、
+    /// 一旦 PATH 被裁剪（比如 build.cmd 为了复现性只留仓库内工具、
     /// 或者某些安装器改坏了 PATH），进程起不来，探测直接报
     /// 「PowerShell 不可用」——其实是环境问题，不是对方机器连不上。
     /// 先按 System32 / SysWOW64 的固定位置找，找不到再退回裸名。

@@ -55,7 +55,7 @@ TuPigVNC.sln
 │   ├── MainWindow.*         主工作台、连接、历史、设置六页
 │   ├── SessionWindow.*      远程桌面窗口、键鼠、全屏、渲染
 │   └── Services/            剪贴板、凭证、重连、更新、隧道等
-└── build-support/           构建脚本与发布打包配置
+└── src/build/           构建脚本与发布打包配置
 ```
 
 > 测试不随仓库分发（2026-12-10 起）。三层测试（原生 / WPF / 端到端）是
@@ -192,7 +192,7 @@ UI 通过 `vnc_copy_frame` / `vnc_copy_frame_rect` 读取。4K 下整帧
 
 - 原生 284 / WPF 710 / E2E 29 全部通过。
 - 自动发布流水线可用（v1.1.4）。
-- 目录重构完成（`src/` `build-support/` `doc/` `tool/` `tmp/`）。
+- 目录重构完成（`src/` `src/build/` `doc/` `tool/` `tmp/`）。
 
 ### 6.2 明确未完成
 

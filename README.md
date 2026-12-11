@@ -180,19 +180,17 @@ TuPigVNC/
 ├── src/
 │   ├── common/        # 公共静态库：core / network / rfb / rdr
 │   ├── platform/      # 平台相关代码：windows / unix
-│   ├── vncviewer/     # FLTK 查看器主程序（vncviewer.exe）
+│   ├── vncviewer/     # 查看器复用的音频、手势、快捷键、parameters.h
 │   ├── contrib/       # 第三方兼容层（MSVC 兼容头等）
 │   ├── ui/            # WPF 前端与原生核心桥接
-│   └── assets/        # 品牌图标、UI 图标与安全状态图
-├── build-support/
-│   ├── cmake/         # 自定义 CMake 模块
-│   └── release/       # 打包脚本：Inno Setup / DMG / tarball
+│   ├── assets/        # 品牌图标、UI 图标与安全状态图
+│   └── build/         # 构建配置：CMake 模块、config.h.in、打包脚本
 ├── doc/               # 文档索引、构建指南、历史记录与分类报告
-├── tool/              # 纳入版本控制的离线依赖与工具
+├── tool/              # 纳入版本控制的离线依赖与工具（零配置构建）
 └── tmp/               # 不入库的分类缓存与构建产物
 ```
 
-> 根目录的五个可见目录是 `src/`、`build-support/`、`doc/`、`tool/`、`tmp/`；文档分类见 [文档索引](doc/README.md)。贡献与安全说明放在 `.github/`。旧 `log/`、`TODO.md` 已本地归档，不再作为仓库入口。
+> 根目录的四个可见目录是 `src/`、`doc/`、`tool/`、`tmp/`；文档分类见 [文档索引](doc/README.md)。贡献与安全说明放在 `.github/`。旧 `log/`、`TODO.md` 已本地归档，不再作为仓库入口。
 >
 > `User/` 与 `logs/` 是程序**运行时在安装目录下自动创建**的，源码仓库里没有它们。
 

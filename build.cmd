@@ -7,8 +7,9 @@ rem the console code page (GBK on zh-CN Windows). UTF-8 Chinese comments get
 rem mis-decoded and executed as commands in an infinite loop.
 rem
 rem Why .cmd: project rules forbid .ps1 scripts in-repo.
-rem The actual build logic lives in build-support\build.ps1.txt and is executed
-rem via Invoke-Expression (PowerShell is built into Windows; no extra deps).
+rem The actual build logic lives in src\build\build.cs (a .NET file-based
+rem C# app, run with `dotnet run --file`). C# handles System.Text.Json
+rem natively, which the deps.json rewrite needs.
 rem
 rem   build.cmd                 build native core + WPF frontend
 rem   build.cmd -Installer      also build the Inno Setup installer
@@ -20,7 +21,7 @@ rem This repo is the production environment: no test wiring of any kind.
 rem ============================================================================
 setlocal EnableDelayedExpansion
 
-rem PowerShell writes UTF-8 Chinese error messages; without this the GBK
+rem The C# build script writes UTF-8 Chinese messages; without this the GBK
 rem console shows them as mojibake (still functional, just unreadable).
 chcp 65001 >nul
 
@@ -53,7 +54,23 @@ echo Usage: build.cmd [-Installer] [-Clean] [-Target Core^|Wpf]
 exit /b 2
 
 :run
-where pwsh >nul 2>nul && (set "PS=pwsh") || (set "PS=powershell")
-"%PS%" -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -LiteralPath '%BUILD_ROOT%\build-support\build.ps1.txt' -Raw | Invoke-Expression"
+rem Use the repo-vendored dotnet (zero-config); fall back to PATH if missing.
+set "DOTNET_EXE=%BUILD_ROOT%\tool\dotnet\dotnet.exe"
+if not exist "%DOTNET_EXE%" (
+    where dotnet >nul 2>nul && (set "DOTNET_EXE=dotnet") || (
+        echo [ERROR] dotnet not found: %BUILD_ROOT%\tool\dotnet\dotnet.exe
+        exit /b 1
+    )
+)
+
+rem dotnet run --file compiles build.cs into %TEMP%\dotnet\runfile\ BEFORE it
+rem runs. -Clean deletes tmp\build\, so TEMP must NOT live under tmp\build\ --
+rem otherwise the running build.dll is locked and the delete fails with
+rem "Access to the path 'build.dll' is denied". Keep it at tmp\temp.
+if not exist "%BUILD_ROOT%\tmp\temp" mkdir "%BUILD_ROOT%\tmp\temp"
+set "TEMP=%BUILD_ROOT%\tmp\temp"
+set "TMP=%BUILD_ROOT%\tmp\temp"
+
+"%DOTNET_EXE%" run --file "%BUILD_ROOT%\src\build\build.cs"
 
 exit /b %ERRORLEVEL%

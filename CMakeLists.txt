@@ -7,7 +7,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 # Internal cmake modules
-set(CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/build-support/cmake/Modules)
+set(CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/src/build/cmake/Modules)
 
 include(CheckIncludeFiles)
 include(CheckFunctionExists)
@@ -452,11 +452,11 @@ endif()
 # 单元测试由维护者在仓库外单独配置与运行，产品构建不依赖它们。
 
 # Generate config.h and make sure the source finds it
-configure_file(build-support/config.h.in config.h)
+configure_file(src/build/config.h.in config.h)
 add_definitions(-DHAVE_CONFIG_H)
 include_directories(${CMAKE_BINARY_DIR})
 
-include(build-support/cmake/StaticBuild.cmake)
+include(src/build/cmake/StaticBuild.cmake)
 
 add_subdirectory(src/common)
 
@@ -483,10 +483,10 @@ add_subdirectory(src/ui/TuPigVNC.Core ui/TuPigVNC.Core)
 # 安装包（Inno Setup 脚本)走主产品路径：WPF 客户端 + 被控端，
 # 和 FLTK 查看器（BUILD_VIEWER）无关。之前挂在 BUILD_VIEWER 下，
 # 本地不装 FLTK 时连安装脚本都不生成，打包目标直接消失。
-add_subdirectory(build-support/release release)
+add_subdirectory(src/build/release release)
 
 # uninstall
-configure_file("${CMAKE_SOURCE_DIR}/build-support/cmake/cmake_uninstall.cmake.in"
+configure_file("${CMAKE_SOURCE_DIR}/src/build/cmake/cmake_uninstall.cmake.in"
   "cmake_uninstall.cmake" IMMEDIATE @ONLY)
 
 add_custom_target(uninstall COMMAND ${CMAKE_COMMAND} -P cmake_uninstall.cmake)

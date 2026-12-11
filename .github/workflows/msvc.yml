@@ -202,14 +202,14 @@ jobs:
             "-p:TupigVncBuildDir=$env:GITHUB_WORKSPACE/tmp/build/ci-native" `
             -o tmp/build/ci-native/publish
           if ($LASTEXITCODE -ne 0) { throw "WPF publish failed" }
-          # 平铺的发布目录重排成 bin\ + lib\（和本地 build.cmd 用同一脚本）。
-          & build-support/restructure-publish.cmd tmp/build/ci-native/publish
+          # 平铺的发布目录重排成 bin\ + lib\（和本地 build.cmd 走同一份 C# 逻辑）。
+          dotnet run --file src/build/build.cs -- --restructure tmp/build/ci-native/publish
           if ($LASTEXITCODE -ne 0) { throw "Restructure publish layout failed" }
           # 重排后主程序在 publish\bin\ 下。
           foreach ($name in @('TuPigVNC.exe', 'TuPigVNC.dll', 'TuPigVNC.Core.dll')) {
             if (-not (Test-Path "tmp/build/ci-native/publish/bin/$name")) { throw "Missing artifact: bin/$name" }
           }
-          # 版本号必须与 CMakeLists 一致——本地 build.ps1 有这个校验，
+          # 版本号必须与 CMakeLists 一致——本地 build.cmd 有这个校验，
           # CI 也必须拦住，否则「检查更新」会一直误判有新版本。
           $content = Get-Content CMakeLists.txt -Raw
           if ($content -notmatch 'set\(VERSION ([\d.]+)\)') { throw "无法读取 CMakeLists 版本号" }
