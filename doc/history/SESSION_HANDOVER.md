@@ -172,16 +172,17 @@ UI 通过 `vnc_copy_frame` / `vnc_copy_frame_rect` 读取。4K 下整帧
 ### 5.2 运行方式
 
 ```powershell
-# 原生（在构建目录下）
+# 一键构建（推荐）：原生核心 + WPF 前端，零配置
+./build.cmd
+
+# 原生单元测试（在构建目录下）
 cd tmp/build/native-tests/tests/unit && ctest
 
-# WPF（需先发布产物）
-./tool/sdk/dotnet/11.0.100/dotnet.exe publish src/ui/TuPigVNC.Wpf/TuPigVNC.Wpf.csproj `
-    -c Release -p:Platform=x64 --output tmp/build/publish
-./tool/sdk/dotnet/11.0.100/dotnet.exe run -c Release --project tmp/tests/wpf/WpfFunctionalTests.csproj
+# WPF 测试（需先发布产物）
+./tool/dotnet/dotnet.exe run -c Release --project tmp/tests/wpf
 
 # E2E
-./tool/sdk/dotnet/11.0.100/dotnet.exe run -c Release --project tmp/tests/e2e/E2ETests.csproj
+./tool/dotnet/dotnet.exe run -c Release --project tmp/tests/e2e
 ```
 
 **注意**：E2E 和 WPF 测试引用的是 `tmp/build/publish/bin/` 下的**发布产物**，
