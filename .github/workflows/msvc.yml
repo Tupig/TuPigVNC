@@ -1,12 +1,18 @@
 name: Windows x64
 
-# PR 和手动运行只验证；main 推送通过构建、测试和 CodeQL 后才发布。
+# PR 和手动运行只验证；main 推送通过构建测试后发布。
 # 版本提交使用 [skip ci]，避免重复触发。
+#
+# CodeQL 安全扫描不挡日常发布：它只在定时任务和手动派发时跑。
+# 理由见 codeql-analyze job 的注释。
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  # 每天 UTC 19:07（北京时间 03:07）跑一次 CodeQL，避开整点。
+  schedule:
+    - cron: '7 19 * * *'
   workflow_dispatch:
     inputs:
       verify_installer:
@@ -339,7 +345,10 @@ jobs:
 
   release-windows-msvc:
     name: Publish Windows release
-    needs: [build-windows-msvc, codeql-analyze]
+    # 只依赖构建。CodeQL 是每日定时的安全网，不挡发版——否则每次
+    # 发版都要多等 8~10 分钟，改个文档也不例外。
+    needs: [build-windows-msvc]
+    # 定时任务（schedule）只做安全扫描，不发版；发版只走 main 推送。
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build-windows-msvc.outputs.release == 'true'
     runs-on: windows-latest
     permissions:
@@ -491,14 +500,24 @@ jobs:
           draft: false
           prerelease: false
 
-  # ---------------- 安全扫描（构建通过后执行） ----------------
+  # ---------------- 安全扫描（定时 + 手动，不挡日常发布） ----------------
   # 合并进本工作流而非独立文件：CodeQL 需要编译期插桩，独立运行会
   # 重复安装 vcpkg 依赖并重复编译，白白多花一倍时间。此处通过
   # needs 建立前后关系，并复用同一份 vcpkg 缓存。
+  #
+  # 为什么不每次推送都跑：CodeQL 自身要 8~10 分钟（含重新编译一遍
+  # C++），而它挡在发版门槛上——日常改个文档也要多等这么久，不值。
+  # 改成每天定时跑一次，安全网还在；发版前想跑就手动派发
+  # （workflow_dispatch 的 codeql 输入）。
+  #
+  # 为什么不用 path 过滤让文档改动跳过：文档改动本来就很快，多一次
+  # 完整构建也就几分钟，不值得为省这点时间维护一份易错的 paths 清单。
   codeql-analyze:
     name: 安全扫描 (CodeQL)
     runs-on: windows-latest
     needs: build-windows-msvc
+    # 只在定时任务或手动派发时跑；push/PR 不跑。
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     timeout-minutes: 120
     permissions:
       actions: read
