@@ -34,6 +34,7 @@
 #include <unistd.h>
 #endif
 
+#include <core/certpaths.h>
 #include <core/LogWriter.h>
 #include <core/i18n.h>
 #include <core/string.h>
@@ -63,17 +64,56 @@ core::StringParameter CSecurityTLS::X509CRL(
 
 static core::LogWriter vlog("TLS");
 
+/*
+ * 证书文件的默认路径（验收表 C6 / C8）。
+ *
+ * 搜索逻辑全在 core::selectCertPath 里——那个文件不依赖 GnuTLS，
+ * 原生单元测试能真正跑到它（本文件在 Windows 构建里只在 GNUTLS_FOUND
+ * 时才编译，改在这里的逻辑既编不到也验不了）。
+ *
+ * 两个位置的来源（Windows）：
+ *   · 新位置：{app}\User，{app} 由 exe 目录推出（AppPaths.ResolveRoot 同款）。
+ *   · 旧位置：**直接复用 getvncconfigdir()**。它就是旧版程序读写证书的
+ *     目录——exe 同级 + User，安装目录不可写时回退 %LOCALAPPDATA%\TuPigVNC。
+ *     复用它而不是自己算 {app}\bin\User，一是旧位置定义才不会错（绿色版
+ *     exe 在根时新旧同为 {app}\User），二是试写探测和 LocalAppData 回退
+ *     原样保留（R4）。
+ *
+ * 非 Windows：保持原样 getvncconfigdir() + "/" + fn，不参与新旧位置搜索
+ * （那边没有「安装布局」这回事，改了就是回归）。
+ *
+ * ⚠️ 返回值语义保持原样：指向**调用方自己的静态缓冲**。
+ * X509CA / X509CRL 是全局对象，构造时各求值一次，Configuration 会把
+ * 结果拷成 std::string。因此两个文件各自独立求值、互不覆盖——
+ * 不要改成共用一块静态缓冲，否则 CA 和 CRL 会拿到同一个路径。
+ */
 static const char* configdirfn(const char* fn)
 {
   static char full_path[PATH_MAX];
-  const char* configdir;
 
-  configdir = core::getvncconfigdir();
-  if (configdir == nullptr)
+#ifdef _WIN32
+  const char* exeDir = core::getvncinstallroot();
+  if (exeDir == nullptr)
     return "";
 
+  const std::string newDir = core::newCertDir(exeDir);
+
+  /* 旧位置：旧版实际目录（含可写回退）。拿不到就当没有旧位置。 */
+  const char* legacyDir = core::getvncconfigdir();
+  const std::string oldDir = (legacyDir != nullptr) ? legacyDir : std::string();
+
+  const std::string selected = core::selectCertPath(newDir, oldDir, fn);
+  if (selected.size() >= sizeof(full_path))
+    return "";
+  snprintf(full_path, sizeof(full_path), "%s", selected.c_str());
+  return full_path;
+#else
+  const char* configdir = core::getvncconfigdir();
+  if (configdir == nullptr)
+    return "";
   snprintf(full_path, sizeof(full_path), "%s/%s", configdir, fn);
   return full_path;
+#endif
 }
 
 CSecurityTLS::CSecurityTLS(CConnection* cc_, bool _anon)

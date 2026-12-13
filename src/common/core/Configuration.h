@@ -214,6 +214,7 @@ namespace core {
 
     // 故意不提供 operator const char*()，逼调用方用上面的
     // 比较运算符
+  protected:
     std::string value;
     std::string def_value;
     std::set<std::string> enums;

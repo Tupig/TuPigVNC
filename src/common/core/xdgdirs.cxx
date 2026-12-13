@@ -42,6 +42,7 @@
 #include <wchar.h>
 #include <string>
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 #define stat _stat
 #define mkdir(path, mode) mkdir(path)
@@ -49,6 +50,9 @@
 
 #include <core/xdgdirs.h>
 #include <core/Platform.h>
+
+#include <chrono>
+#include <random>
 
 static const char* getvncdir(bool userDir, const char *xdg_env, const char *xdg_def)
 {
@@ -117,15 +121,19 @@ static const char* getvncdir(bool userDir, const char *xdg_env, const char *xdg_
         snprintf(dir, sizeof(dir), "%s", userDirUtf8.c_str());
         core::mkdir_p(dir, 0755);
 
-        /* 试写探测文件，确认目录真的可写 */
-        char probe[PATH_MAX + 32];
-        snprintf(probe, sizeof(probe), "%s\\.write_probe", dir);
-        FILE* fp = fopen(probe, "w");
-        if (fp != nullptr) {
-          fclose(fp);
-          remove(probe);
+        /*
+         * 试写探测文件，确认目录真的可写。
+         *
+         * 用唯一名（core::makeWriteProbeName），不能写死 ".write_probe"：
+         *   · 用户目录里本来就有同名文件时，固定名会把它**截断并删掉**；
+         *   · 两个实例同时启动探测时，会互相删对方刚建的文件，
+         *     其中一个误判「不可写」而回退 LocalAppData——
+         *     两个实例的配置/日志落到不同地方。
+         * 与托管侧 HistoryStore.ResolveStateDir 的做法一致
+         * （那边用 ".write_probe_" + Guid）。
+         */
+        if (core::isWritableDir(dir))
           return dir;
-        }
       }
     }
   }
@@ -224,5 +232,82 @@ int core::mkdir_p(const char *path_, mode_t mode)
   free(path);
 
   return 0;
+#endif
+}
+
+std::string core::makeWriteProbeName()
+{
+  /*
+   * 随机源用 random_device + 时钟混合：random_device 在部分 MinGW
+   * 实现上是确定性的，加时间戳避免同一毫秒内两个进程拿到同一个值。
+   *
+   * static 是故意的——同一个进程内复用引擎，但每次调用都推进状态，
+   * 因此连续调用必然得到不同结果（测试钉的就是这一点）。
+   */
+  static std::mt19937_64 rng(
+      std::random_device{}()
+      ^ static_cast<unsigned long long>(
+            std::chrono::steady_clock::now().time_since_epoch().count()));
+
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), ".write_probe_%016llx",
+                static_cast<unsigned long long>(rng()));
+  return std::string(buf);
+}
+
+bool core::isWritableDir(const std::string& dir)
+{
+  if (dir.empty())
+    return false;
+
+#ifdef WIN32
+  /*
+   * Windows：路径是 UTF-8 字节串，必须转宽字符再交给文件系统。
+   * 窄字符版本按系统 ANSI 代码页解释，中文安装目录会指向错误位置
+   * （见 certpaths.cxx 里 toPath 的说明）。
+   */
+  std::error_code ec;
+  const std::filesystem::path dirPath = core::widen(dir);
+  if (!std::filesystem::is_directory(dirPath, ec) || ec)
+    return false;
+
+  const std::filesystem::path probe =
+      dirPath / core::widen(core::makeWriteProbeName());
+  {
+    std::ofstream out(probe, std::ios::binary);
+    if (!out)
+      return false;
+    out << "";
+    if (!out) {
+      /* 写得进去但落盘失败（磁盘满、配额）也算不可写。 */
+      out.close();
+      std::error_code ignored;
+      std::filesystem::remove(probe, ignored);
+      return false;
+    }
+  }
+
+  /*
+   * 清理探针。删除失败不影响「可写」判断——文件已经建成功了。
+   * 用 error_code 重载而不是抛异常版本：权限不足时它抛的是
+   * filesystem_error，从清理路径冒出去会把「可写」误判成「不可写」，
+   * 同时探针残留越积越多。
+   */
+  std::error_code removeEc;
+  std::filesystem::remove(probe, removeEc);
+  return true;
+#else
+  /* Unix：文件名本来就是字节串，直接用。 */
+  struct stat st;
+  if (stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+    return false;
+
+  const std::string probe = dir + "/" + core::makeWriteProbeName();
+  FILE* fp = fopen(probe.c_str(), "w");
+  if (fp == nullptr)
+    return false;
+  fclose(fp);
+  remove(probe.c_str());
+  return true;
 #endif
 }

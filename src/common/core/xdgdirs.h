@@ -22,7 +22,31 @@
 
 #include <sys/stat.h>
 
+#include <string>
+
 namespace core {
+
+  /*
+   * 生成一个用于「目录可写探测」的**唯一**文件名（含 ".write_probe_" 前缀）。
+   *
+   * 为什么必须唯一：两个实例同时启动探测同一目录时，固定名会让
+   * A 建的探针被 B 覆盖、再被 A 删掉 → 其中一个误判「不可写」而把
+   * 配置写到另一个位置。更糟的是，如果用户目录里本来就有个叫
+   * ".write_probe" 的文件，固定名会**截断并删掉**它。
+   *
+   * 暴露成公开函数是为了**可测**：连续两次调用必须返回不同名字，
+   * 这是固定名与唯一名的确定性差异（不依赖线程调度运气）。
+   */
+  std::string makeWriteProbeName();
+
+  /*
+   * 目录是否可写：存在、是目录、且能在里面创建并删除探测文件。
+   *
+   * 这是 getvncconfigdir() 判断「要不要回退 %LOCALAPPDATA%」的依据
+   * ——目录存在不代表可写（Program Files 下普通用户可读不可写）。
+   * 不存在、是文件、无权限都返回 false。
+   */
+  bool isWritableDir(const std::string& dir);
 
   /*
    * 获取用户主目录。
