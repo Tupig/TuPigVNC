@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -46,8 +47,38 @@ internal static class CredentialStore
     ///
     /// 名字用 Local\ 前缀（只在当前登录会话内可见）——凭据是每用户的，
     /// 跨会话共享既没必要也扩大攻击面。
+    ///
+    /// 为什么是 <c>static</c> 而不是 <c>const</c>：测试需要在进程内换成独立
+    /// 锁名（见 <see cref="SetMutexNameForTest"/>），避免和正在运行的真实
+    /// 实例抢同一个互斥量、把测试挂满 10 秒等待。生产路径永远走默认值。
     /// </summary>
-    private const string MutexName = @"Local\TuPigVNC-credentials";
+    private static string MutexName { get; set; } = @"Local\TuPigVNC-credentials";
+
+    /// <summary>
+    /// 仅供测试：把跨进程锁名换成独立值，隔离测试与真实实例。
+    /// 传 null / 空串恢复默认（防误用把生产锁名清空）。
+    /// </summary>
+    internal static void SetMutexNameForTest(string? name)
+    {
+        MutexName = string.IsNullOrEmpty(name) ? @"Local\TuPigVNC-credentials" : name;
+    }
+
+    /// <summary>
+    /// 仅供测试：把「旧版本凭据目录」换成项目内的临时目录。
+    ///
+    /// 为什么必须能换：生产代码的旧目录是 <c>%LOCALAPPDATA%\TuPigVNC</c>，
+    /// 属于项目外。测试一旦真的走到迁移分支就会读写宿主文件——这不是
+    /// 「测试脆弱」，是越界。换成本地目录后，迁移逻辑本身一行不改。
+    ///
+    /// 传 null / 空串恢复生产默认（<c>%LOCALAPPDATA%\TuPigVNC</c>）。
+    /// </summary>
+    internal static void SetLegacyRootForTest(string? legacyRoot)
+    {
+        _legacyRootOverride = string.IsNullOrEmpty(legacyRoot) ? null : legacyRoot;
+    }
+
+    /// <summary>测试注入的旧目录；null 表示走 %LOCALAPPDATA%\TuPigVNC。</summary>
+    private static string? _legacyRootOverride;
 
     /// <summary>拿到跨进程锁；失败（超时/异常）时返回 null，调用方退回进程内锁。</summary>
     private static IDisposable? EnterCrossProcessLock()
@@ -125,17 +156,27 @@ internal static class CredentialStore
     /// 返回状态而不是 void：旧文件存在但暂时读不到（被独占 / 权限不足）时，
     /// 调用方绝不能创建目标文件——一旦创建，下次 Load 会因「目标已存在」
     /// 跳过迁移，旧数据永远搬不过来（遮住旧数据）。
+    ///
+    /// <paramref name="retry"/> 控制 <c>File.Move</c> 是否退避重试：
+    ///   · 写路径（Save/Forget）传 true——旧文件被杀毒/索引器短暂占用时，
+    ///     100/200/400/800ms 退避等它松手，用户不用手动重按（拍板策略）。
+    ///   · 读路径（LoadAll）传 false——只做单次尝试。写路径已经迁移过一次，
+    ///     这里再重试只会叠加等待；目标已存在时立即 NotNeeded 返回。
     /// </summary>
-    private static MigrationStatus MigrateLegacyLocalAppData()
+    private static MigrationStatus MigrateLegacyLocalAppData(bool retry)
     {
         try
         {
             string target = FilePath;
             if (File.Exists(target)) return MigrationStatus.NotNeeded;
 
-            string legacy = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "TuPigVNC", FileName);
+            // 测试可把旧目录换成项目内临时目录（见 SetLegacyRootForTest）；
+            // 生产走默认 %LOCALAPPDATA%\TuPigVNC，行为一行不变。
+            string legacyRoot = _legacyRootOverride
+                ?? Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "TuPigVNC");
+            string legacy = Path.Combine(legacyRoot, FileName);
             try
             {
                 _ = File.GetAttributes(legacy);
@@ -151,9 +192,37 @@ internal static class CredentialStore
             string? directory = Path.GetDirectoryName(target);
             if (directory is null) return MigrationStatus.NotNeeded;
             Directory.CreateDirectory(directory);
-            File.Move(legacy, target);
-            RunLog.Warn($"[credentials] 已把旧位置凭据迁移到 {target}");
-            return MigrationStatus.Migrated;
+
+            // 重试退避只针对「旧文件被短暂独占」这一种（共享冲突，错误码
+            // 32/33）。别把「目标已存在」和「权限不足」也机械等满：
+            //   · 目标已存在（别人先迁移了）→ 重查后 NotNeeded，不覆盖；
+            //   · 权限不足（UnauthorizedAccessException）→ 等待不会变好，直接失败；
+            //   · 其它 IOException → 不是短占用，直接失败。
+            // 写路径退避 100/200/400/800ms；持续占用（>1.5 秒）重试耗尽
+            // 后落外层 catch → SourceUnavailable，不建目标、旧字节不动。
+            const int maxAttempts = 5;
+            int attempts = retry ? maxAttempts : 1;
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    File.Move(legacy, target);
+                    RunLog.Warn($"[credentials] 已把旧位置凭据迁移到 {target}");
+                    return MigrationStatus.Migrated;
+                }
+                catch (IOException ex) when (IsSharingViolation(ex) && attempt < attempts)
+                {
+                    // 旧文件被独占：退避等占用它的进程松手。
+                    Thread.Sleep(100 << (attempt - 1));
+                }
+                catch (IOException ex) when (IsAlreadyExists(ex))
+                {
+                    // 我们检查后、Move 前，另一个实例已把旧文件搬到目标：
+                    // 以新位置为准，不覆盖、不算失败。
+                    RunLog.Warn("[credentials] 迁移时目标已存在，按已迁移处理");
+                    return MigrationStatus.NotNeeded;
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -164,13 +233,178 @@ internal static class CredentialStore
         }
     }
 
+    /// <summary>是不是「文件被独占」类的共享冲突（Win32 错误码 32/33）。</summary>
+    private static bool IsSharingViolation(IOException ex)
+    {
+        int code = ex.HResult & 0xFFFF;
+        return code is 32 or 33; // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION
+    }
+
+    /// <summary>是不是「目标已存在」（Win32 错误码 183），File.Move 不覆盖时抛。</summary>
+    private static bool IsAlreadyExists(IOException ex) => (ex.HResult & 0xFFFF) is 183;
+
+    /// <summary>
+    /// 全局操作序号：用户每发起一次「写盘意图」（保存密码 / 删除记录清密码 /
+    /// 撤销作废），就取一个新号。
+    ///
+    /// 为什么必须有它：光有「连接代次」和「删除代次」两套各自独立的计数器，
+    /// 拦不住**跨体系**的乱序。典型时序：
+    ///   ① 删除记录 X → 后台 Forget(X) 排队等锁；
+    ///   ② 用户重连 X、输新密码 → Save(X) 拿到锁 → 新密码写盘；
+    ///   ③ 旧的 Forget(X) 拿到锁 → 它检查的两个代次**从头到尾没变过**
+    ///      → 判定「仍有效」→ 把用户刚存好的新密码删掉。
+    /// 两套代次之间没有关联，怎么加 Volatile 都修不住——这是逻辑漏洞，
+    /// 不是可见性问题。
+    ///
+    /// 修法：给每个地址记「最后生效的操作序号」。写盘前在**持锁之后**比较：
+    /// 本次序号小于该地址已生效的序号，说明期间有更晚发起的操作先完成了，
+    /// 本次作废。这样两个操作的先后完全由「谁先拿到锁」决定，不靠时序假设。
+    ///
+    /// 用 <see cref="Interlocked"/> 自增：取号在 UI 线程，但保险起见用原子
+    /// 自增（将来若有多处取号也安全）。
+    /// </summary>
+    private static long _operationSequence;
+
+    /// <summary>取一个新的操作序号。在发起写盘**之前**调用（UI 线程）。</summary>
+    internal static long NextOperationSequence() => Interlocked.Increment(ref _operationSequence);
+
+    /// <summary>
+    /// 每个地址「最后生效的操作序号」。**只在 <see cref="Gate"/> 锁内访问。**
+    ///
+    /// 键用 <see cref="HistoryStore.TryParseHostPort"/> 规范化——和历史记录
+    /// 判定「同一台服务器」的口径完全一致，否则会出现「同一条记录被判成
+    /// 两个地址」，序号表各记各的，等于没做。
+    /// </summary>
+    private static readonly Dictionary<string, long> AppliedSequence =
+        new(StringComparer.Ordinal);
+
+    private static string SequenceKey(string server) =>
+        HistoryStore.TryParseHostPort(server, out string host, out int port)
+            ? $"{host.ToLowerInvariant()}:{port}"
+            : server.ToLowerInvariant();
+
+    /// <summary>本次序号是否已被同地址更晚发起的操作超过（持锁调用）。</summary>
+    private static bool IsStaleLocked(string server, long sequence) =>
+        AppliedSequence.TryGetValue(SequenceKey(server), out long applied)
+        && sequence < applied;
+
+    /// <summary>登记「该地址已生效到某个序号」（持锁调用）。只前进，不后退。</summary>
+    private static void MarkAppliedLocked(string server, long sequence)
+    {
+        string key = SequenceKey(server);
+        if (!AppliedSequence.TryGetValue(key, out long current) || sequence > current)
+            AppliedSequence[key] = sequence;
+    }
+
+    /// <summary>
+    /// 被**显式作废**的操作序号集合（规则二）。**只在 <see cref="Gate"/> 锁内访问。**
+    ///
+    /// 为什么需要单独一套：上面 <see cref="AppliedSequence"/> 表达的是「该地址
+    /// 已生效到某个序号」，只能做到「比它旧的一律作废」。而「撤销删除」要作废的
+    /// 是**那一次特定的删除**，不是「该地址上所有更早的操作」。
+    ///
+    /// 反例（不用这个集合就会踩的坑）：用户删除 X（S1 排队）→ 重连 X 存新密码
+    /// （S6 排队）→ 撤销删除。若撤销只是「给 X 记新号 S7」，那 S6 < S7 也会被
+    /// 跳过——**用户刚输的新密码没存上**，界面却一切正常，下次连接又要重输。
+    ///
+    /// 用集合就没这个问题：撤销只把 S1 加进来，S6 不在集合里 → 照常执行。
+    /// 集合只增不减（进程生命周期内）。
+    ///
+    /// ⚠️ **为什么用 <see cref="ConcurrentDictionary{TKey,TValue}"/> 而不是
+    /// <c>lock (Gate)</c> + <c>HashSet</c>**：`CancelOperation` 在**界面线程**
+    /// 同步调用（用户点「撤销」）。`Gate` 会被后台写盘长时间持有——`WriteAtomic`
+    /// 和 `MigrateLegacyLocalAppData` 各自有 100/200/400/800ms 退避重试，
+    /// **最长各 1.5 秒**。界面线程去等 `Gate` 就是把「界面不冻」这个本批目标
+    /// 又破坏掉。改成无锁写入后，作废登记是 O(1) 立即返回。
+    ///
+    /// 为什么**不需要** `Gate` 保护：每个序号只会被 `Add` 一次（幂等），而
+    /// `ConcurrentDictionary` 自己保证线程安全。它和 `Gate` 保护的「读-改-写
+    /// 整个文件」不共享任何状态，两者互不干扰。
+    /// </summary>
+    private static readonly ConcurrentDictionary<long, bool> CancelledSequences = new();
+
+    /// <summary>本次序号是否被显式作废（无锁读）。</summary>
+    private static bool IsCancelledLocked(long sequence) => CancelledSequences.ContainsKey(sequence);
+
+    /// <summary>
+    /// 作废**指定的某一次**操作（规则二）。只影响那一个序号，不影响同地址
+    /// 更晚发起的操作——后者该照常执行。
+    ///
+    /// 谁用：撤销删除。用户删了记录、后台正在清密码，此时点「撤销」——那次
+    /// 清密码必须作废，否则记录都恢复了密码却没了。传的是**删除时记下的那个
+    /// 序号**（<see cref="MainWindow"/> 存在 `_deletedSequence` 里），不是新取的号。
+    ///
+    /// 为什么不能只给地址记新号：那会把「删除之后用户重连同一台存的新密码」
+    /// 一起作废（见 <see cref="CancelledSequences"/> 的注释）。
+    ///
+    /// **不取 `Gate`**：界面线程同步调用，等锁会冻界面。见字段注释。
+    /// </summary>
+    internal static void CancelOperation(long sequence)
+    {
+        if (sequence <= 0) return;
+        CancelledSequences.TryAdd(sequence, true);
+    }
+
+    /// <summary>
+    /// 仅供测试：清空作废集合，避免用例之间互相污染。
+    /// 生产路径永不调用——集合只增不减是设计的一部分。
+    /// </summary>
+    internal static void ResetCancelledSequencesForTest()
+    {
+        CancelledSequences.Clear();
+    }
+
+    /// <summary>
+    /// 条件写盘的结果。
+    ///
+    /// 为什么不能只返回 <c>string?</c>：调用方必须能区分「真的写成功了」和
+    /// 「按条件跳过了」——两者的 <see cref="Error"/> 都是 null，但后续动作
+    /// 完全不同。例如「服务器拒绝了记住的密码」那处清密码，跳过后绝不能把
+    /// <c>_usedRememberedCredential</c> 置 false（那等于骗自己密码已清），
+    /// 否则下次连接反而不去试记住的密码。
+    ///
+    /// 用 record struct 而不是 <c>out bool</c>：out 参数在调用点容易被忽略，
+    /// 而且让「必须处理跳过」这件事没法被编译器提醒；具名属性读起来也清楚。
+    /// </summary>
+    public readonly record struct WriteOutcome(bool Skipped, string? Error)
+    {
+        /// <summary>真的写盘了。</summary>
+        public static WriteOutcome Written => new(false, null);
+        /// <summary>条件不成立，按约定跳过（不是错误，也不是成功）。</summary>
+        public static WriteOutcome Skip => new(true, null);
+        /// <summary>写盘失败，附中文说明。</summary>
+        public static WriteOutcome Fail(string error) => new(false, error);
+    }
+
     /// <summary>
     /// 保存凭据。密码为空时删除该服务器的记录（等价于「不记住」）。
     /// 返回 null 成功，否则返回中文错误说明。
     /// </summary>
     public static string? Save(string server, string username, string password)
+        => SaveCore(server, username, password, stillValid: null).Error;
+
+    /// <summary>
+    /// 条件保存：只有在 <paramref name="stillValid"/> 返回 true 时才真正落盘。
+    ///
+    /// 为什么需要：写盘挪到后台线程后，同一地址可以出现两个并发的
+    /// Save——用户点「继续」（后台保存进行中）→ 点取消 → 马上重连同一台
+    /// → 再输密码 → 又一个后台 Save。后拿到锁的那个会后写；如果旧操作
+    /// 因为在等跨进程互斥量而排到后面，它就会用**旧密码覆盖新密码**。
+    /// 改动前 Save 在 UI 线程同步执行，不可能出现这种顺序倒置。
+    ///
+    /// 所以把「这次操作是否仍有效」的判断传进来，在**持锁之后、落盘之前**
+    /// 调用：过期就放弃写盘。
+    /// </summary>
+    public static WriteOutcome SaveIf(string server, string username, string password,
+        Func<bool> stillValid, long sequence)
+        => SaveCore(server, username, password,
+            stillValid ?? throw new ArgumentNullException(nameof(stillValid)),
+            sequence);
+
+    private static WriteOutcome SaveCore(string server, string username, string password,
+        Func<bool>? stillValid, long? sequence = null)
     {
-        if (string.IsNullOrEmpty(server)) return "服务器地址为空，无法保存凭据。";
+        if (string.IsNullOrEmpty(server)) return WriteOutcome.Fail("服务器地址为空，无法保存凭据。");
         try
         {
             // Protect 会多花一次 DPAPI 往返，放在锁外：加解密不依赖文件内容，
@@ -179,7 +413,7 @@ internal static class CredentialStore
             if (password.Length > 0)
             {
                 encrypted = Protect(password);
-                if (encrypted is null) return "加密密码失败；未保存。";
+                if (encrypted is null) return WriteOutcome.Fail("加密密码失败；未保存。");
             }
 
             // 先拿跨进程锁，再拿进程内锁：两个实例才不会被对方的
@@ -187,14 +421,27 @@ internal static class CredentialStore
             using var crossProcess = EnterCrossProcessLock();
             lock (Gate)
             {
+                // 拿到锁之后再核对一次：排在我们前面的那次（可能已过期）
+                // 已经写完，现在轮到我们。若本次操作已过期就放弃写盘，
+                // 否则会用旧密码盖掉更新的那次。
+                if (stillValid is not null && !stillValid()) return WriteOutcome.Skip;
+                // 规则二：本次操作被**显式作废**（用户撤销了那次删除）。
+                // 只作废那一个序号——同地址更晚发起的保存不受影响。
+                if (sequence is { } cancelled && IsCancelledLocked(cancelled))
+                    return WriteOutcome.Skip;
+                // 规则一：跨体系乱序的最后一道闸——同地址若有更晚发起的操作
+                // 已经写完了，本次作废。比较在锁内做，先后完全由「谁先拿到锁」
+                // 决定。
+                if (sequence is { } s && IsStaleLocked(server, s)) return WriteOutcome.Skip;
                 string path = FilePath;
                 string? directory = Path.GetDirectoryName(path);
-                if (directory is null) return "无法确定凭据目录。";
+                if (directory is null) return WriteOutcome.Fail("无法确定凭据目录。");
                 // 旧凭据还在、只是暂时读不到时，绝不能创建目标文件——
                 // 一旦创建，下次 Load 会因「目标已存在」跳过迁移，
                 // 旧数据永远搬不过来（遮住旧数据）。先迁移，再落盘。
-                if (MigrateLegacyLocalAppData() == MigrationStatus.SourceUnavailable)
-                    return "旧凭据暂时读不到（可能被其他程序占用），请稍后重试。";
+                // 写路径传 retry:true——短占用自动等，用户不用重按。
+                if (MigrateLegacyLocalAppData(retry: true) == MigrationStatus.SourceUnavailable)
+                    return WriteOutcome.Fail("旧凭据暂时读不到（可能被其他程序占用），请稍后重试。");
                 Directory.CreateDirectory(directory);
 
                 var records = LoadAll();
@@ -205,12 +452,16 @@ internal static class CredentialStore
                 string json = JsonSerializer.Serialize(records,
                     new JsonSerializerOptions { WriteIndented = true });
                 WriteAtomic(path, json);
+                // 必须在**写盘之后**登记：若在写盘前登记，一个还没落盘的
+                // 操作会把更晚的操作误判为过期——密码没存上、旧的删除也
+                // 失效了，两边都丢。
+                if (sequence is { } written) MarkAppliedLocked(server, written);
             }
-            return null;
+            return WriteOutcome.Written;
         }
         catch (Exception ex)
         {
-            return $"保存凭据失败：{ex.Message}";
+            return WriteOutcome.Fail($"保存凭据失败：{ex.Message}");
         }
     }
 
@@ -242,15 +493,39 @@ internal static class CredentialStore
 
     /// <summary>删除某服务器的凭据。</summary>
     public static string? Forget(string server)
+        => ForgetCore(server, stillValid: null).Error;
+
+    /// <summary>
+    /// 条件删除：只有 <paramref name="stillValid"/> 返回 true 时才真正写盘。
+    /// 理由同 <see cref="SaveIf"/>——后台写盘会让同一地址的操作出现顺序倒置，
+    /// 过期的那次必须放弃。
+    ///
+    /// 调用方必须看 <see cref="WriteOutcome.Skipped"/>：跳过时记录**没被删**，
+    /// 不能当成「已清除」去更新界面状态。
+    /// </summary>
+    public static WriteOutcome ForgetIf(string server, Func<bool> stillValid, long sequence)
+        => ForgetCore(server,
+            stillValid ?? throw new ArgumentNullException(nameof(stillValid)), sequence);
+
+    private static WriteOutcome ForgetCore(string server, Func<bool>? stillValid,
+        long? sequence = null)
     {
-        if (string.IsNullOrEmpty(server)) return "服务器地址为空，无法清除凭据。";
+        if (string.IsNullOrEmpty(server)) return WriteOutcome.Fail("服务器地址为空，无法清除凭据。");
         try
         {
             using var crossProcess = EnterCrossProcessLock();
             lock (Gate)
             {
-                if (MigrateLegacyLocalAppData() == MigrationStatus.SourceUnavailable)
-                    return "旧凭据暂时无法访问，未清除密码，请稍后重试。";
+                if (stillValid is not null && !stillValid()) return WriteOutcome.Skip;
+                // 规则二：本次删除被**显式作废**（用户撤销了它）。
+                if (sequence is { } cancelled && IsCancelledLocked(cancelled))
+                    return WriteOutcome.Skip;
+                // 规则一：同地址若有更晚发起的操作已经写完，本次作废。这条正是
+                // 「删除排队 → 同地址保存了新密码 → 旧删除后到」的正解：
+                // 保存写盘时登记了更大的序号，旧删除拿到锁一看就跳过。
+                if (sequence is { } s && IsStaleLocked(server, s)) return WriteOutcome.Skip;
+                if (MigrateLegacyLocalAppData(retry: true) == MigrationStatus.SourceUnavailable)
+                    return WriteOutcome.Fail("旧凭据暂时无法访问，未清除密码，请稍后重试。");
                 var records = LoadAll();
                 if (records.RemoveAll(r => string.Equals(r.Server, server, StringComparison.OrdinalIgnoreCase)) > 0)
                 {
@@ -258,13 +533,15 @@ internal static class CredentialStore
                         new JsonSerializerOptions { WriteIndented = true });
                     WriteAtomic(FilePath, json);
                 }
+                // 删除也登记序号：让「更早发起、还在排队」的同地址操作作废。
+                if (sequence is { } done) MarkAppliedLocked(server, done);
             }
-            return null;
+            return WriteOutcome.Written;
         }
         catch (Exception ex)
         {
             RunLog.Warn($"[credentials] {ex.GetType().Name}");
-            return "清除已记住的密码失败，请稍后重试。";
+            return WriteOutcome.Fail("清除已记住的密码失败，请稍后重试。");
         }
     }
 
@@ -337,7 +614,9 @@ internal static class CredentialStore
         // 「升级后第一次用到凭据」就把旧位置的数据接过来。
         // 读路径拿不到目标文件就不能建，失败时自然退化为「没有凭据」，
         // 不会遮住旧数据；写路径（Save/Forget）会先看迁移状态再决定。
-        _ = MigrateLegacyLocalAppData();
+        // 读路径传 retry:false——写路径已经重试迁移过，这里再重试只会
+        // 叠加等待；目标已存在时单次尝试立即 NotNeeded 返回。
+        _ = MigrateLegacyLocalAppData(retry: false);
         string path = FilePath;
         if (!File.Exists(path)) return new List<Record>();
         string json = File.ReadAllText(path, Encoding.UTF8);

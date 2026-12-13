@@ -24,6 +24,49 @@ public partial class MainWindow : Window
     private UiSettings _draft = new();
     private HistoryEntry? _selected;
     private HistoryEntry? _deleted;
+    /// <summary>
+    /// 被删除那条记录「清密码」操作的操作序号。撤销时用它**精确作废**
+    /// 那一次操作。
+    ///
+    /// 为什么必须存下来、不能撤销时现取一个号：现取新号等于「作废该地址上
+    /// 所有更早的操作」——包括用户在删除之后、重连同一台时刚存的新密码。
+    /// 用户会看到提示一切正常，实际密码没存上。
+    /// </summary>
+    private long _deletedSequence;
+    /// <summary>
+    /// 删除代次：每次删除/撤销自增。清密码在后台跑、会晚返回，用代次判断
+    /// 「这次结果是否仍属于最新一次删除」。
+    ///
+    /// 为什么必须用 <see cref="Volatile"/> 读写，而不是普通 int：
+    /// <see cref="DeleteConfirmCoreAsync"/> 里把判断委托传给后台
+    /// <c>CredentialStore.ForgetIf</c>，那个委托在 <c>Task.Run</c> 的**工作
+    /// 线程**上读这个字段；而自增发生在 UI 线程。普通字段没有 release/acquire
+    /// 配对，工作线程可能读到旧值。
+    ///
+    /// 风险方向和连接状态那条**相反，是危险侧**：读到旧值恰好等于捕获的
+    /// <c>deleteGen</c> → 判「本次删除仍有效」→ 执行了一次已作废的删除 →
+    /// 把用户后来重连同一台存下的新密码删掉。这正是这批要修的 bug 本身。
+    /// （连接状态那条读到旧值只会保守地返回 false，方向安全。）
+    ///
+    /// 不需要原子自增：所有写方都在 UI 线程（单线程），不存在并发写；
+    /// 要的只是「工作线程能看见最新值」，Volatile 的 release/acquire 就够。
+    /// </summary>
+    private int _deleteGeneration;
+
+    /// <summary>读删除代次（工作线程安全）。</summary>
+    private int ReadDeleteGeneration() => Volatile.Read(ref _deleteGeneration);
+
+    /// <summary>
+    /// 自增删除代次并返回新值（只在 UI 线程调用）。
+    /// 不能写成 <c>Volatile.Write(ref x, ++x)</c>——那不是原子的读改写；
+    /// 这里显式两步，靠「只有一个写线程」保证正确。
+    /// </summary>
+    private int NextDeleteGeneration()
+    {
+        int next = Volatile.Read(ref _deleteGeneration) + 1;
+        Volatile.Write(ref _deleteGeneration, next);
+        return next;
+    }
     private string _page = "recent";
     private string _category = "压缩";
     /* 载入/保存配置对话框的初始目录：默认安装目录的 User\，
@@ -32,7 +75,70 @@ public partial class MainWindow : Window
     private bool _refreshing;
     private bool _connecting;
     private bool _closeWhenIdle;
-    private CancellationTokenSource? _connectionCancellation;
+    /// <summary>
+    /// 连接身份：代次 + 当前活动的取消源，**打包成一个不可变快照**。
+    ///
+    /// 为什么是一个字段而不是两个：<see cref="StillValidFor"/> 在 <c>Task.Run</c>
+    /// 的工作线程上读，而它们在 UI 线程写。分别读两个普通字段，可能读到
+    /// 不一致的组合（新代次配旧取消源），判断就不可靠。打包后用
+    /// <see cref="Volatile"/> 整体换引用，工作线程读到的**一定是某个真实
+    /// 存在过的一致快照**。
+    ///
+    /// Volatile 在这里保证的是**发布/获取顺序 + 快照内部一致性**：
+    ///   · 写方（UI 线程）构造新 record 后 <c>Volatile.Write</c> 换引用，
+    ///     这是 release 屏障——它之前所有内存写（含新对象字段初始化）对之后
+    ///     读到该引用的线程可见。
+    ///   · 读方（工作线程）<c>Volatile.Read</c> 是 acquire 屏障——只要那次
+    ///     发布**发生过**，就不可能再读到发布之前的旧引用。
+    ///   两者配对构成 happens-before，保证读到的快照是自洽的。
+    ///
+    /// ⚠️ **但它不保证「读到的一定是最新一次发布」**，也不保证「检查有效」
+    /// 与「随后写盘」是不可分割的一步。`stillValid()` 返回 true 之后、真正
+    /// 落盘之前，UI 线程仍可能取消或撤销——这次写盘照样会发生。这是**有意
+    /// 接受**的：写盘一旦开始就做完（不做半截写），而触发取消的新操作会再
+    /// 写一次，最终落盘的是新值。真正的先后保证由「持锁后才判断」提供
+    /// （见 <see cref="CredentialStore"/> 的操作序号），不是由这里。
+    ///
+    /// 风险方向也要说清：读到旧引用**只可能**发生在「读取那一刻 UI 线程还
+    /// 没发布任何新对象」——因为每次发布都 new 一个新对象，引用必然不同。
+    /// 所以「读到旧引用」⟹「期间没有新发布」⟹「状态确实没变」⟹ 判「有效」
+    /// 是对的。这条对连接状态成立；**对删除代次不成立**（那里跨了两套体系，
+    /// 保存操作根本不碰它），所以那一处另用按地址的操作序号。
+    /// </summary>
+    private ConnectionState _connectionState = ConnectionState.Initial;
+
+    /// <summary>连接身份的一致快照。不可变，整体替换（必须是引用类型，Volatile 只收引用）。</summary>
+    private sealed record ConnectionState(
+        int Generation, CancellationTokenSource? Cancellation)
+    {
+        public static ConnectionState Initial { get; } = new(0, null);
+    }
+
+    /// <summary>
+    /// 发布新的连接身份，返回本次代次。
+    /// 只能在 UI 线程调用（所有状态机变更都在 UI 线程）。
+    /// </summary>
+    private int PublishConnectionState(int generation, CancellationTokenSource? cancellation)
+    {
+        Volatile.Write(ref _connectionState, new ConnectionState(generation, cancellation));
+        return generation;
+    }
+
+    /// <summary>
+    /// 取当前连接身份的一致快照。UI 线程和工作线程都能安全调用。
+    /// </summary>
+    private ConnectionState ReadConnectionState() => Volatile.Read(ref _connectionState);
+    /// <summary>
+    /// 提示代次：每次 <see cref="Notice"/> 写入界面时自增。
+    ///
+    /// 为什么需要：删除记录后要在后台清密码（最多等 10 秒才返回），等待
+    /// 期间用户可能重命名记录、载入配置、撤销删除——这些都会写一条新提示。
+    /// 后台清完返回时若无条件写最终提示，就会用一条**更旧的**删除消息盖掉
+    /// 用户刚看到的新信息。只判 <see cref="_deleteGeneration"/> 挡不住这种
+    /// 情况（重命名等操作不递增删除代次），所以再记一个「提示版本号」：
+    /// 期间没人写过新提示才更新最终态，写过就放弃。
+    /// </summary>
+    private int _noticeGeneration;
     private TaskCompletionSource<(string User, string Password)?>? _credentials;
     private TaskCompletionSource<bool>? _trust;
     private bool _needsUser;
@@ -232,7 +338,7 @@ public partial class MainWindow : Window
         // 别为此补 _authAddress——拿监听端口当键会把凭据存串。
         _connecting = true;
         using var cancellation = new CancellationTokenSource();
-        _connectionCancellation = cancellation;
+        PublishConnectionState(ReadConnectionState().Generation, cancellation);
         SetConnectingControls(true);
         SetStatus($"正在监听端口 {port}，等待服务器反向连入…", "AccentBrush");
 
@@ -341,7 +447,7 @@ public partial class MainWindow : Window
         finally
         {
             _connecting = false;
-            _connectionCancellation = null;
+            PublishConnectionState(ReadConnectionState().Generation, null);
             SetConnectingControls(false);
         }
     }
@@ -404,6 +510,10 @@ public partial class MainWindow : Window
     {
         if (_connecting) { CancelConnection(); return; }
         if (_sessionWindow is not null) { _sessionWindow.Activate(); return; }
+        // 新连接代次：本次连接所有 await 后的 UI 写入以此为准，
+        // 旧连接晚返回的结果（代次已过期）直接丢弃，不污染新连接。
+        int gen = ReadConnectionState().Generation + 1;
+        PublishConnectionState(gen, ReadConnectionState().Cancellation);
         string server = ServerInput.Text.Trim();
         if (!HistoryStore.TryParseConnectionAddress(server, out string host, out int port))
         {
@@ -454,7 +564,7 @@ public partial class MainWindow : Window
         _authAddress = server;
         _connecting = true;
         using var cancellation = new CancellationTokenSource();
-        _connectionCancellation = cancellation;
+        PublishConnectionState(gen, cancellation);
         SetConnectingControls(true);
         SetStatus("正在连接…", "AccentBrush");
         RunLog.Info($"开始连接: {server}");
@@ -683,11 +793,40 @@ public partial class MainWindow : Window
             {
                 // 清除失败不能打断重连流程（下面还要弹认证框让用户改密码），
                 // 但必须留痕：用户下次连接会继续用这份错的密码失败。
-                if (CredentialStore.Forget(server) is { } forgetError)
-                    RunLog.Warn($"[credentials] 清除失效密码失败：{forgetError}");
-                _usedRememberedCredential = false;
-                _repromptAuthAfterFailure = true;
-                _rememberedPasswordRejected = true;
+                // 挪到后台线程：Forget 会取跨进程锁（最多等 10 秒），
+                // 在 UI 线程会冻界面。整个「取锁→写盘→放锁」都在工作线程。
+                //
+                // 必须走 ForgetIf 而不是无条件 Forget：这次清密码在后台
+                // 排队时会话可能已经结束、用户可能已经重连同一台并输过新
+                // 密码。无条件 Forget 拿到锁就删——把用户刚存好的新密码一起
+                // 删掉，下次连接又要重输，而且他不知道为什么。判断条件与
+                // 下面处理结果的条件一致（本次连接仍是当前活动的）。
+                var forgetCaptured = ReadConnectionState();
+                bool ForgetStillValid() => ReferenceEquals(forgetCaptured, ReadConnectionState())
+                    && !cancellation.Token.IsCancellationRequested;
+                // 操作序号必须在 UI 线程取（发起顺序），不能写进 Task.Run 的
+                // lambda——那会在工作线程执行，两个后台操作谁先取号就成谜了。
+                long forgetSequence = CredentialStore.NextOperationSequence();
+                var outcome = await Task.Run(() =>
+                    CredentialStore.ForgetIf(server, ForgetStillValid, forgetSequence));
+                // 代次未变且本次连接未被取消才处理结果：用户若已取消
+                // （令牌置取消）或取消后重连（代次变），这次是过期连接，
+                // 丢弃它的状态，不污染新连接（finally 清理照常执行）。
+                // 凭据已写盘，不回滚。
+                //
+                // 被跳过（Skipped）时**绝不能**当成「已清除」：那会把
+                // _usedRememberedCredential 置 false，下次连接反而不去试
+                // 记住的密码，直接弹框——与「记住密码」这个功能相反。
+                if (!outcome.Skipped
+                    && gen == ReadConnectionState().Generation
+                    && !cancellation.Token.IsCancellationRequested)
+                {
+                    if (outcome.Error is not null)
+                        RunLog.Warn($"[credentials] 清除失效密码失败：{outcome.Error}");
+                    _usedRememberedCredential = false;
+                    _repromptAuthAfterFailure = true;
+                    _rememberedPasswordRejected = true;
+                }
             }
         }
         finally
@@ -705,7 +844,7 @@ public partial class MainWindow : Window
             // 认证失败）收起面板后都把撑高的窗口还原，否则会话期
             // 一直比正常高一截，下次连接还会继续往上叠。
             ShrinkAfterOverlay();
-            _connectionCancellation = null;
+            PublishConnectionState(gen, null);
             _connecting = false;
             SetConnectingControls(false);
             RefreshDetail();
@@ -758,6 +897,13 @@ public partial class MainWindow : Window
         if (TryUseRememberedCredentials() is { } remembered)
             return remembered;
 
+        // 用户名可以先填上次用过的（密码仍留空，用户自己决定）。
+        // Load 会取跨进程锁（最长等 10 秒），必须在后台线程读——
+        // 此刻还在原生回调的后台网络线程，提到 Dispatcher.InvokeAsync
+        // 之前就不再冻 UI。读到的用户名传进闭包，回调里只赋值不读盘。
+        string? lastUser = _authAddress is { Length: > 0 } addr
+            ? CredentialStore.Load(addr)?.Username : null;
+
         var response = new TaskCompletionSource<(string User, string Password)?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Dispatcher.InvokeAsync(() =>
         {
@@ -772,9 +918,6 @@ public partial class MainWindow : Window
             // 记住密码只在需要密码时才有意义。
             AuthKeepPassword.Visibility = needsPassword ? Visibility.Visible : Visibility.Collapsed;
             AuthKeepPassword.IsChecked = false;
-            // 用户名可以先填上次用过的（密码仍留空，用户自己决定）。
-            string? lastUser = _authAddress is { Length: > 0 } addr
-                ? CredentialStore.Load(addr)?.Username : null;
             AuthUser.Text = needsUser && lastUser is not null ? lastUser : "";
             AuthPassword.Clear();
             AuthError.Text = "";
@@ -892,7 +1035,7 @@ public partial class MainWindow : Window
             // _connectionCancellation 在 CancelConnection 里被 Cancel。
             try
             {
-                var token = _connectionCancellation?.Token ?? CancellationToken.None;
+                var token = ReadConnectionState().Cancellation?.Token ?? CancellationToken.None;
                 await Task.Delay(wait, token);
             }
             catch (OperationCanceledException) { break; }
@@ -918,7 +1061,34 @@ public partial class MainWindow : Window
         }
     }
 
-    private void AuthContinue_Click(object sender, RoutedEventArgs e)
+    private async void AuthContinue_Click(object sender, RoutedEventArgs e)
+    {
+        // 兜底：这是 async void 事件处理器，任何漏出去的异常都会直接崩
+        // WPF 进程，还会留下一个永远没人完成的 response（原生回调线程
+        // 就等在那儿）。正常路径下 Save/Forget 自己把异常转成错误字符串，
+        // 走不到这里；但 Task.Run 的调度失败或未来新加的 await 可能抛。
+        // 兜住：记日志、告诉原生侧「没拿到凭据」、给用户一句可重试的提示。
+        var pending = _credentials;
+        var pendingState = ReadConnectionState();
+        try
+        {
+            await AuthContinueCoreAsync();
+        }
+        catch (Exception ex)
+        {
+            RunLog.Warn($"[auth] 提交认证时出错：{ex.GetType().Name}: {ex.Message}");
+            // ① 无条件完成 response：原生回调线程在等它，不做就永久挂起。
+            //    这一步和「提示用户」是两件独立的事，不能因为下面不提示就跳过。
+            pending?.TrySetResult(null);
+            // ② 提示按代次决定：异常可能是**旧连接**晚到的，那时用户已经在
+            //    新连接上——给他弹一条「提交认证时出错了」会让他以为刚连上的
+            //    这次出了问题。连接状态没变才提示。
+            if (ReferenceEquals(pendingState, ReadConnectionState()))
+                ShowError("提交认证时出错了，请重试。");
+        }
+    }
+
+    private async Task AuthContinueCoreAsync()
     {
         if (_credentials is null) return;
         if (_needsUser && string.IsNullOrWhiteSpace(AuthUser.Text))
@@ -930,26 +1100,89 @@ public partial class MainWindow : Window
         }
         var response = _credentials;
         _credentials = null;
+        // 记下本次连接的代次和**取消源对象**：下面 await 后台写盘会让出 UI，
+        // 期间用户可能点取消（令牌置取消）、取消后马上开始下次连接（代次变），
+        // 或本次连接已经结束（finally 把 _connectionCancellation 置 null）。
+        // 这些情况都必须丢弃本次过期结果，不能提交旧 response、不能覆盖
+        // 当前状态。
+        //
+        // 为什么不能只看令牌：ConnectAsync 的 finally 只是把连接状态里的
+        // 取消源置 null，`using var cts` 的 Dispose 并不会 Cancel——令牌
+        // IsCancellationRequested 仍是 false。连接结束但还没发起下一次连接时，
+        // 代次没变、令牌没取消，只看这两样会让晚返回的保存结果覆盖「连接
+        // 失败」错误提示。所以必须核对捕获的**整份连接身份**（代次 + 取消源
+        // 对象）是否仍是当前那一份。
+        //
+        // 用 Volatile.Read 取快照（不是普通字段读）：下面 StillValid 会在
+        // Task.Run 的工作线程上再读一次，必须能看到 UI 线程的发布。
+        var captured = ReadConnectionState();
+        int gen = captured.Generation;
         string user = _needsUser ? AuthUser.Text : "";
         string password = _needsPassword ? AuthPassword.Password : "";
         var value = (user, password);
 
         // 勾了「记住密码」就存起来；没勾则清掉旧的记录，避免留着过期密码。
         // 地址同样用 _authAddress：此刻握手还没结束，_connectedAddress 仍是空串。
+        //
+        // 写盘挪到后台线程：Save/Forget 会取跨进程锁（最多等 10 秒），
+        // 在 UI 线程会冻界面。整个「取锁→迁移重试→写盘→放锁」都在
+        // Task.Run 的工作线程（Mutex 取放同线程）。错误先收集，稍后
+        // 统一显示——不能被下面的「正在认证…」盖掉。
+        string? credentialError = null;
         if (_needsPassword && _authAddress is { Length: > 0 } address)
         {
+            // 落盘前再核一次「本次操作是否仍属于当前连接」。为什么必须在
+            // **持锁后**核：同一地址可以出现两个并发的后台写盘——用户点
+            // 继续（旧密码正在写）、点取消、马上重连同一台、再输新密码。
+            // 两个写盘争同一个跨进程锁，后拿到的后落盘；若旧操作排队时先
+            // 拿锁，它就会用旧密码覆盖新密码。把这个判断传进
+            // SaveIf/ForgetIf，让过期的那次在持锁后、写盘前直接放弃。
+            //
+            // 比较的是**整份快照**（ReferenceEquals），不是逐个字段：分别
+            // 比较会出现「新代次配旧取消源」的中间态。Volatile.Read 保证
+            // 工作线程看到的是最近一次发布的一致快照。
+            bool StillValid() => ReferenceEquals(captured, ReadConnectionState())
+                && captured.Cancellation?.IsCancellationRequested != true;
+            // 操作序号必须在**这里**（UI 线程、发起写盘之前）取：取号顺序
+            // 就是用户发起操作的顺序。放进 Task.Run 里取，两个工作线程谁
+            // 先抢到号就不确定了，序号反而失去意义。
+            long sequence = CredentialStore.NextOperationSequence();
             if (AuthKeepPassword.IsChecked == true)
             {
-                if (CredentialStore.Save(address, user, password) is { } saveError)
-                    SetStatus(saveError, "ErrBrush");
+                credentialError = (await Task.Run(() =>
+                    CredentialStore.SaveIf(address, user, password, StillValid, sequence))).Error;
             }
             // 没勾「记住密码」：清掉旧记录。失败要告诉用户，
             // 否则他以为密码已经删了，下次连接却还在用旧密码。
-            else if (CredentialStore.Forget(address) is { } forgetError)
+            else
             {
-                SetStatus(forgetError, "ErrBrush");
+                credentialError = (await Task.Run(() =>
+                    CredentialStore.ForgetIf(address, StillValid, sequence))).Error;
             }
         }
+        // 本次连接已过期：被取消（令牌置取消）、已被新连接取代（代次变）、
+        // 或已经结束（finally 把连接状态里的取消源置 null，或换成了
+        // 别的连接对象）。任一条成立都丢弃——不提交 response、不写状态。
+        // 取消状态（「正在取消…」）、下一次连接状态和本次连接的失败提示，
+        // 都不该被这个过期结果覆盖。
+        // 注意：凭据已经写盘，不回滚——落盘的事实不假装撤销。
+        if (!ReferenceEquals(captured, ReadConnectionState())
+            || captured.Cancellation?.IsCancellationRequested == true)
+        {
+            // 必须完成这个 response，不能直接 return。
+            //
+            // _credentials 已经置 null，CancelConnection 和 ConnectAsync 的
+            // finally 都再也碰不到它——只有这里能让它结束。原生回调线程在
+            // RequestCredentials 里 `response.Task.WaitAsync(token)` 等它，
+            // 靠 token 取消解围的话，将来任何一条新的过期路径忘了 Cancel
+            // 就是永久挂起。这里明确告诉原生侧「这次没拿到凭据」，
+            // 让它干净地失败（VncInterop: result is null → return 0）。
+            //
+            // TrySetResult 只会完成一次，重复调用安全。
+            response.TrySetResult(null);
+            return;
+        }
+
         // 核心在服务器拒绝认证时会再调一次 RequestCredentials；
         // 只有第一次允许用记住的凭据，第二次必须让用户手动改。
         _credentialRetried = true;
@@ -958,7 +1191,10 @@ public partial class MainWindow : Window
         AuthPanel.Visibility = Visibility.Collapsed;
         ShrinkAfterOverlay();
         response.TrySetResult(value);
-        SetStatus("正在认证…", "AccentBrush");
+        // 凭据保存/清除失败时保留错误提示——不能被「正在认证…」盖掉，
+        // 否则用户看不到失败，以为密码已经存/删了。
+        SetStatus(credentialError ?? "正在认证…",
+                  credentialError is null ? "AccentBrush" : "ErrBrush");
     }
     private void AuthPassword_KeyDown(object sender, KeyEventArgs e)
     { if (e.Key == Key.Enter) { e.Handled = true; AuthContinue_Click(sender, e); } }
@@ -974,7 +1210,7 @@ public partial class MainWindow : Window
         AuthPassword.Clear();
         AuthPanel.Visibility = Visibility.Collapsed;
         ShrinkAfterOverlay();
-        _connectionCancellation?.Cancel();
+        ReadConnectionState().Cancellation?.Cancel();
         SetStatus("正在取消…", "Text3Brush");
         ConnectButton.IsEnabled = false;
     }
@@ -2180,7 +2416,28 @@ public partial class MainWindow : Window
     private void RecordCancel_Click(object sender, RoutedEventArgs e) => RefreshDetail(resetEditors: true);
     private void Delete_Click(object sender, RoutedEventArgs e)
     { RenamePanel.Visibility = Visibility.Collapsed; DeletePanel.Visibility = Visibility.Visible; DeleteCancel.Focus(); }
-    private void DeleteConfirm_Click(object sender, RoutedEventArgs e)
+    private async void DeleteConfirm_Click(object sender, RoutedEventArgs e)
+    {
+        // 兜底：同 AuthContinue_Click——async void 漏出去的异常会崩进程。
+        // 删除的核心步骤（移除记录 + 保存）在 await 之前同步跑完，出错时
+        // 记录已从内存列表移除但没落盘，所以提示里要说清「可能未保存」。
+        //
+        // 删除没有 response，不涉及原生线程挂死；但提示仍应按删除代次决定：
+        // 旧删除晚到的异常不该弹给已经做过新操作的用户。
+        int pendingDeleteGen = ReadDeleteGeneration();
+        try
+        {
+            await DeleteConfirmCoreAsync();
+        }
+        catch (Exception ex)
+        {
+            RunLog.Warn($"[history] 删除记录时出错：{ex.GetType().Name}: {ex.Message}");
+            if (pendingDeleteGen != ReadDeleteGeneration()) return;
+            ShowError("删除记录时出错了，请刷新后重试。");
+        }
+    }
+
+    private async Task DeleteConfirmCoreAsync()
     {
         if (_selected is null) return;
         var removed = _selected;
@@ -2194,6 +2451,34 @@ public partial class MainWindow : Window
         }
         _deleted = removed;
         _selected = null;
+        // 本次删除的代次：下面 await 后台清密码会晚返回，用它判断结果是否
+        // 仍属于最新一次删除——旧操作晚返回不能刷新撤销提示，否则会盖掉
+        // 用户随后发起的另一次删除的结果。
+        int deleteGen = NextDeleteGeneration();
+        // 这次删除的操作序号：UI 线程取号，保证「发起顺序」。
+        // 同时存进字段——撤销时要靠它**精确作废**这一次操作。
+        long deleteSequence = CredentialStore.NextOperationSequence();
+        _deletedSequence = deleteSequence;
+        // 删除成功后的界面更新必须在等待清密码之前做完。
+        //
+        // 为什么：下面 await 后台清密码会让出 UI 线程（Forget 取跨进程锁，
+        // 最多等 10 秒）。等待期间 DeletePanel 仍开着、界面可响应，用户可以
+        // 再点「删除」打开另一个确认面板、或点开别的记录。如果这些界面
+        // 更新放在 await 之后，晚返回时会把用户随后打开的确认面板无条件
+        // 收掉——表现成「刚点开的面板自己关了」。所以面板收起、列表刷新
+        // 都在这里一次做完；提示文案等清密码结果出来再定，但仍只在属于
+        // 本次删除（deleteGen 最新）时更新。
+        //
+        // 顺序：先收起面板（_selected 已置 null，此时列表里的「下一条」
+        // 还没有选中态，面板必须关掉，否则用户再点删除会没有二次确认地
+        // 删掉下一条——数据丢失级风险）。
+        DeletePanel.Visibility = Visibility.Collapsed;
+        RefreshHistory();
+        // 等待期间给个「正在清除」的中间提示；清完再改成最终提示。
+        // 记下这次提示的版本号：等待期间用户可能重命名记录、载入配置或
+        // 撤销删除（都会写新提示），那时最终态就不该再盖回去。
+        int myNotice = Notice("记录已删除，正在清除这条记录记住的密码…", undo: true);
+
         // 删除记录必须连带清掉「记住的密码」。
         //
         // 为什么：用户删记录的动机多半就是「这条连不上了，重来一次」。
@@ -2201,15 +2486,51 @@ public partial class MainWindow : Window
         // 又被服务器拒绝——表现成「删了还是连不上，而且没地方改密码」。
         // 放在 SaveHistorySafe 之后：保存失败会走上面的回滚分支，
         // 那时密码不该被动过。
-        string? forgetError = CredentialStore.Forget(removed.Host);
-        // 删除成功必须收起面板：此时 _selected 已被 RefreshHistory 改成
-        // 下一条记录，而 DeletePanel 还开着——用户再点一次「删除」就会
-        // 删掉下一条，且没有二次确认。这是数据丢失级风险。
-        DeletePanel.Visibility = Visibility.Collapsed;
-        RefreshHistory();
-        Notice(forgetError is null
-            ? "记录已删除（同时清除了这条记录记住的密码），可以撤销这次删除。"
-            : $"记录已删除，但密码未清除：{forgetError} 可以撤销这次删除。", true);
+        //
+        // 挪到后台线程：Forget 取跨进程锁（最多等 10 秒），在 UI 线程
+        // 会冻界面。整个锁操作在 Task.Run 的工作线程。
+        //
+        // 必须走 ForgetIf 而不是无条件 Forget：这次清密码在后台排队期间，
+        // 用户可能已经撤销删除、或重连同一台并存过新密码。无条件 Forget
+        // 拿到锁就删——把用户的新密码一起删掉，下次连接又要重输。
+        //
+        // ⚠️ 写盘层**不传 stillValid**，只靠序号规则。为什么：
+        //   之前这里传的是 `deleteGen == ReadDeleteGeneration()`——**全局**
+        //   删除代次。它挡错了方向：删 A 期间用户又删了 B（不同地址），全局
+        //   代次从 5 变 6，A 的判定就不成立 → **A 的密码根本没被清掉**，而
+        //   A 的界面续体也会因代次不等直接 return，用户连「没清掉」都不知道。
+        //   删另一条记录凭什么作废这一条的清除？这是漏洞 B。
+        //
+        //   现在「这次清除该不该执行」只剩两条规则，都在 CredentialStore 锁内：
+        //     ① 规则一（AppliedSequence）：同地址有更晚发起的保存已写完 → 作废。
+        //        这正是「删除排队期间用户存了新密码」的正解。
+        //     ② 规则二（CancelledSequences）：这一次删除被用户撤销 → 作废。
+        //        由 UndoDelete_Click 的 CancelOperation(_deletedSequence) 精确登记。
+        //   别的地址的删除/撤销都碰不到这两条，A 的清除照常执行。
+        //
+        // 序号必须在 UI 线程取（发起顺序），见上面 AuthContinueCoreAsync。
+        var outcome = await Task.Run(() =>
+            CredentialStore.ForgetIf(removed.Host, () => true, deleteSequence));
+        // 清完必须把提示从「正在清除」改成最终态——成功失败都要改，
+        // 否则成功时永远停在「正在清除」。
+        //
+        // ⚠️ 这一层（界面提示）和上面写盘层**职责不同**，别混：
+        //   写盘层管「这次清除还该不该执行」→ 只靠序号规则（见上）。
+        //   这里管「晚返回的提示要不要写」→ 全局删除代次 + 提示版本号。
+        // 为什么这里该用全局代次：用户随后删了**另一条**记录、或撤销了这次
+        // 删除，都不该让一条更旧的「记录已删除…」提示盖掉当前状态。这是纯
+        // UI 的「别盖新信息」，跟密码清没清是两件事——所以这里保留全局判断
+        // 是对的，而写盘层用它会误伤。
+        // 只改提示文案，不碰面板、不碰列表、不碰 _selected。
+        if (deleteGen != ReadDeleteGeneration()) return;
+        if (myNotice != _noticeGeneration) return;
+        // 被跳过 = 密码**没被清**（本次删除已作废）。这时不能宣称「已清除」，
+        // 但提示本身仍该停在最终态（否则永远停在「正在清除」）。
+        Notice(outcome.Skipped
+            ? "记录已删除（密码未清除：这次删除已被后续操作取代）。可以撤销这次删除。"
+            : outcome.Error is null
+                ? "记录已删除（同时清除了这条记录记住的密码），可以撤销这次删除。"
+                : $"记录已删除，但密码未清除：{outcome.Error} 可以撤销这次删除。", true);
     }
     private HistoryEntry RestoreEntry(HistoryEntry entry)
     {
@@ -2223,6 +2544,27 @@ public partial class MainWindow : Window
     private void UndoDelete_Click(object sender, RoutedEventArgs e)
     {
         if (_deleted is null) return;
+        // 撤销也要让「正在后台清密码」的那次删除作废：删除的 Forget 还在后台跑，
+        // 晚返回时会判 _deleteGeneration。若这里不自增，代次仍相等，晚返回会把
+        // 提示写回「记录已删除…可以撤销」并重新显示撤销按钮——但记录其实已经
+        // 恢复了，用户会看到「已删除可撤销」的错误提示，撤销按钮也指向已恢复的记录。
+        // 自增后，那次删除的续体判代次不等直接 return，不再改界面。
+        //
+        // 为什么放在最开头、无条件自增（而不是等保存成功再自增）：本方法有两条
+        // 早退路径（记录已满、保存失败）。若等成功才自增，这两条失败路径里
+        // 后台 Forget 晚返回时会把「恢复未保存，请重试撤销」等失败提示无条件
+        // 覆盖成「记录已删除…可以撤销」——用户会以为撤销根本没生效。代价是
+        // 极罕见的「撤销失败」场景下，密码清除的最终结果无人展示；但记录仍
+        // 在删除状态，用户再删一次即可重现，权衡下优先保证失败提示可见。
+        NextDeleteGeneration();
+        // 作废「被撤销这次删除」待执行的清密码——**精确作废那一次操作**。
+        //
+        // 为什么不能用「给该地址记新号」：那会把该地址上所有更早的操作一起
+        // 作废，包括**用户在删除之后重连同一台时刚存的新密码**。表现是密码
+        // 没存上、界面却一切正常，下次连接又要重输。传删除时记下的序号，
+        // 只有那一次操作受影响。
+        CredentialStore.CancelOperation(_deletedSequence);
+        _deletedSequence = 0;
         // 若删除后同一地址已重新连接，则只恢复原名称，不覆盖新连接的次数和时间。
         var existing = _history.Entries.FirstOrDefault(item => HistoryStore.SameServer(item.Host, _deleted.Host));
         if (existing is null && _history.Entries.Count >= HistoryStore.MaxEntries)
@@ -2252,11 +2594,19 @@ public partial class MainWindow : Window
         try { return _history.Save(); }
         catch (Exception ex) { RunLog.Warn($"[history] 保存失败：{ex.GetType().Name}"); return false; }
     }
-    private void Notice(string text, bool undo = false)
+    /// <summary>
+    /// 写一条全局提示，返回本次写入的版本号。
+    ///
+    /// 返回版本号是给「后台操作晚返回」的调用方用的：它先记下自己写提示时
+    /// 的版本号，等后台回来再比对——期间有别人写过（版本号变了）就说明
+    /// 用户已经看到更新的信息，不要再拿旧消息盖回去。见 <see cref="_noticeGeneration"/>。
+    /// </summary>
+    private int Notice(string text, bool undo = false)
     {
         GlobalNotice.Text = text;
         NoticePanel.Visibility = Visibility.Visible;
         UndoButton.Visibility = undo || _deleted is not null ? Visibility.Visible : Visibility.Collapsed;
+        return ++_noticeGeneration;
     }
 
     // 保留完整配置文档和 Windows 原生文件框；界面草稿未接通前不写入配置。
