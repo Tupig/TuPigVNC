@@ -101,7 +101,7 @@ bool ZlibOutStream::flushBuffer()
   vlog.debug("Flush: avail_in %d",zs->avail_in);
 #endif
 
-  // 把 zlib 编码器里的东西全逼出来
+  // （未暂缓时）把 zlib 编码器里的东西全逼出来
   deflate(corked ? Z_NO_FLUSH : Z_SYNC_FLUSH);
 
   sentUpTo = zs->next_in;
@@ -165,7 +165,7 @@ void ZlibOutStream::checkCompressionLevel()
 
     rc = deflateParams (zs, newLevel, Z_DEFAULT_STRATEGY);
     if (rc < 0) {
-      // 隐式的那次刷会引发这个错误，是上面我们
+      // 隐式的那次刷可能引发这个错误，是上面我们
       // 显式刷造成的。忽略它应该没事，
       // 因为第一次刷完状态应该就稳定了……
       if (rc != Z_BUF_ERROR)

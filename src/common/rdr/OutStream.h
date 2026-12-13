@@ -118,7 +118,7 @@ namespace rdr {
     virtual void flush() {}
 
     // cork() 要求暂缓输出，把多次刷新合在一起发。
-    // 解除时（enable 为 false）会立刻刷新。
+    // 解除时（enable 为 false）会立刻调用 flush()（是否真送出取决于派生类实现）。
 
     virtual void cork(bool enable) { corked = enable; if (!enable) flush(); }
 

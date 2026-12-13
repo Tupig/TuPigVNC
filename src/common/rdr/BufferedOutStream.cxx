@@ -56,7 +56,8 @@ void BufferedOutStream::flush()
 {
   struct timeval now;
 
-  // 只有 corked 时才给更大的块，减少开销
+  // 暂缓输出由缓冲层代做时，待发不足 1024 字节就先不发，
+  // 以减少小块输出的开销。
   if (corked && emulateCork && ((ptr - sentUpTo) < 1024))
     return;
 

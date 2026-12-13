@@ -98,7 +98,7 @@ bool FdOutStream::flushBuffer()
 //
 // 除非 select() 说这个 fd 可写，否则它绝不调用 send()——
 // 这样它就能用在设成非阻塞的 fd 上。它还得应付
-// select() 和 send() 同时返回 EINTR 这种烦人的情况。
+// select() 和 send() 都可能返回 EINTR 这种烦人的情况。
 //
 
 size_t FdOutStream::writeFd(const uint8_t* data, size_t length)

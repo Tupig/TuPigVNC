@@ -43,9 +43,9 @@ namespace rdr {
     bool hasBufferedData();
 
   private:
-    // flushBuffer() 请求把流刷干净。只要能推进输出就返回
-    // true（但推进了不代表真的写出去了多少字节），
-    // 之后可以再调用。
+    // flushBuffer() 尝试把缓冲中的数据送出去。返回 true 表示
+    // 输出有进展，可以再调用；即使有进展，也可能一个字节
+    // 都没送出。
 
     virtual bool flushBuffer() = 0;
 

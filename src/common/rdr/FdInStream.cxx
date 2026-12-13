@@ -72,7 +72,7 @@ bool FdInStream::fillBuffer()
 //
 // 除非 select() 说这个 fd 可读，否则它绝不调用 recv()——
 // 这样它就能用在设成非阻塞的 fd 上。它还得应付
-// select() 和 recv() 同时返回 EINTR 这种烦人的情况。
+// select() 和 recv() 都可能返回 EINTR 这种烦人的情况。
 //
 //
 
