@@ -24,6 +24,10 @@
 
 #include <string>
 
+#ifdef _WIN32
+#include <functional>
+#endif
+
 namespace core {
 
   /*
@@ -104,6 +108,32 @@ namespace core {
    * 递归创建目录。便于创建上述目录所需的嵌套目录结构。
    */
   int mkdir_p(const char *path, mode_t mode);
+
+#ifdef _WIN32
+  /*
+   * **仅供测试**：替换「取系统特殊文件夹」的实现。
+   *
+   * 接缝签名是「给定 CSIDL，返回 **UTF-8 字节串**」——故意放在
+   * 「取路径 + 转码」这一整段，而不是只放宽字符层。缺陷的实质是
+   * 「ANSI 版 API 返回系统代码页字节、而下游按 UTF-8 解」，差异发生在
+   * **从系统取路径的那一刻**；接缝只暴露宽字符的话，注入的假 provider
+   * 会整段绕开真正被修的代码。
+   *
+   * 传 nullptr 恢复默认实现。
+   */
+  void setSpecialFolderProviderForTest(
+      std::function<bool(int csidl, std::string& utf8Out)> provider);
+
+  /*
+   * **仅供测试**：走**生产实现**取特殊文件夹，返回 UTF-8 字节串。
+   *
+   * 用来钉「生产实现必须用宽字符版 API 并正确转 UTF-8」这个契约
+   * ——ANSI 变异（`SHGetSpecialFolderPath` + 代码页转换）会打红它。
+   * 本机用户名是 ASCII 时，这条用例的价值在于**结构/语义**而非
+   * 运行期差异；但它能防住「有人把实现改回 ANSI 版」。
+   */
+  bool querySpecialFolderDefaultForTest(int csidl, std::string& outUtf8);
+#endif
 }
 
 #endif /* CORE_XDGDIRS_H */

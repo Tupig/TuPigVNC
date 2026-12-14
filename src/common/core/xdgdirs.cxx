@@ -54,6 +54,100 @@
 #include <chrono>
 #include <random>
 
+#ifdef _WIN32
+#include <functional>
+#include <mutex>
+#include <string>
+
+/*
+ * 「取系统特殊文件夹」的可注入接缝（**仅供测试**）。
+ *
+ * 为什么要注入：本机用户名是 ASCII 时，`SHGetSpecialFolderPath`（ANSI 版）
+ * 和 `SHGetSpecialFolderPathW`（宽字符版）返回的**字节完全相同**——
+ * 中文用户名机器上才会分叉。直接调真实 API 的测试在 ASCII 机器上
+ * 恒绿，证明不了任何东西（VNC大脑 明确不接受恒绿用例）。
+ *
+ * 接缝故意放在**「取路径 + 转 UTF-8」这一整段**（而不是只放宽字符层）：
+ * 缺陷的实质是「ANSI 版 API 返回系统代码页字节，而下游按 UTF-8 解」，
+ * 差异发生在**从系统取路径的那一刻**。如果接缝只暴露宽字符，
+ * 测试注入的假 provider 会**整段绕开**真正被修的代码，ANSI 变异
+ * 就测不出来（VNC大脑 实测确认过这一点）。
+ *
+ * 所以注入的是「给定 CSIDL，返回**已经是 UTF-8 的字节串**」——
+ * 默认实现里才调 `SHGetSpecialFolderPathW` + `core::narrow`。
+ * 这样「默认实现到底用 ANSI 版还是宽字符版」就直接落在被测试的
+ * 代码路径上。
+ */
+namespace {
+
+std::mutex& specialFolderMutex()
+{
+  static std::mutex m;
+  return m;
+}
+
+/*
+ * 生产实现：宽字符版 API + core::narrow（CP_UTF8）。
+ *
+ * ⚠️ 这里**必须**是 `SHGetSpecialFolderPathW`——用 ANSI 版
+ * `SHGetSpecialFolderPath` 会返回系统代码页字节（简体中文 = GBK），
+ * 而调用方按 UTF-8 解，中文用户名下整个路径变成乱码。
+ * 本机 ASCII 用户名下两者碰巧相同，所以这个错误只能靠代码审查和
+ * 下面的注入用例守（用例注入的假 provider 不参与这条路径）。
+ */
+std::function<bool(int, std::string&)> makeDefaultSpecialFolderProvider()
+{
+  return [](int csidl, std::string& outUtf8) -> bool {
+    wchar_t buf[PATH_MAX];
+    if (SHGetSpecialFolderPathW(nullptr, buf, csidl, FALSE) == FALSE)
+      return false;
+    outUtf8 = core::narrow(std::wstring(buf));
+    return true;
+  };
+}
+
+std::function<bool(int, std::string&)>& specialFolderProviderRef()
+{
+  static std::function<bool(int, std::string&)> fn =
+      makeDefaultSpecialFolderProvider();
+  return fn;
+}
+
+/* 取特殊文件夹，返回 **UTF-8 字节串**。 */
+bool querySpecialFolderUtf8(int csidl, std::string& outUtf8)
+{
+  std::function<bool(int, std::string&)> copy;
+  {
+    std::lock_guard<std::mutex> lock(specialFolderMutex());
+    copy = specialFolderProviderRef();
+  }
+  return copy && copy(csidl, outUtf8);
+}
+
+} // namespace
+
+void core::setSpecialFolderProviderForTest(
+    std::function<bool(int csidl, std::string& utf8Out)> provider)
+{
+  std::lock_guard<std::mutex> lock(specialFolderMutex());
+  specialFolderProviderRef() =
+      provider ? std::move(provider) : makeDefaultSpecialFolderProvider();
+}
+
+/*
+ * **仅供测试**：走**默认（生产）实现**取特殊文件夹，返回 UTF-8 字节串。
+ *
+ * 和 `setSpecialFolderProviderForTest` 的区别：那条测的是「注入的假
+ * provider 之后下游怎么处理」，这条测的是**生产实现本身**——也就是
+ * 「到底用不用宽字符版 API、有没有正确转 UTF-8」。ANSI 变异会直接
+ * 打红这条。
+ */
+bool core::querySpecialFolderDefaultForTest(int csidl, std::string& outUtf8)
+{
+  return makeDefaultSpecialFolderProvider()(csidl, outUtf8);
+}
+#endif /* _WIN32 */
+
 static const char* getvncdir(bool userDir, const char *xdg_env, const char *xdg_def)
 {
   static char dir[PATH_MAX], legacy[PATH_MAX];
@@ -91,10 +185,22 @@ static const char* getvncdir(bool userDir, const char *xdg_env, const char *xdg_
   (void) xdg_def;
   (void) xdg_env;
 
-  /* 用户主目录（~）：保持不变 */
+  /*
+   * 用户主目录（~）：保持不变。
+   *
+   * ⚠️ 必须用宽字符版 SHGetSpecialFolderPathW + core::narrow：
+   * 非 W 版是 ANSI API，返回**系统代码页**字节（简体中文 = GBK），
+   * 而调用方按 UTF-8 解释（core::widen 用 CP_UTF8）——用户名含中文时
+   * 整个路径被解成乱码。本机用户名是 ASCII 时两种编码碰巧一致，
+   * 所以这个缺陷在 ASCII 机器上复现不出来，只能靠代码语义保证。
+   */
   if (userDir) {
-    if (SHGetSpecialFolderPath(nullptr, dir, CSIDL_PROFILE, FALSE) == FALSE)
+    std::string homeUtf8;
+    if (!querySpecialFolderUtf8(CSIDL_PROFILE, homeUtf8))
       return nullptr;
+    if (homeUtf8.size() >= sizeof(dir))
+      return nullptr;
+    snprintf(dir, sizeof(dir), "%s", homeUtf8.c_str());
     return dir;
   }
 
@@ -138,13 +244,23 @@ static const char* getvncdir(bool userDir, const char *xdg_env, const char *xdg_
     }
   }
 
-  /* 回退：%LOCALAPPDATA%\TuPigVNC（当前用户必然可写） */
-  if (SHGetSpecialFolderPath(nullptr, dir, CSIDL_LOCAL_APPDATA, FALSE) == FALSE)
-    return nullptr;
-  if (strlen(dir) + strlen("\\TuPigVNC") >= sizeof(dir))
-    return nullptr;
-  strcat(dir, "\\TuPigVNC");
-  return dir;
+  /*
+   * 回退：%LOCALAPPDATA%\TuPigVNC（当前用户必然可写）。
+   *
+   * ⚠️ 同上一处：必须宽字符版 + core::narrow，否则中文用户名下
+   * %LOCALAPPDATA% 路径会被解成乱码，回退目录本身就不存在。
+   * 长度按 **UTF-8 字节数**算（localUtf8.size()），不是 strlen(dir)
+   * ——dir 里可能残留旧内容。
+   */
+  {
+    std::string localUtf8;
+    if (!querySpecialFolderUtf8(CSIDL_LOCAL_APPDATA, localUtf8))
+      return nullptr;
+    if (localUtf8.size() + strlen("\\TuPigVNC") >= sizeof(dir))
+      return nullptr;
+    snprintf(dir, sizeof(dir), "%s\\TuPigVNC", localUtf8.c_str());
+    return dir;
+  }
 #endif
 }
 

@@ -48,6 +48,14 @@ namespace core {
     /* 立即确保日志文件已创建（启动时调用），返回当前文件路径 */
     const char* ensureRotated();
 
+    /*
+     * 立即探测日志文件是否可写（会创建空文件），返回结果。
+     *
+     * 供 initFileLogger 用：**真的打开了才返回 true**。
+     * 以前无条件 true，路径不可写时调用方以为日志起来了，实际全丢。
+     */
+    bool openNow();
+
     int indent;
     int width;
 

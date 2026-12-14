@@ -600,9 +600,9 @@ internal sealed class HistoryStore
     /// 还可能有配置文件等其它东西。只搬历史会让它们永远留在旧位置，
     /// 用户以为数据丢了。
     ///
-    /// 冲突策略：同名文件两边都有时，**新位置为准**（旧文件删掉）——
-    /// 新位置是程序当前在用的，旧位置只是历史遗留，不能反过来覆盖。
-    /// 全部搬完后删掉整个旧目录。
+    /// **实现在 <see cref="LegacyBinUserMigration.Migrate"/>**——那里是
+    /// 唯一一处实现，生产入口和单元测试调的是**同一个方法**（不是两份
+    /// 相似的代码），所以测试验的就是正式逻辑。
     ///
     /// 迁移失败静默——锦上添花，不能挡住程序启动。
     /// </summary>
@@ -610,40 +610,13 @@ internal sealed class HistoryStore
     {
         try
         {
-            string? root = Path.GetDirectoryName(userDir);
-            if (string.IsNullOrEmpty(root)) return;
-            string legacyDir = Path.Combine(root, "bin", "User");
-            if (string.Equals(
-                    Path.GetFullPath(legacyDir).TrimEnd(Path.DirectorySeparatorChar),
-                    Path.GetFullPath(userDir).TrimEnd(Path.DirectorySeparatorChar),
-                    StringComparison.OrdinalIgnoreCase))
-                return; // 绿色版 exe 就在根下，没有 bin 层级
-            if (!Directory.Exists(legacyDir)) return;
-
-            // 递归搬所有文件；同名以新位置为准，删掉旧份。
-            foreach (string legacyFile in Directory.GetFiles(legacyDir, "*", SearchOption.AllDirectories))
-            {
-                string relative = Path.GetRelativePath(legacyDir, legacyFile);
-                string targetFile = Path.Combine(userDir, relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(targetFile)!);
-                if (File.Exists(targetFile))
-                {
-                    // 新位置已有：以它为准，旧份是历史遗留，删掉。
-                    File.Delete(legacyFile);
-                }
-                else
-                {
-                    File.Move(legacyFile, targetFile);
-                }
-            }
-
-            // 搬空后整个旧目录删掉（老板实机看到 bin\User 还留着）。
-            // 递归删：搬完剩下的只可能是空子目录。
-            Directory.Delete(legacyDir, recursive: true);
+            LegacyBinUserMigration.Migrate(userDir);
         }
         catch (Exception ex)
         {
-            RunLog.Warn($"[history] 旧路径迁移失败：{ex.Message}");
+            // 迁移核心自己只吞「可预期的文件系统失败」；走到这里说明是
+            // 编程错误（比如路径里有非法字符）。启动流程不能被它挡住。
+            RunLog.Warn($"[history] 旧路径迁移异常：{ex.GetType().Name}: {ex.Message}");
         }
     }
 
