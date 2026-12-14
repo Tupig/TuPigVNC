@@ -25,6 +25,8 @@
 #define __RFB_CCONNECTION_H__
 
 #include <map>
+#include <atomic>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -375,12 +377,15 @@ namespace rfb {
     /* protected 而非 private：不变量属性测试（tmp/tests/unit/
        cconnection-diag.cxx）需要置位/读回这些计数器；它们本来就是
        「子类流程写入」的计数，不涉密封。 */
-    bool diagClipboardCapsReceived;
-    bool diagClipboardFirstUpdateSeen;
-    uint32_t diagClipboardCapsFlags;
-    unsigned diagServerCutTextCount;
-    unsigned diagClipboardNotifyCount;
-    unsigned diagClipboardProvideCount;
+    /* 不变量 3（活 2，2026-12-14）：诊断计数器只在事件循环线程写、
+       UI 线程经 vnc_get_extended_stats 读——跨线程，必须 atomic，
+       否则读侧会撕裂。relaxed 序足够：每个计数独立，无顺序依赖。 */
+    std::atomic<bool> diagClipboardCapsReceived;
+    std::atomic<bool> diagClipboardFirstUpdateSeen;
+    std::atomic<uint32_t> diagClipboardCapsFlags;
+    std::atomic<unsigned> diagServerCutTextCount;
+    std::atomic<unsigned> diagClipboardNotifyCount;
+    std::atomic<unsigned> diagClipboardProvideCount;
 
   private:
     bool audioRequested;

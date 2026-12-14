@@ -493,6 +493,27 @@ VNC_API void vnc_get_extended_stats(VncSession* s, unsigned* rttMs,
   }
 }
 
+/* 活 2（2026-12-14）：剪贴板接收诊断计数查询口。
+   ⚠ C ABI 按位置读：新字段只许追加在参数表末尾，不许插中间——
+   否则旧托管侧二进制读到错位数据。 */
+VNC_API void vnc_get_clipboard_reception(VncSession* s,
+                                         unsigned* serverCutTextCount,
+                                         unsigned* notifyCount,
+                                         unsigned* provideCount,
+                                         unsigned* capsReceived)
+{
+  try {
+    if (s == nullptr)
+      return;
+    const VncSession::Stats stats = s->copyStats();
+    if (serverCutTextCount != nullptr) *serverCutTextCount = stats.clipServerCutText;
+    if (notifyCount != nullptr) *notifyCount = stats.clipNotify;
+    if (provideCount != nullptr) *provideCount = stats.clipProvide;
+    if (capsReceived != nullptr) *capsReceived = stats.clipCaps;
+  } catch (...) {
+  }
+}
+
 VNC_API int vnc_rtt_measured(VncSession* s)
 {
   try {

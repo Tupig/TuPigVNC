@@ -1509,6 +1509,12 @@ VncSession::Stats VncSession::copyStats() const
   stats.droppedFrames = droppedFrames_.load(std::memory_order_relaxed);
   stats.rttUnsupported = rttUnsupported_.load(std::memory_order_relaxed) ? 1u : 0u;
   stats.rttMeasured = rttMeasured_.load(std::memory_order_relaxed) ? 1u : 0u;
+  /* 剪贴板接收诊断计数（活 2）：诊断计数器在基类 CConnection（本类即其
+     子类）里，protected，事件循环线程写、此处读——atomic relaxed 快照。 */
+  stats.clipServerCutText = diagServerCutTextCount.load(std::memory_order_relaxed);
+  stats.clipNotify = diagClipboardNotifyCount.load(std::memory_order_relaxed);
+  stats.clipProvide = diagClipboardProvideCount.load(std::memory_order_relaxed);
+  stats.clipCaps = diagClipboardCapsReceived.load(std::memory_order_relaxed) ? 1u : 0u;
   return stats;
 }
 

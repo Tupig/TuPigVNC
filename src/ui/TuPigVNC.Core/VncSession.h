@@ -151,6 +151,14 @@ public:
     unsigned droppedFrames;  /* 应用层跳过的帧数（脏矩形过大时的整帧重画不算丢） */
     unsigned rttUnsupported; /* 1 = 服务器不回 fence，测不出延迟 */
     unsigned rttMeasured;    /* 1 = 至少成功测到过一次 RTT（0ms 也算测到） */
+    /* 活 2（2026-12-14）：剪贴板接收诊断计数（来自 CConnection 的
+       atomic 计数器，事件循环线程写、这里跨线程读——atomic 快照）。
+       「未收到」判据=四个全 0（大脑审核②：只看 ServerCutText 会把
+       扩展消息漏掉）。 */
+    unsigned clipServerCutText; /* 传统 ServerCutText 条数 */
+    unsigned clipNotify;        /* 扩展 clipboardNotify 条数 */
+    unsigned clipProvide;       /* 扩展 clipboardProvide 条数 */
+    unsigned clipCaps;          /* 服务器通告扩展能力的次数（0/1） */
   };
   Stats copyStats() const;
 

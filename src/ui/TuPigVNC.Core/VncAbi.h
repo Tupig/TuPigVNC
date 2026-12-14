@@ -264,6 +264,15 @@ VNC_API void vnc_get_extended_stats(VncSession* s, unsigned* rttMs,
                                     unsigned* droppedFrames,
                                     unsigned* rttUnsupported);
 
+/* 剪贴板接收诊断计数（活 2，2026-12-14）。
+   「未收到」判据 = 四个全 0。C ABI 参数按位置读，只许末尾追加。
+   旧核心没有这个符号时，C# 侧须有 EntryPointNotFoundException 兜底。 */
+VNC_API void vnc_get_clipboard_reception(VncSession* s,
+                                         unsigned* serverCutTextCount,
+                                         unsigned* notifyCount,
+                                         unsigned* provideCount,
+                                         unsigned* capsReceived);
+
 /* 是否至少成功测到过一次 RTT。
    必须单独查询：本地/局域网连接 RTT 取整为 0ms 是合法的，
    用 rttMs > 0 判断「测到没」会让 UI 永远停在「测量中…」。

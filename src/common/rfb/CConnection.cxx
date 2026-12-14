@@ -765,7 +765,8 @@ void CConnection::serverCutText(const char* str)
 
   ++diagServerCutTextCount;
   vlog.debug("剪贴板诊断: 收到传统 ServerCutText（%llu 字节，累计 %u 条）",
-             (unsigned long long)strlen(str), diagServerCutTextCount);
+             (unsigned long long)strlen(str),
+             diagServerCutTextCount.load(std::memory_order_relaxed));
 
   handleClipboardAnnounce(true);
 }
@@ -852,7 +853,7 @@ void CConnection::clipboardNotify(uint32_t flags)
 
   ++diagClipboardNotifyCount;
   vlog.debug("剪贴板诊断: 收到扩展 clipboardNotify flags=0x%08x（累计 %u 条）",
-             flags, diagClipboardNotifyCount);
+             flags, diagClipboardNotifyCount.load(std::memory_order_relaxed));
 
   if (flags & rfb::clipboardUTF8) {
     hasLocalClipboard = false;
@@ -880,7 +881,8 @@ void CConnection::clipboardProvide(uint32_t flags,
   hasRemoteClipboard = true;
   ++diagClipboardProvideCount;
   vlog.debug("clipboardProvide: 收到远端剪贴板 %llu 字节（累计 %u 条）",
-             (unsigned long long)lengths[0], diagClipboardProvideCount);
+             (unsigned long long)lengths[0],
+             diagClipboardProvideCount.load(std::memory_order_relaxed));
 
   // FIXME: 大概该校验一下这份数据是不是真的被请求过
   handleClipboardData(serverClipboard.c_str());
@@ -901,11 +903,13 @@ void CConnection::diagLogClipboardCapabilities(const char* when)
      诊断日志本身写进 vlog 没法断言，而「什么算没收到」「怎么措辞」
      才是会出错的地方，单独测得到。 */
   ClipboardDiag d;
-  d.capsReceived = diagClipboardCapsReceived;
-  d.capsFlags = diagClipboardCapsFlags;
-  d.serverCutTextCount = diagServerCutTextCount;
-  d.notifyCount = diagClipboardNotifyCount;
-  d.provideCount = diagClipboardProvideCount;
+  /* atomic → 普通类型快照：diagLog 本身在事件循环线程调用（close 前或
+     首帧检查点），读到的值与日志行天然一致；load 是撕裂安全的。 */
+  d.capsReceived = diagClipboardCapsReceived.load(std::memory_order_relaxed);
+  d.capsFlags = diagClipboardCapsFlags.load(std::memory_order_relaxed);
+  d.serverCutTextCount = diagServerCutTextCount.load(std::memory_order_relaxed);
+  d.notifyCount = diagClipboardNotifyCount.load(std::memory_order_relaxed);
+  d.provideCount = diagClipboardProvideCount.load(std::memory_order_relaxed);
 
   for (const std::string& line : rfb::formatClipboardCapabilities(d, when))
     vlog.info("%s", line.c_str());

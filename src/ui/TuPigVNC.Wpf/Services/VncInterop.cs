@@ -346,6 +346,11 @@ internal static class VncInterop
         out uint rttUnsupported);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_get_clipboard_reception(IntPtr s,
+        out uint serverCutTextCount, out uint notifyCount,
+        out uint provideCount, out uint capsReceived);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern int vnc_rtt_measured(IntPtr s);
 
     /* 测试钩子：直接写入 RTT 统计（只给回归测试用）。 */
@@ -931,6 +936,31 @@ internal sealed class VncSession : IDisposable
                 VncInterop.vnc_get_extended_stats(handle, out uint rttMs,
                     out uint frameGapMs, out uint droppedFrames, out uint rttUnsupported);
                 return (rttMs, frameGapMs, droppedFrames, rttUnsupported != 0);
+            }
+            catch (EntryPointNotFoundException) { return (0, 0, 0, false); }
+            catch (DllNotFoundException) { return (0, 0, 0, false); }
+        }
+        finally { Unpin(); }
+    }
+
+    /// <summary>
+    /// 剪贴板接收诊断计数（活 2，2026-12-14）。
+    /// 「未收到服务器任何剪贴板消息」判据 = 四个计数全 0。
+    /// 旧核心没有这个符号时退回全 0（同 GetExtendedStats 兜底写法——
+    /// 老核心+新前端组合下显示「未收到」是诚实降级，不崩溃）。
+    /// </summary>
+    public (uint ServerCutTextCount, uint NotifyCount, uint ProvideCount, bool CapsReceived)
+        GetClipboardReception()
+    {
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return (0, 0, 0, false);
+        try
+        {
+            try
+            {
+                VncInterop.vnc_get_clipboard_reception(handle, out uint sct,
+                    out uint notify, out uint provide, out uint caps);
+                return (sct, notify, provide, caps != 0);
             }
             catch (EntryPointNotFoundException) { return (0, 0, 0, false); }
             catch (DllNotFoundException) { return (0, 0, 0, false); }
