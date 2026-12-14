@@ -98,6 +98,44 @@ internal static class RfbErrorText
     }
 
     /// <summary>
+    /// Socket 层连接失败的翻译（带 host:port 上下文）。
+    ///
+    /// 为什么单独一层：Localize 的兜底会把认不出的原文（Winsock 中文系统
+    /// 消息，如「由于目标计算机积极拒绝，无法连接」）原样透出——用户看到
+    /// 「积极拒绝」既不知道错误码、不知道连的是哪台哪个端口、还以为
+    /// 「是对方机器的错」。这里按错误码给出可操作的中文提示。
+    ///
+    /// 匹配方式：中文系统的原文是中文（「积极拒绝」），英文环境是
+    /// 「Connection refused」——两种都要能命中。
+    /// </summary>
+    public static string LocalizeSocketError(string? message, string host, int port)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return "连接失败。";
+        string where = $"{host}:{port}";
+
+        // 10061 WSAECONNREFUSED：端口上没有服务监听 / 被防火墙拦。
+        if (Contains(message, "拒绝")
+            || Contains(message, "refused"))
+            return $"连接被拒绝（错误 10061）：{where} 上没有服务在监听，或被防火墙拦截。"
+                 + "请确认端口号对不对、对方 VNC 服务有没有开。";
+
+        // 10054 WSAECONNRESET：有服务但被强制断开——可能不是 VNC 服务。
+        if (Contains(message, "重置") || Contains(message, "reset")
+            || Contains(message, "aborted"))
+            return $"连接被重置（错误 10054）：{where} 上有服务但连接被强制断开，"
+                 + "可能不是 VNC 服务。请确认端口正确。";
+
+        // 10060 WSAETIMEDOUT / 10065 WSAEHOSTUNREACH。
+        if (Contains(message, "超时") || Contains(message, "timed out"))
+            return $"连接超时（错误 10060）：{where} 没有应答。请确认地址可达、端口正确。";
+        if (Contains(message, "不可达") || Contains(message, "unreachable"))
+            return $"主机不可达（错误 10065）：{host} 连不上。请确认地址是否正确、网络是否通。";
+
+        // 其余交给 Localize（含兜底透出）。
+        return Localize(message);
+    }
+
+    /// <summary>
     /// 这条错误是不是「服务器拒绝了凭据」。
     ///
     /// 为什么单独抽出来：调用方拿到认证失败后要做的**不只是**显示提示——

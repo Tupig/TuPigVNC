@@ -470,7 +470,8 @@ public partial class MainWindow : Window
         if (error is not null)
         {
             tunnel.Dispose();
-            ShowError(error);
+            // 隧道失败同样要说清目标地址端口（大脑审核④：不只改主连接路径）
+            ShowError($"隧道到 {host}:{port} 建立失败：{RfbErrorText.LocalizeSocketError(error, host, port)}");
             return;
         }
 
@@ -515,11 +516,40 @@ public partial class MainWindow : Window
         int gen = ReadConnectionState().Generation + 1;
         PublishConnectionState(gen, ReadConnectionState().Cancellation);
         string server = ServerInput.Text.Trim();
+        // 不变量（可判定）：连接使用的端口 = 地址框含 :port 时取地址框端口
+        // （并回填端口框显示）；否则取端口框数值；端口框留空或非法时按 5900
+        // 处理。任何路径产出的端口必须落在 [1,65535]。
+        // 老写法不破：host:1 仍 = 5901（TigerVNC 显示器简写）；[::1] 走同一
+        // TryParseConnectionAddress；历史/凭据存的地址串原样不动。
         if (!HistoryStore.TryParseConnectionAddress(server, out string host, out int port))
         {
             ShowError("请输入有效地址，例如 192.168.1.20、host:1 或 [::1]::5900；端口范围为 1–65535。");
             ServerInput.Focus();
             return;
+        }
+        // 端口框校验先于分支：不管地址框带不带端口，用户填了非法值都必须
+        // 被告知（大脑审核②：地址框带端口时端口框非法值不能被绕过）。
+        string portText = PortInput.Text.Trim();
+        int requested = 0;
+        if (portText.Length > 0 &&
+            (!int.TryParse(portText, out requested) || requested < 1 || requested > 65535))
+        {
+            ShowError($"端口「{portText}」无效：范围为 1–65535，留空按 5900 处理。");
+            PortInput.Focus();
+            return;
+        }
+        // 地址框带端口 → 用 TryParseConnectionAddress 已解析出的 port，
+        // 回填端口框显示「实际会连的端口」（host:1 → 显示 5901，不是字面 1）；
+        // 地址框不带端口 → 用端口框值（空按 5900）。
+        bool addressHasPort = TryExtractExplicitPort(server, out _);
+        if (addressHasPort)
+        {
+            if (portText != port.ToString())
+                PortInput.Text = port.ToString();
+        }
+        else if (portText.Length > 0 && requested != port)
+        {
+            port = requested;
         }
 
         // 在开始异步连接前保存一份，设置改动不会影响正在连接或已打开的会话。
@@ -619,7 +649,8 @@ public partial class MainWindow : Window
                         cancellation.Token.ThrowIfCancellationRequested();
                         if (result != VncConnectResult.Ok)
                             throw new IOException(
-                                $"连接失败（{result.Describe()}）：{RfbErrorText.Localize(error)}");
+                                $"连接 {host}:{port} 失败（{result.Describe()}）："
+                                + RfbErrorText.LocalizeSocketError(error, host, port));
                         // 这三个 setter 同步写成员（只置 encodingChange 标志），
                         // 真正的 SetEncodings 在事件循环第一次 updateEncodings()
                         // 时发出。必须在 Connect 之后、StartLoop 之前设——之后再设
@@ -1256,6 +1287,52 @@ public partial class MainWindow : Window
     {
         if (ServerPlaceholder is null) return;
         ServerPlaceholder.Visibility = ServerInput.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        // 地址框带端口时，端口框即时回显（用户能看到实际用的端口）。
+        if (PortInput is not null && TryExtractExplicitPort(ServerInput.Text.Trim(), out int p))
+            PortInput.Text = p.ToString();
+    }
+
+    /// <summary>
+    /// 判断地址串是否显式带了端口（host:port / [::1]:port / host::5900）。
+    /// 只判断「有没有」，取值仍走 TryParseConnectionAddress（单一解析来源，
+    /// 不写第二套——两侧解析不一致正是这次要修的病根）。
+    /// 注意：调用方（Connect_Click）必须已经用 TryParseConnectionAddress
+    /// 解析过 port——本方法不再解析，避免与实际连接端口不一致。
+    /// </summary>
+    private static bool TryExtractExplicitPort(string input, out int port)
+    {
+        port = 0;
+        if (!HistoryStore.TryParseConnectionAddress(input, out _, out int parsed))
+            return false;
+        // 无端口时 TryParseConnectionAddress 返回 BasePort——区分
+        // 「显式 5900」和「缺省 5900」：显式带冒号才算带端口。
+        int colon = input.LastIndexOf(':');
+        if (colon < 0) return false;
+        // [::1] 无端口时 lastColon 是 IPv6 分隔符——要求冒号后面全是数字
+        string tail = input[(colon + 1)..].Trim();
+        if (tail.Length == 0 || !tail.All(char.IsAsciiDigit)) return false;
+        port = parsed;
+        return true;
+    }
+
+    private void PortInput_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (PortHint is null) return;
+        string t = PortInput.Text.Trim();
+        if (t.Length == 0)
+        {
+            PortHint.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (!int.TryParse(t, out int v) || v < 1 || v > 65535)
+        {
+            PortHint.Text = "1–65535";
+            PortHint.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            PortHint.Visibility = Visibility.Collapsed;
+        }
     }
     private void SetStatus(string text, string brush)
     { StatusText.Text = text; StatusLight.Fill = (Brush)FindResource(brush); }

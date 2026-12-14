@@ -149,12 +149,21 @@
             <Border x:Name="AddressBarRow" Grid.Row="1" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,0,0,1" Padding="12">
                 <StackPanel>
                     <Grid x:Name="AddressRow">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <Grid>
                             <TextBox x:Name="ServerInput" Style="{StaticResource DarkTextBox}" MinWidth="160" AutomationProperties.Name="服务器地址" KeyDown="ServerInput_KeyDown" TextChanged="ServerInput_TextChanged"/>
                             <TextBlock x:Name="ServerPlaceholder" Text="主机地址或 IP" Foreground="{StaticResource Text3Brush}" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0"/>
                         </Grid>
-                        <Button x:Name="ConnectButton" Grid.Column="1" Style="{StaticResource AccentButton}" Margin="8,0,0,0" Padding="18,0" Click="Connect_Click"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0">
+                            <TextBlock Text="端口" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource Text2Brush}"/>
+                            <TextBox x:Name="PortInput" Width="76" Style="{StaticResource DarkTextBox}"
+                                     AutomationProperties.Name="端口"
+                                     ToolTip="VNC 默认端口 5900；留空按 5900 处理"
+                                     MaxLength="5" TextChanged="PortInput_TextChanged"/>
+                            <TextBlock x:Name="PortHint" Visibility="Collapsed" VerticalAlignment="Center"
+                                       Margin="6,0,0,0" FontSize="12" Foreground="{StaticResource ErrBrush}"/>
+                        </StackPanel>
+                        <Button x:Name="ConnectButton" Grid.Column="2" Style="{StaticResource AccentButton}" Margin="8,0,0,0" Padding="18,0" Click="Connect_Click"/>
                     </Grid>
                     <TextBlock x:Name="ErrorText" Visibility="Collapsed" Margin="0,7,0,0" TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource ErrBrush}" AutomationProperties.LiveSetting="Assertive"/>
                     <StackPanel x:Name="AuthPanel" Visibility="Collapsed" Margin="0,12,0,0">
