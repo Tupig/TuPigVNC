@@ -330,15 +330,25 @@ void network::getHostAndPort(const char* hi, std::string* host,
     if (portStart[0] != ':')
       throw std::runtime_error(_("指定的端口无效"));
 
+    // 不变量（可判定）：getHostAndPort 对任何输入产出的端口必须
+    // ∈ [1,65535]；溢出（strtol 置 ERANGE 且返回 LONG_MAX 不报错）、
+    // 负数、超范围的端口一律抛「指定的端口无效」，绝不静默回绕。
+    // （与托管侧 HistoryStore.TryParseHostPort 同一规则。）
+    // errno 必须在 strtol 之前清零——否则拿到上一次调用的残留值误判溢出。
+    errno = 0;
     if (portStart[1] != ':')
       *port = strtol(portStart + 1, &end, 10);
     else
       *port = strtol(portStart + 2, &end, 10);
     if (*end != '\0' && ! isAllSpace(end))
       throw std::runtime_error(_("指定的端口无效"));
+    if (errno == ERANGE || *port <= 0 || *port > 65535)
+      throw std::runtime_error(_("指定的端口无效"));
 
     if ((portStart[1] != ':') && (*port < 100))
       *port += basePort;
+    if (*port > 65535)
+      throw std::runtime_error(_("指定的端口无效"));
   }
 }
 
