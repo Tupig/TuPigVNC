@@ -31,6 +31,7 @@
 #include <core/i18n.h>
 #include <core/string.h>
 
+#include <rfb/ClipboardDiag.h>
 #include <rfb/Exception.h>
 #include <rfb/clipboardTypes.h>
 #include <rfb/fenceTypes.h>
@@ -85,6 +86,9 @@ CConnection::CConnection()
     forceNonincremental(true),
     framebuffer(nullptr), decoder(this),
     hasRemoteClipboard(false), hasLocalClipboard(false),
+    diagClipboardCapsReceived(false), diagClipboardFirstUpdateSeen(false),
+    diagClipboardCapsFlags(0), diagServerCutTextCount(0),
+    diagClipboardNotifyCount(0), diagClipboardProvideCount(0),
     audioRequested(false)
 {
 }
@@ -197,6 +201,15 @@ void CConnection::initialiseProtocol()
   hasLocalClipboard = false;
   unsolicitedClipboardAttempt = false;
   serverClipboard.clear();
+
+  /* 诊断计数也属于「当前这次连接」（见 CConnection.h 不变量 1）：
+     重连不清零，第二次会话的汇总会把第一次的计数混进去。 */
+  diagClipboardCapsReceived = false;
+  diagClipboardFirstUpdateSeen = false;
+  diagClipboardCapsFlags = 0;
+  diagServerCutTextCount = 0;
+  diagClipboardNotifyCount = 0;
+  diagClipboardProvideCount = 0;
 }
 
 bool CConnection::processMsg()
@@ -446,6 +459,15 @@ void CConnection::securityCompleted()
 
 void CConnection::close()
 {
+  /* 断开时再打一条最终汇总，兜住「连了很久、一个剪贴板消息都没有」
+     的情况——这类会话恰恰是排查时最需要证据的。
+     幂等保护（CConnection.h 不变量 2）：~CConnection() 与
+     VncSession::~VncSession() 都会调 close()，第二次进来不得再打。 */
+  if (diagClipboardFirstUpdateSeen) {
+    diagLogClipboardCapabilities("连接断开时");
+    diagClipboardFirstUpdateSeen = false;  // 打过即清，保证至多一次
+  }
+
   state_ = RFBSTATE_CLOSING;
 
   /*
@@ -664,6 +686,13 @@ void CConnection::framebufferUpdateEnd()
     }
 
     firstUpdate = false;
+
+    /* 此刻能力协商已完成（SetEncodings 早发过、服务器该通告的
+       能力伪编码也都在第一次更新里到了）。打一条剪贴板能力汇总，
+       把「什么没收到」也记下来——否则「Mac 剪贴板不通」这类问题
+       只能靠猜。 */
+    diagClipboardFirstUpdateSeen = true;
+    diagLogClipboardCapabilities("首次画面更新后");
   }
 
   // 服务端发一个带那个伪编码的矩形，就是在告诉我们它能发音频，
@@ -734,6 +763,10 @@ void CConnection::serverCutText(const char* str)
   serverClipboard = str;
   hasRemoteClipboard = true;
 
+  ++diagServerCutTextCount;
+  vlog.debug("剪贴板诊断: 收到传统 ServerCutText（%llu 字节，累计 %u 条）",
+             (unsigned long long)strlen(str), diagServerCutTextCount);
+
   handleClipboardAnnounce(true);
 }
 
@@ -747,6 +780,8 @@ void CConnection::clipboardCaps(uint32_t flags, const uint32_t* lengths)
   int i;
   uint32_t sizes[] = { 0 };
 
+  diagClipboardCapsReceived = true;
+  diagClipboardCapsFlags = flags;
   vlog.debug("Got server clipboard capabilities: flags=0x%08x", flags);
   for (i = 0;i < 16;i++) {
     if (flags & (1 << i)) {
@@ -815,6 +850,10 @@ void CConnection::clipboardNotify(uint32_t flags)
 {
   hasRemoteClipboard = false;
 
+  ++diagClipboardNotifyCount;
+  vlog.debug("剪贴板诊断: 收到扩展 clipboardNotify flags=0x%08x（累计 %u 条）",
+             flags, diagClipboardNotifyCount);
+
   if (flags & rfb::clipboardUTF8) {
     hasLocalClipboard = false;
     handleClipboardAnnounce(true);
@@ -839,8 +878,9 @@ void CConnection::clipboardProvide(uint32_t flags,
   }
   serverClipboard = core::convertLF((const char*)data[0], lengths[0]);
   hasRemoteClipboard = true;
-  vlog.debug("clipboardProvide: 收到远端剪贴板 %llu 字节",
-             (unsigned long long)lengths[0]);
+  ++diagClipboardProvideCount;
+  vlog.debug("clipboardProvide: 收到远端剪贴板 %llu 字节（累计 %u 条）",
+             (unsigned long long)lengths[0], diagClipboardProvideCount);
 
   // FIXME: 大概该校验一下这份数据是不是真的被请求过
   handleClipboardData(serverClipboard.c_str());
@@ -853,6 +893,22 @@ void CConnection::initDone()
 void CConnection::resizeFramebuffer()
 {
   assert(false);
+}
+
+void CConnection::diagLogClipboardCapabilities(const char* when)
+{
+  /* 格式化逻辑抽在 rfb/ClipboardDiag.h 里（header-only 纯函数）——
+     诊断日志本身写进 vlog 没法断言，而「什么算没收到」「怎么措辞」
+     才是会出错的地方，单独测得到。 */
+  ClipboardDiag d;
+  d.capsReceived = diagClipboardCapsReceived;
+  d.capsFlags = diagClipboardCapsFlags;
+  d.serverCutTextCount = diagServerCutTextCount;
+  d.notifyCount = diagClipboardNotifyCount;
+  d.provideCount = diagClipboardProvideCount;
+
+  for (const std::string& line : rfb::formatClipboardCapabilities(d, when))
+    vlog.info("%s", line.c_str());
 }
 
 void CConnection::handleClipboardRequest()

@@ -26,6 +26,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 #include <core/Configuration.h>
 
@@ -224,6 +225,17 @@ namespace rfb {
 
     void clipboardCaps(uint32_t flags,
                        const uint32_t* lengths) override;
+
+    /*
+     * 打一条剪贴板能力诊断汇总（**只记日志，不改行为**）。
+     * `when` 说明是哪个时机打的（首次更新后 / 断开时）。
+     *
+     * 格式化逻辑在 rfb/ClipboardDiag.h（header-only 纯函数）——
+     * 那边可测，且不用把 nettle/gmp 拖进测试。
+     */
+    void diagLogClipboardCapabilities(const char* when);
+
+  protected:
     void clipboardRequest(uint32_t flags) override;
     void clipboardPeek() override;
     void clipboardNotify(uint32_t flags) override;
@@ -337,6 +349,40 @@ namespace rfb {
     bool hasLocalClipboard;
     bool unsolicitedClipboardAttempt;
 
+    /*
+     * 剪贴板能力诊断（**只记日志，不改行为**）。
+     *
+     * 为什么需要：macOS 屏幕共享这类服务器**一个剪贴板消息都不发**，
+     * 而现有日志只记「收到了什么」，不记「什么没收到」——排查时只能靠猜
+     * （交付表那条「Mac 剪贴板不通、根因未定位」就是这么挂着的）。
+     *
+     * 这里记几件否定性证据：
+     *   · 服务器到底通告没通告扩展剪贴板能力（clipboardCaps）
+     *   · 收到过几条传统 ServerCutText / 扩展 clipboardNotify / clipboardProvide
+     *   · 第一次画面更新后（此时能力协商早已完成）打一条汇总
+     *   · 断开时（close）再打一条最终汇总，兜住「连了很久都没有任何剪贴板消息」
+     *
+     * ⚠️ 这些只是计数，**不参与任何分支判断**。
+     *
+     * 不变量 1：这些计数只描述**当前这一次连接**——对任意一次
+     *   initialiseProtocol() 之后的会话，所有 diag 计数必须从 0 开始；
+     *   重连不清零则第二次会话的诊断汇总混入第一次的计数，日志误导排查。
+     * 不变量 2：close() 幂等——对同一个对象无论调多少次 close()，
+     *   「连接断开时」汇总**至多打一次**（~CConnection 与
+     *   VncSession::~VncSession 都会调 close，重复打是日志噪音）。
+     */
+  protected:
+    /* protected 而非 private：不变量属性测试（tmp/tests/unit/
+       cconnection-diag.cxx）需要置位/读回这些计数器；它们本来就是
+       「子类流程写入」的计数，不涉密封。 */
+    bool diagClipboardCapsReceived;
+    bool diagClipboardFirstUpdateSeen;
+    uint32_t diagClipboardCapsFlags;
+    unsigned diagServerCutTextCount;
+    unsigned diagClipboardNotifyCount;
+    unsigned diagClipboardProvideCount;
+
+  private:
     bool audioRequested;
 
     struct DownKey {
