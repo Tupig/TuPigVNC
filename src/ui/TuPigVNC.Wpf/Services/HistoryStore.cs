@@ -575,48 +575,22 @@ internal sealed class HistoryStore
 
     /// <summary>
     /// 状态目录：应用根目录下的 User\（可写则用），否则 %LOCALAPPDATA%\TuPigVNC。
-    /// 应用根目录由 <see cref="AppPaths"/> 解析——安装后 exe 在 bin\，
-    /// 会正确落到 {app}\User 而不是 bin\User。
+    ///
+    /// 解析（试写探测 + 回退）统一交给 <see cref="UserDataDir"/>：
+    /// <see cref="CredentialStore"/> 也用同一份。以前这里各写一份，导致
+    /// 「连接历史能存、记住密码存不了」——同一台机器上两个功能行为不一致。
+    ///
+    /// 旧版本曾把数据写到 <c>{app}\bin\User</c>（AppPaths 修复前），
+    /// 升级后要把它并回 <c>{app}\User</c>，否则用户的连接历史「丢了」——
+    /// 其实只是还在旧位置。**只在安装目录（非回退）时做**：
+    /// 回退到 LocalAppData 时根本没有 bin 层级，搬它纯属白跑。
     /// </summary>
     private static string ResolveStateDir()
     {
-        try
-        {
-            string userDir = AppPaths.UserDir;
-            Directory.CreateDirectory(userDir);
-
-            // 旧版本曾把数据写到 {app}\bin\User（AppPaths 修复前）。
-            // 升级后要把它并回 {app}\User，否则用户的连接历史「丢了」——
-            // 其实只是还在旧位置。只搬历史文件，不覆盖已有数据。
+        string userDir = UserDataDir.Resolved;
+        if (!UserDataDir.IsFallback)
             MigrateLegacyBinUser(userDir);
-
-            // 探针用唯一名字：多实例同时启动时不会互相删掉对方刚建的文件，
-            // 否则其中一个会误判「目录不可写」而把历史写到另一个位置。
-            string probe = Path.Combine(userDir, ".write_probe_" + Guid.NewGuid().ToString("N"));
-            try
-            {
-                File.WriteAllText(probe, "");
-            }
-            finally
-            {
-                // 必须把 UnauthorizedAccessException 一起接住：权限不足时
-                // File.Delete 抛的是它，不是 IOException。漏掉的话异常
-                // 会从 finally 冒出去被外层 catch 接住 → 把「可写目录」
-                // 误判成「不可写」回退 LocalAppData，同时探针文件永久
-                // 残留在安装目录里越积越多。
-                try { File.Delete(probe); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
-            return userDir;
-        }
-        catch
-        {
-            // 安装目录不可写，回退到用户本地应用数据
-        }
-
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return Path.Combine(local, "TuPigVNC");
+        return userDir;
     }
 
     /// <summary>

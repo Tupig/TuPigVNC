@@ -121,19 +121,21 @@ internal static class CredentialStore
     private sealed record Record(string Server, string Username, string Password);
 
     /// <summary>
-    /// 凭据文件路径：和 <c>history.json</c> 一样放在安装目录的
-    /// <c>User\</c> 下（安装目录不可写时才回退到 %LOCALAPPDATA%）。
+    /// 凭据文件路径：和 <c>history.json</c> 一样放在用户数据目录的
+    /// <c>User\</c> 下（安装目录不可写时回退到 %LOCALAPPDATA%\TuPigVNC）。
     ///
-    /// 为什么必须和历史记录放一起：以前这里硬编码 <c>%LOCALAPPDATA%</c>，
-    /// 而 <see cref="HistoryStore"/> 用的是 <see cref="AppPaths.UserDir"/>。
-    /// 后果是安装目录整个搬走（绿色版、换盘）时，连接历史跟着走、记住的
-    /// 密码却不跟——用户换个位置就得重输所有密码，卸载时也要记着清两处。
-    /// 目录归属应该只有 <see cref="AppPaths"/> 一处事实来源。
+    /// 为什么不能直接写 <c>AppPaths.UserDir</c>：那是**安装目录**，装在
+    /// <c>C:\Program Files\</c> 且当前用户没有管理员权限时根本不可写。
+    /// 以前这里写死它、<see cref="HistoryStore"/> 却会回退，结果是
+    /// 「连接历史能存、记住密码必然失败」，而且用户看不到任何提示。
+    ///
+    /// 现在两边都走 <see cref="UserDataDir.Resolved"/>——**唯一一处实现**，
+    /// 行为天然一致。目录整个搬走（绿色版、换盘）时历史和密码一起跟。
     ///
     /// 安全性：<c>User\</c> 里的密码仍然是 DPAPI 密文（当前用户才能解），
     /// 所以「安装目录可能全局可读」不构成泄露——看不到明文，换用户也解不开。
     /// </summary>
-    public static string FilePath => Path.Combine(AppPaths.UserDir, FileName);
+    public static string FilePath => Path.Combine(UserDataDir.Resolved, FileName);
 
     /// <summary>迁移结果：调用方据此决定能不能安全创建/修改目标文件。</summary>
     private enum MigrationStatus
