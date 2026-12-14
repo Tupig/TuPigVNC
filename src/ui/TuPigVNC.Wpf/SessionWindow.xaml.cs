@@ -19,6 +19,22 @@ public partial class SessionWindow : Window
         new Dialogs.SftpDialog { Owner = this }.ShowDialog();
     }
 
+    /// <summary>
+    /// 手动发送剪贴板（活 2D）。三态禁用（大脑审核）：viewOnly / 关发送 /
+    /// 会话断开——前两个在按钮 IsEnabled 上，断开时整窗工具栏本就失效。
+    /// 点击反馈写状态栏：「已发送 N 字符」/「内容未变化，未重复发送」。
+    /// </summary>
+    private void SendClipboard_Click(object sender, RoutedEventArgs e)
+    {
+        string? feedback = _clipboard.SendClipboardNow();
+        StatusText.Text = feedback switch
+        {
+            null => "剪贴板里没有可发送的文本。",
+            "" => "内容与上次发送相同，未重复发送。",
+            _ => feedback,
+        };
+    }
+
     private readonly VncSession _session;
     private readonly bool _viewOnly;
 
@@ -141,6 +157,10 @@ public partial class SessionWindow : Window
         _viewOnly = viewOnly;
         _macShortcuts = macShortcuts;
         FileTransferButton.Visibility = viewOnly ? Visibility.Collapsed : Visibility.Visible;
+        // 活 2 三态禁用①：viewOnly 时「发送剪贴板」无意义（与自动同步的
+        // viewOnly 拦截一致）；「关发送」态在 Start 后由 ClipboardBridge
+        // 能力决定——桥构造于本窗口之后，在 OnLoaded 查 send 开关再禁。
+        SendClipboardButton.Visibility = viewOnly ? Visibility.Collapsed : Visibility.Visible;
         _alwaysCursor = alwaysCursor;
         _displayMode = displayMode;
         _selectedMonitors = selectedMonitors ?? Array.Empty<int>();
@@ -163,6 +183,10 @@ public partial class SessionWindow : Window
         }
         _clipboard = new ClipboardBridge(session, viewOnly, acceptClipboard, sendClipboard, Dispatcher);
         _clipboard.UnsupportedLocalContent += message => StatusText.Text = message;
+        // 活 2 三态禁用②：用户在设置里关了「发送剪贴板」→ 按钮禁用（不是
+        // 隐藏——让用户知道功能存在、是被自己关的）。
+        if (!sendClipboard)
+            SendClipboardButton.IsEnabled = false;
         // 鼠标限速：按键变化立即发，纯移动按 PointerEventInterval 合并。
         // 录制挂在「实际发送」这条路径上而不是 MouseMove 上：MouseMove 的
         // 频率是鼠标回报率（1000Hz 很常见），录制它会让录像体积膨胀约
@@ -520,6 +544,28 @@ public partial class SessionWindow : Window
     }
 
     /// <summary>
+    /// 剪贴板同步状态（活 2C）。判据=核心四类计数（ServerCutText/Notify/
+    /// Provide/Caps）：全 0=没收到任何消息；有=收到了。
+    /// 措辞纪律：只陈述观察，不说「服务器不支持」。
+    /// 「收到≠落地」的区分：_clipboard.SkippedPushWhileBlurred 提供发送侧
+    /// 提示；接收侧「收到但未落地」需 ClipboardBridge 暴露，本版先报
+    /// 「已收到」，未落地细分待下一批（不猜）。
+    /// </summary>
+    private void RefreshClipboardStatus()
+    {
+        var (sct, notify, provide, caps) = _session.GetClipboardReception();
+        string text =
+            (sct + notify + provide) > 0u
+                ? $"已收到远端内容（传统 {sct} / 通知 {notify} / 数据 {provide}）"
+                : caps
+                    ? "服务器通告了剪贴板能力，尚未收到内容"
+                    : "截至本次检查未收到服务器的剪贴板消息";
+        if (_clipboard.SkippedPushWhileBlurred)
+            text += "；本机复制这次没发过去（会话窗口当时不在前台，可点「发送剪贴板」补发）";
+        StatsClipboard.Text = text;
+    }
+
+    /// <summary>
     /// 刷新网络统计。算法对照原版 CConn 的每秒采样：
     /// 帧率 = 一秒内的更新数；带宽 = 一秒内新增字节数 × 8；
     /// 像素率直接给累计值。计数器可能回退（重连后归零），
@@ -619,6 +665,9 @@ public partial class SessionWindow : Window
                 StatsDropped.Text = $"{lossPct:0.0}% ({ext.DroppedFrames})";
                 StatsResolution.Text = $"{_frameWidth} × {_frameHeight}";
                 StatsTotal.Text = $"{now.Bytes / 1024.0 / 1024.0:0.0} MB · {mps:0.00} Mpx/s";
+
+                // 活 2：剪贴板同步状态（三分支，措辞守「未收到≠不支持」）。
+                RefreshClipboardStatus();
             }
 
             // 带宽趋势每秒采一个点，和浮层展开与否无关。放在展开判断

@@ -172,6 +172,12 @@
      </Button>
      <Button x:Name="FileTransferButton" Click="FileTransfer_Click" Style="{StaticResource SessionToolButton}"
       Content="传文件" ToolTip="通过 SSH 上传或下载单个文件" AutomationProperties.Name="SSH 文件传输"/>
+     <!-- 活 2（2026-12-14）：手动发送剪贴板。会话窗口不在前台时自动同步
+          会跳过（隐私保护，不削弱）——用户「在本机复制→来远端粘贴」必踩
+          静默丢弃；这个按钮是显式豁免：点了就无视焦点发当前剪贴板。 -->
+     <Button x:Name="SendClipboardButton" Click="SendClipboard_Click" Style="{StaticResource SessionToolButton}"
+      Content="发送剪贴板" ToolTip="把本机当前剪贴板内容发给远程（会话窗口不在前台复制的就用这个补发）"
+      AutomationProperties.Name="发送剪贴板到远程"/>
      <Button Click="Disconnect_Click" Style="{StaticResource SessionToolButton}" Foreground="{StaticResource ErrBrush}"
       Margin="0" ToolTip="关闭当前会话并返回连接窗口" AutomationProperties.Name="断开当前远程连接">
       <StackPanel Orientation="Horizontal">
@@ -286,6 +292,7 @@
          <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
          <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
          <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+         <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <TextBlock Text="帧率" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
@@ -317,6 +324,13 @@
         <TextBlock Grid.Row="6" Text="累计" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
         <TextBlock x:Name="StatsTotal" Grid.Row="6" Grid.Column="1" Text="—" FontSize="11"
                    FontFamily="Consolas" Foreground="#FF8A96A0" Margin="0,2"/>
+
+        <!-- 活 2（2026-12-14）：剪贴板同步状态。措辞只陈述观察
+             （「未收到」不说「不支持」——服务器可能稍后才发）。 -->
+        <TextBlock Grid.Row="7" Text="剪贴板" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock x:Name="StatsClipboard" Grid.Row="7" Grid.Column="1" Text="—" FontSize="11"
+                   Foreground="#FFE8E8E8" Margin="0,2" TextWrapping="Wrap"
+                   ToolTip="本次会话与远端之间剪贴板内容的实际收发情况"/>
 
         <!-- 带宽趋势波形：最近约 60 秒的 Mbps。
              值列是 Auto，所以这里给固定宽度——Stretch 在 Auto 列里会塌成 0，

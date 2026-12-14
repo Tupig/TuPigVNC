@@ -55,6 +55,22 @@ internal sealed class ClipboardBridge : IDisposable
     private readonly bool _systemClipboard;
     private WindowsClipboard.Ownership? _ownership;
     private bool _hasFocus = true;
+
+    /* 不变量（可判定，活 2）：本机剪贴板变化因「会话窗口不在前台」被跳过
+       时，此标志必须被置位且到下次成功推送前保持置位；任何其它跳过原因
+       （viewOnly/关发送/disposed）不得置位它。UI 用它提示「复制了但没发
+       过去」，静默丢弃=用户以为产品坏了（2026-12-14 猪哥实撞）。 */
+    private bool _skippedPushWhileBlurred;
+
+    /// <summary>失焦期间本机复制被跳过后置位；UI 读取并显示提示。
+    /// 成功推送或重置焦点状态后清零。只读诊断面。</summary>
+    internal bool SkippedPushWhileBlurred => _skippedPushWhileBlurred;
+
+    /// <summary>
+    /// 剪贴板同步状态报告（活 2，UI 状态栏消费）。
+    /// 措辞纪律：只陈述观察（「未收到」「已发出」），不说「不支持」。
+    /// </summary>
+    internal event Action<string>? ClipboardStatusReport;
     // Dispose 在 UI 线程写，OnRemoteAnnounce/OnRemoteRequest 在网络线程读。
     // volatile 保证读到最新值，省得最坏情况下多投递一次 BeginInvoke
     // （lambda 里还会再查一次，不会出错，但严格说是 data race）。
@@ -202,6 +218,7 @@ internal sealed class ClipboardBridge : IDisposable
         _hasFocus = focused;
         if (focused)
         {
+            _skippedPushWhileBlurred = false; // 回到前台：提示使命完成
             FlushOnActivate();
             return;
         }
@@ -295,37 +312,52 @@ internal sealed class ClipboardBridge : IDisposable
             // 排查「本机复制没发出去」：到底是哪个开关挡住了。
             RunLog.Debug($"剪贴板→远端 跳过：disposed={_disposed} viewOnly={_viewOnly} "
                 + $"send={_send} hasFocus={_hasFocus}");
+            // 活 2：只对「唯一原因=失焦」置提示标志——其它原因（viewOnly/
+            // 关发送/disposed）是用户自己关的，提示反而添乱。
+            if (!_disposed && !_viewOnly && _send && !_hasFocus)
+                _skippedPushWhileBlurred = true;
             return;
         }
+        PushLocalClipboardCore();
+    }
+
+    /// <summary>发送主体（活 2 抽出）：自动路径与手动路径共用。
+    /// 焦点检查在调用方——手动发送不受焦点限制。
+    /// 返回 true=真的发出去了（offer 建立并通告）；false=被任何闸门
+    /// 挡下（判重/防回环/空内容/序列变化）。手动发送的 UI 反馈以这个
+    /// 返回值为单一事实来源——判据不分叉（大脑审核②）。</summary>
+    private bool PushLocalClipboardCore()
+    {
         uint? sequence = _clipboardSequence?.Invoke();
-        if (_remoteWrite && (sequence is not > 0 || sequence == _remoteSequence)) return;
+        if (_remoteWrite && (sequence is not > 0 || sequence == _remoteSequence)) return false;
 
         string? text;
         try { text = _getText(); }
         catch (Exception ex)
         {
             RunLog.Warn($"剪贴板→远端 读取本机失败：{ex.GetType().Name}");
-            return;
+            return false;
         }
-        if (sequence is > 0 && _clipboardSequence?.Invoke() != sequence) return;
+        if (sequence is > 0 && _clipboardSequence?.Invoke() != sequence) return false;
         if (string.IsNullOrEmpty(text))
         {
             WithdrawLocalOffer();
             ReportUnsupportedLocalContent();
-            return;
+            return false;
         }
 
         // 比较与发送共用同一份 LF 文本。传统服务器不接受 CR。
         text = NormalizeLineEndings(text);
         if ((sequence is not > 0 || sequence == _remoteSequence) &&
-            _lastRemoteHash is { } hash && HashEquals(hash, text)) return;
-        if (_lastSentHash is { } sent && HashEquals(sent, text) && sequence == _offer?.Sequence) return;
+            _lastRemoteHash is { } hash && HashEquals(hash, text)) return false;
+        if (_lastSentHash is { } sent && HashEquals(sent, text) && sequence == _offer?.Sequence) return false;
 
         _offer = new ClipboardOffer(text, sequence);
         _lastSentHash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
         RunLog.Debug($"剪贴板→远端 通告 {text.Length} 字符");
         // 原生层按对端能力选择 Notify 或触发本地请求回调（旧式文本）。
         _session.AnnounceClipboard(true);
+        return true;
     }
 
     private void ReportUnsupportedLocalContent()
@@ -340,6 +372,30 @@ internal sealed class ClipboardBridge : IDisposable
                 report("此会话不支持直接粘贴图片，可先保存为文件，再用「传文件」。");
         }
         catch (COMException) { /* 剪贴板被占用，不影响会话。 */ }
+    }
+
+    /// <summary>
+    /// 手动发送本机剪贴板到远端（活 2D，2026-12-14）。
+    ///
+    /// 不变量（可判定）：手动发送不受 _hasFocus 限制——只要 !_disposed &amp;&amp;
+    /// !_viewOnly &amp;&amp; _send 就执行与自动同步**完全相同**的发送逻辑（含
+    /// 防回环与 _lastSentHash 判重）；自动路径的焦点保护原样保留。
+    /// 隐私边界由用户主动点击表达，不是后台偷发。
+    ///
+    /// 返回 UI 反馈文案：null=没东西可发；空串=没发出去（判重/防回环
+    /// 挡下，如实报）；非空=「已发送 N 字符」。
+    /// 发出与否以 <see cref="PushLocalClipboardCore"/> 的返回值为单一事实
+    /// 来源——不在外面另判一套判据（大脑审核②③：判据不分叉、哈希不重复算）。
+    /// 调用方须在 UI 线程（与 PushLocalClipboard 同线程约束）。
+    /// </summary>
+    internal string? SendClipboardNow()
+    {
+        if (_disposed || _viewOnly || !_send) return null;
+        string? current = _getText();
+        if (string.IsNullOrEmpty(current)) return null;
+        return PushLocalClipboardCore()
+            ? $"已发送 {current.Length} 字符"
+            : "";   // 判重跳过或防回环挡下，如实报未发送
     }
 
     private void WithdrawLocalOffer()
