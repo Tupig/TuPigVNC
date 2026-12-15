@@ -351,6 +351,10 @@ internal static class VncInterop
         out uint provideCount, out uint capsReceived);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_get_apple_channel(IntPtr s,
+        out uint channelState, out uint guardBlocked);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern int vnc_rtt_measured(IntPtr s);
 
     /* 测试钩子：直接写入 RTT 统计（只给回归测试用）。 */
@@ -964,6 +968,29 @@ internal sealed class VncSession : IDisposable
             }
             catch (EntryPointNotFoundException) { return (0, 0, 0, false); }
             catch (DllNotFoundException) { return (0, 0, 0, false); }
+        }
+        finally { Unpin(); }
+    }
+
+    /// <summary>
+    /// Apple 私有剪贴板通道状态（活 6，2026-12-15）。
+    /// ChannelState: 0=未启用 1=Active 2=Degraded。
+    /// 旧核心没有这个符号时退回 0（未启用）——诚实降级：不假装支持。
+    /// </summary>
+    public (uint ChannelState, uint GuardBlocked) GetAppleChannel()
+    {
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return (0, 0);
+        try
+        {
+            try
+            {
+                VncInterop.vnc_get_apple_channel(handle, out uint state,
+                    out uint blocked);
+                return (state, blocked);
+            }
+            catch (EntryPointNotFoundException) { return (0, 0); }
+            catch (DllNotFoundException) { return (0, 0); }
         }
         finally { Unpin(); }
     }

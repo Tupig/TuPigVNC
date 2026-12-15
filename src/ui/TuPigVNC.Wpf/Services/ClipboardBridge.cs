@@ -375,17 +375,20 @@ internal sealed class ClipboardBridge : IDisposable
     }
 
     /// <summary>
-    /// 手动发送本机剪贴板到远端（活 2D，2026-12-14）。
+    /// 手动发送本机剪贴板到远端（活 2D，2026-12-14；活 10 诚实反馈改版）。
     ///
     /// 不变量（可判定）：手动发送不受 _hasFocus 限制——只要 !_disposed &amp;&amp;
     /// !_viewOnly &amp;&amp; _send 就执行与自动同步**完全相同**的发送逻辑（含
     /// 防回环与 _lastSentHash 判重）；自动路径的焦点保护原样保留。
     /// 隐私边界由用户主动点击表达，不是后台偷发。
     ///
-    /// 返回 UI 反馈文案：null=没东西可发；空串=没发出去（判重/防回环
-    /// 挡下，如实报）；非空=「已发送 N 字符」。
-    /// 发出与否以 <see cref="PushLocalClipboardCore"/> 的返回值为单一事实
-    /// 来源——不在外面另判一套判据（大脑审核②③：判据不分叉、哈希不重复算）。
+    /// 活 10 不变量（可判定）：**反馈文案必须与可观测事实一致，不得
+    /// 承诺送达**。传统 ClientCutText 是单向无确认协议，写进输出流
+    /// 不等于对端收到——「已发出」是唯一可承诺的事实；对端能力
+    /// （CapsReceived）是另一个可观测事实，两者组合决定文案分类
+    /// （见 <see cref="SendFeedback"/>，纯函数可穷举测试）。
+    ///
+    /// 返回 UI 反馈：null=没东西可发；其余见 <see cref="SendFeedback"/>。
     /// 调用方须在 UI 线程（与 PushLocalClipboard 同线程约束）。
     /// </summary>
     internal string? SendClipboardNow()
@@ -393,9 +396,89 @@ internal sealed class ClipboardBridge : IDisposable
         if (_disposed || _viewOnly || !_send) return null;
         string? current = _getText();
         if (string.IsNullOrEmpty(current)) return null;
-        return PushLocalClipboardCore()
-            ? $"已发送 {current.Length} 字符"
-            : "";   // 判重跳过或防回环挡下，如实报未发送
+        bool sent = PushLocalClipboardCore();
+        // 可观测事实①：本次会话是否收到过对端的 ClipboardCaps 通告。
+        // 旧核心无此符号时退回 false（诚实降级：显示「无回应」而非谎报送达）。
+        bool capsReceived = false;
+        try { capsReceived = _session.GetClipboardReception().CapsReceived; }
+        catch (Exception) { /* 会话已断等场景按无能力处理。 */ }
+
+        // 可观测事实②：对端是不是 Apple 私有剪贴板通道。
+        // **必须单独判定**：Apple 对端从不发扩展 caps，capsReceived 恒为
+        // false——只看它会说成「服务器可能不支持」，而实际是走私有通道
+        // （活 10 审核发现的文案说反）。通道状态真源是通道状态机，
+        // 不是 capsReceived。
+        ClipboardChannel channel = ClipboardChannel.Extension;
+        try
+        {
+            var (state, _) = _session.GetAppleChannel();
+            // 1 = Active（已握手）。降级(2)说明私有通道没通，回标准路径。
+            if (state == 1) channel = ClipboardChannel.Apple;
+        }
+        catch (Exception) { /* 旧核心/已断开：按标准扩展通道处理。 */ }
+
+        return SendFeedback(sent, channel, capsReceived, current.Length);
+    }
+
+    /// <summary>
+    /// 手动发送的反馈文案分类（活 10，纯函数——穷举测试的判据面）。
+    ///
+    /// 输入只有两个可观测事实：
+    ///   sent         —— PushLocalClipboardCore 返回值（真发出=通告已写入流）；
+    ///   capsReceived —— 对端是否通告过 ClipboardCaps（扩展剪贴板能力）。
+    /// 约束：a) 「已发出」与「送达」是两回事，文案不得承诺送达；
+    ///       b) 对端无能力迹象时须提示「可能不支持」，但不断言
+    ///          （服务端可能只是慢，单次无回应不能永久判定）；
+    ///       c) 未发出（判重/防回环挡）时如实说未发送。
+    /// </summary>
+    /// <summary>
+    /// 对端剪贴板通道类型（活 10 反馈文案的判据之一）。
+    ///
+    /// 为什么要单独分「Apple 私有通道」：Apple Screen Sharing **从不发**
+    /// 扩展剪贴板能力通告（ClipboardCaps）——它走自己的私有 pasteboard
+    /// 消息。所以对 Mac 时 capsReceived **永远是 false**，
+    /// 只看 capsReceived 会把「走私有通道、其实支持」误报成
+    /// 「服务器没有回应、可能不支持」——**文案说反**，比不说更糟。
+    /// </summary>
+    internal enum ClipboardChannel
+    {
+        /// <summary>标准 RFB 扩展剪贴板（TigerVNC 系服务端）。</summary>
+        Extension,
+        /// <summary>Apple 私有 pasteboard 通道（macOS 屏幕共享）。</summary>
+        Apple,
+    }
+
+    /// <summary>
+    /// 手动发送的反馈文案分类（活 10，纯函数——穷举测试的判据面）。
+    ///
+    /// 输入三个可观测事实：
+    ///   sent         —— PushLocalClipboardCore 返回值（真发出=通告已写入流）；
+    ///   channel      —— 对端通道类型（Apple 私有 / 标准扩展）；
+    ///   capsReceived —— 对端是否通告过 ClipboardCaps（**仅对 Extension 有意义**）；
+    ///   charCount    —— 本次发出的字符数。
+    ///
+    /// 约束：
+    ///   a) 「已发出」与「送达」是两回事，文案不得承诺送达；
+    ///   b) Apple 通道下**不得**拿 capsReceived 判定能力——那里它恒为 false，
+    ///      据此说「可能不支持」是**说反**（活 10 审核发现）；
+    ///   c) 扩展通道无能力迹象时提示「可能不支持」，但不断言
+    ///      （服务端可能只是慢，单次无回应不能永久判定）；
+    ///   d) 未发出（判重/防回环挡）时如实说未发送。
+    /// </summary>
+    internal static string SendFeedback(bool sent, ClipboardChannel channel,
+                                        bool capsReceived, int charCount)
+    {
+        if (!sent)
+            return "内容未发送（与上次发送相同或被防回环机制挡下）。";
+
+        // Apple 私有通道：能力与 capsReceived 无关，不能说「可能不支持」。
+        if (channel == ClipboardChannel.Apple)
+            return $"已提交 {charCount} 字符的发送请求（Apple 私有剪贴板通道）。";
+
+        // 标准扩展通道：capsReceived 才是有效的能力证据。
+        return capsReceived
+            ? $"已提交 {charCount} 字符的发送请求（服务器已通告剪贴板扩展）。"
+            : $"已提交 {charCount} 字符的发送请求；尚未收到服务器的剪贴板扩展能力通告。";
     }
 
     private void WithdrawLocalOffer()
