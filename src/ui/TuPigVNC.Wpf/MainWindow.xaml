@@ -531,7 +531,7 @@
                                            Foreground="{StaticResource Text3Brush}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"/>
                                 <WrapPanel Margin="0,10,0,0">
                                     <Button x:Name="DownloadUpdate" Content="下载更新" Style="{StaticResource AccentButton}" Height="30" Click="DownloadUpdate_Click" ToolTip="下载后校验 SHA-256，通过才安装"/>
-                                    <Button x:Name="CancelUpdate" Content="取消下载" Style="{StaticResource GhostButton}" IsEnabled="False" Margin="7,0,0,0" Click="CancelUpdate_Click"/>
+                                    <Button x:Name="CancelUpdate" Content="取消下载" Style="{StaticResource GhostButton}" IsEnabled="False" Visibility="Collapsed" Margin="7,0,0,0" Click="CancelUpdate_Click"/>
                                 </WrapPanel>
                             </StackPanel>
                         </StackPanel>

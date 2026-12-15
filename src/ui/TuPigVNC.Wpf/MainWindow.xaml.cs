@@ -2817,6 +2817,48 @@ public partial class MainWindow : Window
     private int _releasePage;
     private CancellationTokenSource? _updateCancellation;
 
+    /* 「取消下载」按钮可见性的唯一真源。不变量（可判定）：按钮可见 ⇔
+       _isUpdateDownloading 为真——置位只在下载开始一处，复位在完成路径
+       与 finally 两处（finally 汇合所有退出路径，但完成路径的 800ms
+       退出等待里 finally 还没跑，必须自己先复位，否则那 800ms 里按钮
+       可点但已无用）。可见性判定收敛在 CancelUpdateVisibility 属性，
+       四处赋值不得绕过。取消路径（ShowUpdateCancelled）不单独复位，
+       由 finally 兜（取消后没有退出等待窗口）。 */
+    private volatile bool _isUpdateDownloading;
+
+    /// <summary>下载状态机唯一入口（含可见性同步）。
+    /// internal 供状态驱动测试反射调用；产品四处调用点全部经它。</summary>
+    internal void SetUpdateDownloadingState(bool downloading)
+    {
+        _isUpdateDownloading = downloading;
+        CancelUpdate.Visibility = CancelUpdateVisibility;
+        CancelUpdate.IsEnabled = downloading;
+    }
+
+    /// <summary>可见性判定唯一实现：可见 ⇔ 正在下载（MUTANT-M1 打这里）。</summary>
+    private Visibility CancelUpdateVisibility =>
+        _isUpdateDownloading ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>下载成功后的界面收尾（**关机之前**的部分）。
+    ///
+    /// 抽出来是为了让「完成路径也必须自己复位按钮」这条不变量能被
+    /// 行为级验证（MUTANT-M3：摘掉这里的 SetUpdateDownloadingState(false)
+    /// 必须让测试真红）。**不含 Shutdown**——那是调用方的事，抽进来会
+    /// 让测试没法跑。
+    ///
+    /// 不变量：进入时按钮必在可见态，返回时必已不可见——finally 在
+    /// 800ms 之后才跑，兜不住这段窗口，所以这里必须自己置位。</summary>
+    internal void FinishUpdateDownload(string size)
+    {
+        UpdateProgress.IsIndeterminate = false;
+        UpdateProgress.Value = 100;
+        DownloadAmount.Text = $"下载完成{size}";
+        double secs = (Stopwatch.GetTimestamp() - _downloadStartTicks) / (double)Stopwatch.Frequency;
+        DownloadRemaining.Text = $"耗时 {secs:F1} 秒 · 校验通过 · 正在退出并安装新版本…";
+        UpdateNotice.Text = "更新已下载并校验通过，即将关闭当前程序以完成安装…";
+        SetUpdateDownloadingState(false);
+    }
+
     private bool _canDownloadUpdate;
 
     /* 是否已经在切到「更新与关于」页时自动查过一次远端版本。
@@ -3039,13 +3081,24 @@ public partial class MainWindow : Window
     private async void DownloadUpdate_Click(object sender, RoutedEventArgs e)
     {
         if (_updateCancellation is not null || !_canDownloadUpdate || _release is not { } release) return;
+        /* 早退路径不触碰按钮状态：此 return（及任何 :置位点之前的 return/throw）
+           都发生在 SetUpdateDownloadingState(true) 之前，按钮保持 XAML 初始
+           Collapsed——「下载根本没开始」不得留下「按钮可见但没在下载」的中间态。 */
         DownloadUpdate.IsEnabled = false;
         // 下载期间「检查更新」按钮也要禁用：否则用户还能再点一次，
         // 触发的检查会和当前下载抢 _updateCancellation。同时改文案，
         // 让人一眼看出正在下载，而不是停在「检查更新」看着像没反应。
         CheckUpdate.IsEnabled = false;
         SetButton(CheckUpdate, "下载中…", "refresh");
-        CancelUpdate.IsEnabled = true;
+        /* 不变量（可判定）：「取消下载」按钮的可见性恒等于「当前是否
+           正在下载」——未开始下载时不可见（Collapsed）；下载进行中可见
+           且可点（Visible + IsEnabled=true）；下载完成/取消/失败/入队
+           失败后立即不可见。按钮的 IsEnabled 变化不得被当作可见性的
+           替代（历史上只改 IsEnabled，取消后按钮灰着但杵在界面上，
+           猪哥 2026-12-15 亲报）。状态真源是 _isUpdateDownloading，
+           可见性判定收敛在 CancelUpdateVisibility 属性，四处赋值不得
+           绕过；此处是「下载开始 → 按钮出现」的唯一置位点。 */
+        SetUpdateDownloadingState(true);
         var cancellation = new CancellationTokenSource();
         _updateCancellation = cancellation;
         // 起下载线程之前清掉上一次残留的原生取消标志。
@@ -3086,19 +3139,10 @@ public partial class MainWindow : Window
                     mirror), cancellation.Token);
 
             uiTimer.Stop();
-            UpdateProgress.IsIndeterminate = false;
-            UpdateProgress.Value = 100;
-            DownloadAmount.Text = $"下载完成{size}";
-            double secs = (Stopwatch.GetTimestamp() - _downloadStartTicks) / (double)Stopwatch.Frequency;
-            DownloadRemaining.Text = $"耗时 {secs:F1} 秒 · 校验通过 · 正在退出并安装新版本…";
-            UpdateNotice.Text = "更新已下载并校验通过，即将关闭当前程序以完成安装…";
-
+            FinishUpdateDownload(size);
             // 关键：安装脚本在等本进程（PID）退出才继续。这里必须真的退出，
             // 否则安装被动静默跳过（这正是「下载完不自动安装」的根因）。
             // 给 UI 一点时间把提示刷出来，再退出。
-            // 先禁用取消按钮：这 800ms 里点它只会被忽略（马上就要关机），
-            // 留着可点会让人以为能取消。
-            CancelUpdate.IsEnabled = false;
             await Task.Delay(800);
             Application.Current.Shutdown();
         }
@@ -3125,7 +3169,11 @@ public partial class MainWindow : Window
         {
             if (ReferenceEquals(_updateCancellation, cancellation)) _updateCancellation = null;
             cancellation.Dispose();
-            CancelUpdate.IsEnabled = false;
+            /* 不变量收尾：下载结束（完成/取消/失败）后按钮立即不可见——
+               可见性 ⟺ 正在下载，finally 是所有退出路径的汇合点。
+               取消路径（ShowUpdateCancelled）不单独复位：取消后没有
+               退出等待窗口，这里兜得住。 */
+            SetUpdateDownloadingState(false);
             CheckUpdate.IsEnabled = true;
             SetButton(CheckUpdate, "检查更新", "refresh");
             DownloadUpdate.IsEnabled = _canDownloadUpdate;
@@ -3237,9 +3285,10 @@ public partial class MainWindow : Window
     private void CancelUpdate_Click(object sender, RoutedEventArgs e)
     {
         if (_updateCancellation is not { IsCancellationRequested: false } cancellation) return;
-        // 取消按钮先禁用并给反馈：原生下载要等到下一个数据块才停，
-        // 不是瞬间返回。重复点击没有意义。
-        CancelUpdate.IsEnabled = false;
+        // 取消后按钮立即隐藏（不变量：可见性 ⟺ 正在下载）。原生下载要等
+        // 到下一个数据块才停，不是瞬间返回——期间按钮不可点也不可见，
+        // 重复点击没有意义。
+        SetUpdateDownloadingState(false);
         DownloadRemaining.Text = "正在取消，等待下载停止…";
         // 两路取消：C# 令牌负责后续 await 判定；原生标志让下载循环真正停下。
         cancellation.Cancel();
