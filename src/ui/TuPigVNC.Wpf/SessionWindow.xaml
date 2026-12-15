@@ -238,6 +238,10 @@
                 ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                 AutomationProperties.LiveSetting="Polite"/>
      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+      <TextBlock x:Name="AppleChannelWarning" Visibility="Collapsed"
+                 Text="Apple 私有剪贴板通道已降级，已回退标准 RFB 路径（剪贴板可能无法同步）"
+                 Foreground="#FFFFC36A" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"
+                 AutomationProperties.LiveSetting="Polite"/>
       <TextBlock x:Name="ScaleStatusText" Text="适应窗口" FontSize="12"
                  Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
       <Button Content="查看状态" Click="ShowStatusDetail_Click" Style="{StaticResource StatusLinkButton}"

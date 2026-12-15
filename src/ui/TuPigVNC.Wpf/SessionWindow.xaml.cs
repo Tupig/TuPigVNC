@@ -22,7 +22,8 @@ public partial class SessionWindow : Window
     /// <summary>
     /// 手动发送剪贴板（活 2D）。三态禁用（大脑审核）：viewOnly / 关发送 /
     /// 会话断开——前两个在按钮 IsEnabled 上，断开时整窗工具栏本就失效。
-    /// 点击反馈写状态栏：「已发送 N 字符」/「内容未变化，未重复发送」。
+    /// 点击反馈写状态栏，文案由 ClipboardBridge.SendFeedback（纯函数）
+    /// 按可观测事实分类：null=没东西可发，其余按事实给整句。
     /// </summary>
     private void SendClipboard_Click(object sender, RoutedEventArgs e)
     {
@@ -30,7 +31,8 @@ public partial class SessionWindow : Window
         StatusText.Text = feedback switch
         {
             null => "剪贴板里没有可发送的文本。",
-            "" => "内容与上次发送相同，未重复发送。",
+            // 空串分支已删：SendClipboardNow() 现在只返回 null 或非空串
+            // （未发送由 SendFeedback 返回带原因的整句），空串是旧契约残留。
             _ => feedback,
         };
     }
@@ -55,6 +57,8 @@ public partial class SessionWindow : Window
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _middleTimer;
     private readonly DispatcherTimer _statsTimer;
+    // 测试钩子：注入状态来源；生产中为 null，仍从核心读取，不改变行为。
+    internal Func<uint>? AppleChannelStateOverrideForTest { get; set; }
     private (uint Updates, uint Pixels, uint Bytes, ulong BitsPerSecond) _lastStats;
     private long _lastStatsTicks;
 
@@ -234,9 +238,8 @@ public partial class SessionWindow : Window
         // 网络统计 1 秒刷新一次：太频繁只会让界面抖动，看不出趋势。
         _statsTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background,
             (_, _) => RefreshStats(), Dispatcher);
-        // 4 参构造会自动 Start，但统计要等首帧到了才有意义（InitializeBitmap
-        // 里才 Start）。这里先停，否则首帧前就开始轮询全 0 数据。
-        _statsTimer.Stop();
+        // 不变量：即使一直没有首帧，也必须轮询通道状态并显示降级提示；
+        // 统计数字仍等首帧后才更新。四参构造已自动启动计时器。
         SourceInitialized += (_, _) => App.ApplyDarkTitleBar(this);
         SourceInitialized += (_, _) => _clipboard.Start(this);
         Loaded += (_, _) => DesktopImage.Focus();
@@ -533,7 +536,6 @@ public partial class SessionWindow : Window
         // 第一帧到了才开始统计：之前的数据都是 0，显示出来没意义。
         _lastStats = _session.GetStats();
         _lastStatsTicks = System.Diagnostics.Stopwatch.GetTimestamp();
-        _statsTimer.Start();
     }
 
     /// <summary>核心的帧更新回调（在核心线程上触发），只记录脏矩形。</summary>
@@ -576,6 +578,9 @@ public partial class SessionWindow : Window
         if (_closing) return;
         try
         {
+            AppleChannelWarning.Visibility = (AppleChannelStateOverrideForTest?.Invoke() ?? _session.GetAppleChannel().ChannelState) == 2
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (!_receivedFrame) return;
             var now = _session.GetStats();
             long ticks = System.Diagnostics.Stopwatch.GetTimestamp();
             double seconds = _lastStatsTicks == 0
