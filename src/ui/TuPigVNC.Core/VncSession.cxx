@@ -555,6 +555,9 @@ void VncSession::runLoop()
     if (!flushOutput())
       break;
 
+    /* 静默对端也必须触发超时：事件循环每轮检查，不依赖网络消息。 */
+    checkAppleChannelTimeout();
+
     /* 3) 等待网络可读（带超时，兼作停止轮询）。 */
     int fd = sock_->getFd();
 
@@ -1515,6 +1518,11 @@ VncSession::Stats VncSession::copyStats() const
   stats.clipNotify = diagClipboardNotifyCount.load(std::memory_order_relaxed);
   stats.clipProvide = diagClipboardProvideCount.load(std::memory_order_relaxed);
   stats.clipCaps = diagClipboardCapsReceived.load(std::memory_order_relaxed) ? 1u : 0u;
+  /* 活 6：Apple 通道状态（供托管层区分通道类型与可观测降级）。 */
+  stats.appleChannelState =
+      diagAppleChannelState.load(std::memory_order_relaxed);
+  stats.appleGuardBlocked =
+      diagAppleGuardBlockedCount.load(std::memory_order_relaxed);
   return stats;
 }
 
@@ -1580,7 +1588,27 @@ void VncSession::measureRtt()
         return;
       }
       /* 服务器没通告支持 fence（Apple Remote Desktop 等）：主动发会被
-         当成未知消息直接踢掉连接。标记「不支持」后不再尝试。 */
+         当成未知消息直接踢掉连接。标记「不支持」后不再尝试。
+         不变量（可判定）：server.supportsFence == false 时，无论
+         measureRtt() 被触发多少次，客户端主动发起（flags 带 request 位
+         0x80000000）的 fence 请求恒为 0 条，且 rttUnsupported_ 必须置位
+         （UI 可见「不支持」而非永远「测量中」）；== true 时在飞 fence ≤1
+         （rttPending_ 单飞 CAS），n 次触发至多引发 n 次请求。
+         属性测试穷举 触发次数{1,2,3,5,8}×通告态{false,true} 验证此约束。
+
+         变异验证结果（MUTANT-F1/F3，摘本层守卫）：发送行为等价但
+         **用户可见行为不等价**——CMsgWriter::writeFence（CMsgWriter.cxx:138）
+         第二层守卫抛 std::logic_error 被闭包 catch(...) 静默吞掉，
+         服务器仍收到 0 条 fence，但 rttUnsupported_ 不置位，UI 永远
+         显示「测量中…」，用户看不出支不支持 RTT（且每 2 秒超时判定
+         路径反复触发）。所以本层守卫不是冗余防御，删不得。
+         属性测试两条判据分别锁两个面：发送数判据锁网络行为，
+         RttUnsupported 置位判据锁用户可见行为（后者能抓住摘守卫退化）。
+         MUTANT-F2（守卫条件改永假）红 11 条，锁通告态可达性。
+         MUTANT-F1R（落盘轮重打）：守卫短路（if (false && ...)），
+         守卫体进死分支。注意：死分支里的 vlog 字串会被 MSVC 整体剔除，
+         (void) 引用的静态数组也会被链接器剔除——二进制核对改用
+         obj 文件字串（obj 含标记 + 红况生效，双重锁定）。 */
       if (!server.supportsFence) {
         vlog.info("RTT: 服务器未通告 fence 支持，跳过测量（避免被断开）");
         rttUnsupported_.store(true, std::memory_order_relaxed);

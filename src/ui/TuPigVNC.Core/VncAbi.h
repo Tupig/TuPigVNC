@@ -273,6 +273,16 @@ VNC_API void vnc_get_clipboard_reception(VncSession* s,
                                          unsigned* provideCount,
                                          unsigned* capsReceived);
 
+/* Apple 私有剪贴板通道状态（活 6，2026-12-15）。
+   channelState: 0=未启用 1=Active 2=Degraded
+   guardBlocked: 被 Apple 守卫拦下的扩展剪贴板发送次数（诊断）
+   托管层用 channelState 区分通道类型：Apple 通道下 capsReceived 恒为 0，
+   不能据此判定「服务器不支持剪贴板」（那会说反）。
+   旧核心没有这个符号时，C# 侧须有 EntryPointNotFoundException 兜底。 */
+VNC_API void vnc_get_apple_channel(VncSession* s,
+                                   unsigned* channelState,
+                                   unsigned* guardBlocked);
+
 /* 是否至少成功测到过一次 RTT。
    必须单独查询：本地/局域网连接 RTT 取整为 0ms 是合法的，
    用 rttMs > 0 判断「测到没」会让 UI 永远停在「测量中…」。

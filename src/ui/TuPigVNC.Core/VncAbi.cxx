@@ -514,6 +514,24 @@ VNC_API void vnc_get_clipboard_reception(VncSession* s,
   }
 }
 
+/* 活 6：Apple 私有剪贴板通道状态。
+   0=未启用 1=Active 2=Degraded；guardBlocked=被守卫拦下的扩展发送次数。
+   托管层用 channelState 区分「Apple 私有通道」与「标准扩展通道」——
+   Apple 通道下扩展能力通告(capsReceived)恒为 0，不能据此说「不支持」。 */
+VNC_API void vnc_get_apple_channel(VncSession* s,
+                                   unsigned* channelState,
+                                   unsigned* guardBlocked)
+{
+  try {
+    if (s == nullptr)
+      return;
+    const VncSession::Stats stats = s->copyStats();
+    if (channelState != nullptr) *channelState = stats.appleChannelState;
+    if (guardBlocked != nullptr) *guardBlocked = stats.appleGuardBlocked;
+  } catch (...) {
+  }
+}
+
 VNC_API int vnc_rtt_measured(VncSession* s)
 {
   try {

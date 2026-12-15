@@ -159,6 +159,15 @@ public:
     unsigned clipNotify;        /* 扩展 clipboardNotify 条数 */
     unsigned clipProvide;       /* 扩展 clipboardProvide 条数 */
     unsigned clipCaps;          /* 服务器通告扩展能力的次数（0/1） */
+
+    /* 活 6：Apple 私有剪贴板通道状态（追加在末尾，ABI 按位置读）。
+       0=未启用（非 Apple 对端或未启动）、1=Active、2=Degraded。
+       托管层据此区分「Apple 私有通道」与「标准扩展通道」——两者
+       能力证据不同：Apple 通道下 clipCaps 恒为 0，**不能**据此
+       判定「服务器不支持」（活 10 审核发现的文案缺陷）。 */
+    unsigned appleChannelState;
+    /* Apple 通道被守卫拦下的扩展剪贴板发送次数（诊断用）。 */
+    unsigned appleGuardBlocked;
   };
   Stats copyStats() const;
 
