@@ -52,6 +52,11 @@ namespace rfb {
     bool readFence();
     bool readEndOfContinuousUpdates();
 
+    /// Apple 私有消息（活 6）。0x14 MiscStatus 定长 8 字节；
+    /// 0x1f Pasteboard 是 [type][pad3][rawLen][cmpLen][zlib]。
+    bool readAppleMiscStatus();
+    bool readApplePasteboard();
+
     bool readFramebufferUpdate();
 
     bool readRect(const core::Rect& r, int encoding);

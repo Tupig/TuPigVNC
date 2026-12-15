@@ -26,6 +26,7 @@
 
 #include <map>
 #include <atomic>
+#include <type_traits>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -36,6 +37,7 @@
 #include <rfb/DecodeManager.h>
 #include <rfb/PixelFormat.h>
 #include <rfb/SecurityClient.h>
+#include <rfb/ApplePasteboard.h>
 
 namespace rdr {
   class InStream;
@@ -223,6 +225,10 @@ namespace rfb {
 
     void serverCutText(const char* str) override;
 
+    /// Apple 私有消息（活 6）。MiscStatus 的 command=2 表示剪贴板变了。
+    void appleMiscStatus(uint16_t command) override;
+    void applePasteboard(const uint8_t* raw, int rawLen) override;
+
     void setLEDState(unsigned int state) override;
 
     void clipboardCaps(uint32_t flags,
@@ -377,15 +383,49 @@ namespace rfb {
     /* protected 而非 private：不变量属性测试（tmp/tests/unit/
        cconnection-diag.cxx）需要置位/读回这些计数器；它们本来就是
        「子类流程写入」的计数，不涉密封。 */
-    /* 不变量 3（活 2，2026-12-14）：诊断计数器只在事件循环线程写、
-       UI 线程经 vnc_get_extended_stats 读——跨线程，必须 atomic，
-       否则读侧会撕裂。relaxed 序足够：每个计数独立，无顺序依赖。 */
+    /* 不变量 3（活 2，2026-12-14；措辞 2026-12-15 订正）：诊断计数器只在
+       事件循环线程写、UI 线程经 vnc_get_extended_stats 读——跨线程访问。
+       必须保持 std::atomic：普通 unsigned 的并发读写是 C++ 数据竞争，
+       属未定义行为（UB），不是「x86-64 上恰好不撕裂」就安全——atomic 在
+       此保证单对象原子性与无数据竞争（relaxed 序足够：每个计数独立，
+       无顺序依赖；它不提供跨字段同步）。
+       行为测试（x86-64 变异探底）抓不住 atomic→unsigned 退化，这层约束
+       由下方 static_assert 编译期锁定——类型退化直接编译失败。 */
     std::atomic<bool> diagClipboardCapsReceived;
     std::atomic<bool> diagClipboardFirstUpdateSeen;
     std::atomic<uint32_t> diagClipboardCapsFlags;
     std::atomic<unsigned> diagServerCutTextCount;
     std::atomic<unsigned> diagClipboardNotifyCount;
     std::atomic<unsigned> diagClipboardProvideCount;
+
+    /* Apple 通道诊断（活 6）：**扩展剪贴板消息被 Apple 守卫拦下的次数**。
+       测试用它做行为级断言（「向 Apple 对端发扩展消息必须被拦」），
+       而不是靠读源码文本——源码断言在 CRLF 工作区/重构后容易失效
+       （K-37）。 */
+    std::atomic<unsigned> diagAppleGuardBlockedCount;
+    // 事件循环写入快照，其他线程只读取原子值，不访问状态机。
+    std::atomic<unsigned> diagAppleChannelState{0};
+
+  public:
+    void checkAppleChannelTimeout();
+  protected:
+
+    /* 编译期类型约束（2026-12-15，atomic 探底批）：上述诊断计数器必须
+       保持 std::atomic 包装——谁把它改成普通整型，下面任一断言立即
+       编译失败（行为测试在 x86-64 抓不住该退化，见 cconnection-diag.cxx）。
+       is_always_lock_free：这些计数器跨线程读写，若某平台 atomic 实现
+       需要锁（非无锁），vnc_get_extended_stats 的批量读取可能引入意外
+       延迟——本项目的目标平台（x86-64/ARM64 Windows）全部满足无锁，
+       编译期锁死不放宽。 */
+    static_assert(std::is_same_v<decltype(diagClipboardCapsReceived), std::atomic<bool>> &&
+                  std::is_same_v<decltype(diagClipboardFirstUpdateSeen), std::atomic<bool>> &&
+                  std::is_same_v<decltype(diagClipboardCapsFlags), std::atomic<uint32_t>> &&
+                  std::is_same_v<decltype(diagServerCutTextCount), std::atomic<unsigned>> &&
+                  std::is_same_v<decltype(diagClipboardNotifyCount), std::atomic<unsigned>> &&
+                  std::is_same_v<decltype(diagClipboardProvideCount), std::atomic<unsigned>> &&
+                  std::atomic<unsigned>::is_always_lock_free,
+                  "诊断计数器必须保持 std::atomic（跨线程读写，普通类型是数据竞争/UB）；"
+                  "若确要改动，先读 CConnection.h 本注释与 tmp/tests/unit/cconnection-diag.cxx 的探底结论");
 
   private:
     bool audioRequested;
@@ -396,6 +436,29 @@ namespace rfb {
     };
     typedef std::map<int, DownKey> DownMap;
     DownMap downKeys;
+
+  public:
+    /// Apple 私有剪贴板通道（活 6）。**当前接线未完成**：
+    /// 通道恒为 Disabled，所以三处扩展剪贴板守卫（clipboardCaps /
+    /// announceClipboard / sendClipboardData）里的
+    /// `isExtensionClipboardSuppressed()` 恒为 false → 行为与改动前一致。
+    ///
+    /// TODO(活6): 通道接线完成（ServerInit 后发 ViewerInfo/AutoPasteboard、
+    /// CMsgReader 分发 0x14/0x1f、超时调度）后，Apple 对端的通道会进入
+    /// Active，那时守卫条件在 Apple 对端上恒为真，可简化为
+    /// `server.isApplePeer()`。**不要以为现在这个条件是永久设计。**
+    bool isExtensionClipboardSuppressed() const;
+
+    /// 供接线与测试用的通道访问器（当前只有状态机，未接入网络层）。
+    ApplePasteboardChannel& appleChannel() { return appleChannel_; }
+    const ApplePasteboardChannel& appleChannel() const { return appleChannel_; }
+
+  private:
+    ApplePasteboardChannel appleChannel_;
+
+    /// 最近一次「本机→Apple 对端」发出的内容指纹（不变量 I4 回环判定）。
+    /// 0 表示尚未发过。
+    uint64_t lastAppleSentFingerprint_ = 0;
   };
 }
 #endif

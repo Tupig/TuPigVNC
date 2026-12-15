@@ -24,6 +24,7 @@
 #define __RFB_CMSGWRITER_H__
 
 #include <list>
+#include <vector>
 
 #include <stdint.h>
 
@@ -56,6 +57,13 @@ namespace rfb {
     void writeEnableContinuousUpdates(bool enable, int x, int y, int w, int h);
 
     void writeFence(uint32_t flags, unsigned len, const uint8_t data[]);
+
+    /// 写一条 Apple Screen Sharing 私有消息（活 6）。
+    ///
+    /// Apple 的消息**自带完整头**（type + 长度 + body 的布局由各自消息定义），
+    /// 所以这里不做 RFB 的 startMsg/pad 包装，直接把整包字节写进流。
+    /// 调用方负责保证「对端是 Apple 且通道 Active」（不变量 I1）。
+    void writeAppleMessage(const std::vector<uint8_t>& msg);
 
     void writeKeyEvent(uint32_t keysym, uint32_t keycode, bool down);
     void writePointerEvent(const core::Point& pos, uint16_t buttonMask);

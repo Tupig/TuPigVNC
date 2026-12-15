@@ -153,6 +153,16 @@ void CMsgWriter::writeFence(uint32_t flags, unsigned len, const uint8_t data[])
   endMsg();
 }
 
+void CMsgWriter::writeAppleMessage(const std::vector<uint8_t>& msg)
+{
+  /* Apple 私有消息自带完整头，不能套 startMsg()/endMsg() 的 RFB 包装
+     （那会多写一个 type 字节，把对端的解析带偏）。 */
+  if (msg.empty())
+    return;
+  os->writeBytes(msg.data(), (unsigned)msg.size());
+  os->flush();
+}
+
 void CMsgWriter::writeKeyEvent(uint32_t keysym, uint32_t keycode, bool down)
 {
   if (!server->supportsQEMUKeyEvent || !keycode) {

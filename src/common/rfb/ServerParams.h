@@ -82,6 +82,20 @@ namespace rfb {
     bool supportsContinuousUpdates;
     bool supportsExtendedMouseButtons;
 
+    /// 是否 Apple Screen Sharing 私有协议对端。
+    ///
+    /// 启发式判定：服务端提供的安全类型列表含 31~36。当前仓库未定义
+    /// 这些编号，但这不足以证明它们在其他实现中专属 Apple；存在误判风险。
+    /// 30 是本仓库的 secTypeDH，因此不能单凭 30 判定 Apple。
+    ///
+    /// **不能用 RFB 版本号判定**：Apple 给的是 `RFB 003.889`，但
+    /// CConnection::readProtocolVersion 的归一化会把 889 覆盖成 3.8
+    /// （afterVersion(3,8) 命中），判定永远读不到原始值。
+    bool applePeer;
+
+    bool isApplePeer() const { return applePeer; }
+    void setApplePeer(bool v) { applePeer = v; }
+
   private:
 
     int width_;

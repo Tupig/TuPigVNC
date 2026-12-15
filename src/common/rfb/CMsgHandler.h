@@ -75,6 +75,11 @@ namespace rfb {
     virtual void bell() = 0;
     virtual void serverCutText(const char* str) = 0;
 
+    /// Apple Screen Sharing 私有消息（活 6）。
+    /// 默认空实现：只有 CConnection 需要处理，其他 handler 忽略即可。
+    virtual void appleMiscStatus(uint16_t /*command*/) {}
+    virtual void applePasteboard(const uint8_t* /*raw*/, int /*rawLen*/) {}
+
     virtual void setLEDState(unsigned int state) = 0;
 
     virtual void clipboardCaps(uint32_t flags,

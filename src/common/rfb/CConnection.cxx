@@ -49,6 +49,8 @@
 #include <rfb/SecurityClient.h>
 #include <rfb/CConnection.h>
 
+#include <chrono>
+
 #define XK_MISCELLANY
 #define XK_XKB_KEYS
 #include <rfb/keysymdef.h>
@@ -59,6 +61,20 @@
 using namespace rfb;
 
 static core::LogWriter vlog("CConnection");
+
+/// 把一段字节拷成 vector（指纹计算用；避免指针范围写法散落各处）。
+static std::vector<uint8_t> bytesOf(const char* p, size_t n)
+{
+  return std::vector<uint8_t>((const uint8_t*)p, (const uint8_t*)p + n);
+}
+
+/// 单调毫秒时钟（Apple 通道的超时判定用）。
+/// 用 steady_clock：system_clock 会被用户改时间/校时影响，超时会误判。
+static int64_t nowMs()
+{
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
 
 // 我们跟每个服务端都要求的音频格式。查看器里没有任何地方会改它，
 // 而「要声音系统碰巧偏好的那个格式」只是把重采样这一步从这头挪到
@@ -88,7 +104,7 @@ CConnection::CConnection()
     hasRemoteClipboard(false), hasLocalClipboard(false),
     diagClipboardCapsReceived(false), diagClipboardFirstUpdateSeen(false),
     diagClipboardCapsFlags(0), diagServerCutTextCount(0),
-    diagClipboardNotifyCount(0), diagClipboardProvideCount(0),
+    diagClipboardNotifyCount(0), diagClipboardProvideCount(0), diagAppleGuardBlockedCount(0),
     audioRequested(false)
 {
 }
@@ -210,6 +226,19 @@ void CConnection::initialiseProtocol()
   diagServerCutTextCount = 0;
   diagClipboardNotifyCount = 0;
   diagClipboardProvideCount = 0;
+  appleChannel_ = ApplePasteboardChannel{};
+  diagAppleChannelState.store(static_cast<unsigned>(appleChannel_.state()),
+                              std::memory_order_relaxed);
+}
+
+void CConnection::checkAppleChannelTimeout()
+{
+  if (appleChannel_.checkTimeout(nowMs())) {
+    diagAppleChannelState.store(static_cast<unsigned>(appleChannel_.state()),
+                                std::memory_order_relaxed);
+    vlog.info(_("Apple 私有剪贴板通道降级：%s；回退传统 RFB 路径"),
+              appleChannel_.degradeReason());
+  }
 }
 
 bool CConnection::processMsg()
@@ -222,7 +251,10 @@ bool CConnection::processMsg()
   case RFBSTATE_SECURITY_RESULT:  return processSecurityResultMsg(); break;
   case RFBSTATE_SECURITY_REASON:  return processSecurityReasonMsg(); break;
   case RFBSTATE_INITIALISATION:   return processInitMsg();           break;
-  case RFBSTATE_NORMAL:           return reader_->readMsg();         break;
+  case RFBSTATE_NORMAL:
+    checkAppleChannelTimeout();
+    return reader_->readMsg();
+    break;
   case RFBSTATE_CLOSING:
     throw std::logic_error("CConnection::processMsg: Called while closing");
   case RFBSTATE_UNINITIALISED:
@@ -339,6 +371,24 @@ bool CConnection::processSecurityTypesMsg()
       uint8_t serverSecType = is->readU8();
       vlog.debug("Server offers security type %s(%d)",
                  secTypeName(serverSecType), serverSecType);
+
+      /* Apple Screen Sharing 对端识别（不变量：只在这里置位）。
+         当前启发式只识别 31~36，不能据此证明对端一定是 Apple。
+
+         为什么排除 30：本仓库 Security.h:51 把 30 定义为 `secTypeDH`,
+         那是 TigerVNC 自己的 Diffie-Hellman 安全类型（Nettle 编进来时
+         可用，config.h 有 HAVE_NETTLE）。把 30 算作 Apple 会让**任何
+         支持 DH 的服务端**（TigerVNC/其他）被误判为 Apple，进而被禁掉
+         全部扩展剪贴板——误伤真实用户（活 6 审核发现）。
+
+         31~36 在本仓库未定义，但这不能排除其他实现使用这些编号。
+         实测那台 Mac 提供 `30,33,36,31,32,2,35`，符合这一启发式；
+         其他对端可能误判，需进一步核对协议依据。
+
+         **不能用版本号**：Mac 报 `RFB 003.889`，但本函数返回后
+         readProtocolVersion 的归一化会把 889 抹成 3.8，永远读不到原值。 */
+      if (serverSecType >= 31 && serverSecType <= 36)
+        server.setApplePeer(true);
 
       /*
   // 用服务端发来的、第一个和客户端类型匹配的类型。
@@ -617,6 +667,24 @@ void CConnection::serverInit(int width, int height,
   // 得保证 SetEncodings 至少调过一次
   encodingChange = true;
 
+  /* Apple 私有剪贴板通道启动（活 6）。
+     **时机硬约束**：ViewerInfo 必须在 ServerInit **之后**发——早于它
+     Mac 会直接掐断连接（V2 反向对照实测）。这里就是 ServerInit 处理
+     完成点，满足约束。
+
+     只有启发式识别为 Apple 对端才发（不变量 I1）：安全类型含 31~36。 */
+  if (server.isApplePeer()) {
+    appleChannel_.activate(nowMs());
+    diagAppleChannelState.store(static_cast<unsigned>(appleChannel_.state()),
+                                std::memory_order_relaxed);
+    /* 防御性守卫：激活成功时应为 Active；若未来激活失败则不发消息。 */
+    if (appleChannel_.maySendAppleMessage()) {
+      writer()->writeAppleMessage(applePasteboard::buildViewerInfo());
+      writer()->writeAppleMessage(applePasteboard::buildAutoPasteboard());
+      vlog.info(_("Apple 对端：已发送 ViewerInfo + AutoPasteboard，私有剪贴板通道启动"));
+    }
+  }
+
   requestNewUpdate();
 
   // 这个初始更新请求是个边角情况，所以这儿得帮忙把格式设对
@@ -776,6 +844,65 @@ void CConnection::setLEDState(unsigned int state)
   server.setLEDState(state);
 }
 
+void CConnection::appleMiscStatus(uint16_t command)
+{
+  /* 收到任何 Apple 消息都算「对端认我们」——重置降级定时器（不变量 I2）。 */
+  appleChannel_.noteResponse();
+
+  if (command != appleMiscCommandPasteboardChanged)
+    return;   /* 状态类通知（实测 27.2.1 恒发 command=12），不是剪贴板变更 */
+
+  /* command=2：剪贴板变了 → 要 promises 拿格式列表（PR#88 的流程）。 */
+  vlog.info(_("Apple 对端报告剪贴板变更，请求格式列表"));
+  if (appleChannel_.maySendAppleMessage())
+    writer()->writeAppleMessage(applePasteboard::buildFetchPasteboard(true));
+}
+
+void CConnection::applePasteboard(const uint8_t* raw, int rawLen)
+{
+  appleChannel_.noteResponse();
+
+  /* 取 utf8 文本（图片/文件 UTI 是实验性，本批不处理）。 */
+  std::string text;
+  const std::vector<uint8_t> data(raw, raw + rawLen);
+  if (!applePasteboard::extractUtf8Text(data, &text))
+    return;
+
+  /* 回环防护（不变量 I4）：这份内容如果是我们自己发出去的原样回音，
+     不要再报到上层，否则会触发「本机剪贴板被远端内容覆盖」的来回循环。
+
+     **口径必须与发送端一致**：两端都算「提取出来的 UTF-8 文本」。
+     之前这里算的是解压后的 flavour 包、发送端算的是纯文本，
+     两者永远不相等 → 回环防护完全失效（活 6 审核发现）。 */
+  const std::vector<uint8_t> textBytes(bytesOf(text.data(), text.size()));
+  if (lastAppleSentFingerprint_ != 0 &&
+      applePasteboard::fingerprint(textBytes) == lastAppleSentFingerprint_) {
+    vlog.debug("Apple Pasteboard：内容与刚发出的相同，判定回环，忽略");
+    return;
+  }
+
+  /* 报到上层：与标准 ServerCutText 走同一条通路，托管层无需区分来源。 */
+  vlog.info(_("Apple Pasteboard：收到远端文本 %d 字节"),
+            (int)text.size());
+  serverCutText(text.c_str());
+}
+
+bool CConnection::isExtensionClipboardSuppressed() const
+{
+  /* 对 Apple 对端**无论通道处于什么状态**，一律禁止一切 TigerVNC 扩展
+     剪贴板消息（Caps/Notify/Provide/Request/Peek）。
+
+     为什么不能「只在 Active 时压制」：对 Mac 发扩展消息实测会**直接断连**
+     （B6）。如果降级后解除压制，降级这个动作本身就会把连接踢掉——
+     降级本该是保护，反而变成伤害（活 6 审核发现）。
+
+     降级后的正确行为：只走**传统 RFB**（ClientCutText/ServerCutText），
+     Mac 是否理这条路由它自己决定——我们不声称一定可用。
+
+     只有「非 Apple 对端」才走扩展路径。 */
+  return server.isApplePeer();
+}
+
 void CConnection::clipboardCaps(uint32_t flags, const uint32_t* lengths)
 {
   int i;
@@ -820,6 +947,23 @@ void CConnection::clipboardCaps(uint32_t flags, const uint32_t* lengths)
 
   server.setClipboardCaps(flags, lengths);
 
+  /* 不变量 I3（Apple 对端绝不断连的硬约束）：**绝不能对 Apple Screen
+     Sharing 对端回写 TigerVNC 扩展剪贴板 caps**——实测发出去直接 TCP
+     断连（B6 实测，logs/apple-raw-20261215.log 同源）。Apple 对端走
+     私有 pasteboard 通道（ApplePasteboard.h），标准扩展在这条路上不可用。
+
+     注意：这里只是**不回写 caps**，不影响标准 RFB 的 ClientCutText /
+     ServerCutText 路径（Mac 两条都无视，但至少不会断连）。 */
+  /* 不变量 I3：对 Apple 对端发 TigerVNC 扩展剪贴板消息会直接断连（实测）。
+     但**只在私有通道真的 Active 时才跳过**——通道未接线时恒为 Disabled，
+     此时跳过等于让 Mac 的剪贴板彻底不通（比改动前更差）。
+     TODO(活6): 通道接线完成后此条件在 Apple 对端上恒为真。 */
+  if (isExtensionClipboardSuppressed()) {
+    ++diagAppleGuardBlockedCount;
+    vlog.debug("Apple 通道已启用：跳过 TigerVNC 扩展剪贴板 caps 回写（实测会断连）");
+    return;
+  }
+
   writer()->writeClipboardCaps(rfb::clipboardUTF8 |
                                rfb::clipboardRequest |
                                rfb::clipboardPeek |
@@ -843,6 +987,9 @@ void CConnection::clipboardRequest(uint32_t flags)
 
 void CConnection::clipboardPeek()
 {
+  /* Apple 对端禁止一切扩展消息（实测断连，见 isExtensionClipboardSuppressed）。 */
+  if (isExtensionClipboardSuppressed())
+    return;
   if (server.clipboardFlags() & rfb::clipboardNotify)
     writer()->writeClipboardNotify(hasLocalClipboard ? rfb::clipboardUTF8 : 0);
 }
@@ -950,6 +1097,14 @@ void CConnection::requestClipboard()
     return;
   }
 
+  /* Apple 对端禁止一切扩展消息（实测断连，见 isExtensionClipboardSuppressed）。
+     等待标准 ServerCutText 即可——不声称 Mac 一定支持，只是不发断连消息。 */
+  if (isExtensionClipboardSuppressed()) {
+    ++diagAppleGuardBlockedCount;
+    vlog.debug("requestClipboard: Apple 对端不发扩展 ClipboardRequest，等标准 ServerCutText");
+    return;
+  }
+
   if (server.clipboardFlags() & rfb::clipboardRequest) {
     vlog.debug("requestClipboard: 发送扩展 ClipboardRequest");
     writer()->writeClipboardRequest(rfb::clipboardUTF8);
@@ -964,6 +1119,25 @@ void CConnection::announceClipboard(bool available)
 {
   hasLocalClipboard = available;
   unsolicitedClipboardAttempt = false;
+
+  /* 不变量 I3：Apple 对端不走 TigerVNC 扩展剪贴板路径（实测断连）。
+     本机剪贴板变化由 Apple 私有通道处理（发送 pasteboard 消息），
+     不在此处发任何扩展消息。 */
+  if (isExtensionClipboardSuppressed()) {
+    ++diagAppleGuardBlockedCount;
+    /* Apple 通道：不发任何 TigerVNC 扩展消息（实测断连），但**必须触发
+       内容回调**——托管层正是通过 handleClipboardRequest() 把本机文本
+       交下来、再由 sendClipboardData() 走 pasteboard(0x1f) 发出去。
+       这里直接 return 会让整条发送链路断掉（活 6 审核发现）。
+
+       只对 available 触发：撤消通告（available=false）时没有内容要发，
+       调下去反而会让托管层白读一次剪贴板。空内容由托管层自己拦
+       （PushLocalClipboardCore 的空文本分支），原生层不重复判。 */
+    vlog.debug("Apple 通道：跳过扩展剪贴板通告，直接走内容回调");
+    if (available)
+      handleClipboardRequest();
+    return;
+  }
 
   // 想试试没被要求的传输？
   if (available &&
@@ -986,6 +1160,30 @@ void CConnection::announceClipboard(bool available)
 
 void CConnection::sendClipboardData(const char* data)
 {
+  /* 不变量 I3：Apple 对端不走扩展剪贴板路径（Provide/Notify 实测断连）。
+     发到 Mac 的剪贴板内容走 ApplePasteboard 的 pasteboard(0x1f) 消息，
+     由 Apple 通道负责；这里直接返回，避免任何扩展消息落到线路上。 */
+  if (isExtensionClipboardSuppressed()) {
+    ++diagAppleGuardBlockedCount;
+    /* 不变量：Apple 对端通道非 Active 时不得发送私有消息；文本改发
+       标准 ClientCutText。这里只影响 Apple 对端，不保证对方处理该消息。 */
+    if (!appleChannel_.maySendAppleMessage()) {
+      writer()->writeClientCutText(data);
+      return;
+    }
+    /* Apple 通道已启用：改走私有 pasteboard 消息（不变量 I3）。
+       记指纹用于回环判定（I4）——**口径必须与接收端一致**：
+       两端都算「提取出来的 UTF-8 文本」，不能一端算纯文本、
+       另一端算 flavour 包（那样永远不相等，回环防护形同虚设；
+       活 6 审核发现）。 */
+    const std::vector<uint8_t> text(bytesOf(data, strlen(data)));
+    lastAppleSentFingerprint_ = applePasteboard::fingerprint(text);
+    writer()->writeAppleMessage(applePasteboard::buildPasteboardText(data));
+    vlog.debug("Apple 通道：已发送 pasteboard 文本 %d 字节",
+               (int)strlen(data));
+    return;
+  }
+
   if (server.clipboardFlags() & rfb::clipboardProvide) {
   // FIXME: 这段转换魔法应该挪到 CMsgWriter 里
     std::string filtered(core::convertCRLF(data));

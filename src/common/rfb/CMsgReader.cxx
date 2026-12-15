@@ -30,10 +30,13 @@
 #include <core/i18n.h>
 #include <core/string.h>
 
+#include <string.h>
+
 #include <rdr/InStream.h>
 #include <rdr/ZlibInStream.h>
 
 #include <rfb/msgTypes.h>
+#include <rfb/ApplePasteboard.h>
 #include <rfb/qemuTypes.h>
 #include <rfb/clipboardTypes.h>
 #include <rfb/Exception.h>
@@ -203,6 +206,12 @@ bool CMsgReader::readMsg()
       break;
     case msgTypeQEMUServerMessage:
       ret = readQEMUServerMessage();
+      break;
+    case msgTypeAppleMiscStatus:
+      ret = readAppleMiscStatus();
+      break;
+    case msgTypeApplePasteboard:
+      ret = readApplePasteboard();
       break;
     default:
       /* 诊断：macOS 27 的 ScreenSharingSubscriber 可能发私有消息类型。
@@ -560,6 +569,111 @@ bool CMsgReader::readFence()
 bool CMsgReader::readEndOfContinuousUpdates()
 {
   handler->endOfContinuousUpdates();
+  return true;
+}
+
+bool CMsgReader::readAppleMiscStatus()
+{
+  /* 实测 macOS 27.2.1 的完整 8 字节形态：
+       [0x14][00 00 04][00 01 00 0c]
+        type | len(u16@1..2) | body(4)
+     读法：type 已被 readMsg 吃掉，这里读 3 字节 header（偏移1..3），
+     len = header[1..2]，再读 len 字节 body；command 在 body[2..3]。 */
+  /* 事务式读取：setRestorePoint 记住位置，hasDataOrRestore 在数据不足时
+     自动回退到该位置并返回 false。缺这一步的话，分片到达时先读走的
+     3 字节 header 会永久丢失，下次进入时把 body 当 header 读——整条流
+     从此错位（活 6 审核发现）。 */
+  is->setRestorePoint();
+
+  if (!is->hasDataOrRestore(3))
+    return false;
+
+  uint8_t header[3];
+  is->readBytes(header, 3);
+  const int bodyLen = ((int)header[1] << 8) | header[2];
+
+  if (bodyLen < 0) {
+    /* 长度非法：先清掉 restore point 再退出，否则下一次调用会因
+       「Nested use of input stream restore point」抛 logic_error。 */
+    is->clearRestorePoint();
+    throw protocol_error(_("Invalid Apple MiscStatus length"));
+  }
+
+  /* 注意：这里传的是「从当前位置起还需要的字节数」= bodyLen，
+     **不是** 3+bodyLen。hasData() 在有 restorePoint 时会自己把
+     已读的 3 字节加回去（内部 overrun(length + restoreDiff)），
+     传 3+bodyLen 会算成需要 6+bodyLen → 数据永远"不够"，
+     直接抛 end_of_stream（活 6 自测发现的实现 bug）。 */
+  if (!is->hasDataOrRestore(bodyLen))
+    return false;
+
+  is->clearRestorePoint();
+
+  std::vector<uint8_t> body(bodyLen);
+  if (bodyLen > 0)
+    is->readBytes(body.data(), bodyLen);
+
+  const uint16_t command =
+    applePasteboard::parseMiscStatusCommand(body.data(), bodyLen);
+
+  vlog.debug("Apple MiscStatus: len=%d command=%u", bodyLen, (unsigned)command);
+  handler->appleMiscStatus(command);
+  return true;
+}
+
+bool CMsgReader::readApplePasteboard()
+{
+  /* Pasteboard(0x1f)：[type][pad3][rawLen@8][cmpLen@12][zlib...]
+     type 已被吃掉，先读 15 字节补到 16 字节头的末尾，再读压缩段。 */
+  /* 事务式读取（同 readAppleMiscStatus）：分片到达时必须回退，
+     否则读走的 15 字节永久丢失，下次把压缩段当头部读 → 流错位。 */
+  is->setRestorePoint();
+
+  if (!is->hasDataOrRestore(15))
+    return false;
+
+  uint8_t header[15];
+  is->readBytes(header, 15);
+
+  /* 拼成完整 16 字节头交给解析器（绝对偏移口径：rawLen@8、cmpLen@12）。
+     header[0..14] 对应绝对偏移 1..15。 */
+  uint8_t full[16];
+  full[0] = (uint8_t)msgTypeApplePasteboard;
+  memcpy(full + 1, header, 15);
+
+  const auto hdr = applePasteboard::parsePasteboardHeader(full, 16);
+  if (!hdr.valid) {
+    vlog.error("Apple Pasteboard 头非法（raw=%u cmp=%u），中止读取",
+               hdr.rawLen, hdr.cmpLen);
+    throw protocol_error(_("Invalid Apple Pasteboard header"));
+  }
+
+  /* 压缩段也必须够：不够就回退到消息起点，等下次数据到齐再读。 */
+  /* 同 readAppleMiscStatus：传「从当前位置还需要的字节数」= cmpLen，
+     不是 15+cmpLen（hasData 会自己把已读的 15 字节加回去）。 */
+  if (!is->hasDataOrRestore((int)hdr.cmpLen))
+    return false;
+
+  is->clearRestorePoint();
+
+  std::vector<uint8_t> compressed(hdr.cmpLen);
+  if (hdr.cmpLen > 0)
+    is->readBytes(compressed.data(), (int)hdr.cmpLen);
+
+  /* 解压后交给 handler——只传未压缩的 flavour 包，压缩细节留在 reader 层。 */
+  /* 严格按头里声明的 rawLen 限制解压输出：超过声明长度判失败，
+     防止「头写 10 字节、实际解出 1 GB」的压缩膨胀（活 6 审核发现）。 */
+  auto raw = applePasteboard::decompress(compressed.data(), (int)hdr.cmpLen,
+                                         (int64_t)hdr.rawLen);
+  if (raw.empty()) {
+    vlog.error("Apple Pasteboard 解压失败（cmp=%u raw=%u）",
+               hdr.cmpLen, hdr.rawLen);
+    return true;   /* 不抛：解压失败不该断连（不变量 I2） */
+  }
+
+  vlog.debug("Apple Pasteboard: raw=%u cmp=%u 解压后=%u",
+             hdr.rawLen, hdr.cmpLen, (unsigned)raw.size());
+  handler->applePasteboard(raw.data(), (int)raw.size());
   return true;
 }
 
