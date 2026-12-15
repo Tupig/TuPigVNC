@@ -30,6 +30,12 @@ namespace rfb {
 
   const int msgTypeServerFence = 248;
 
+  /* Apple Screen Sharing 私有消息（活 6，服务端→客户端方向）。
+     实测 macOS 27.2.1 会发 0x14（MiscStatus），不回 0x1f 除非先收到
+     command=2。标准 RFB 不用 0x14/0x1f，不与上面撞号。 */
+  const int msgTypeAppleMiscStatus = 0x14;
+  const int msgTypeApplePasteboard = 0x1f;
+
   // 服务端到客户端的消息类型
 
   const int msgTypeSetPixelFormat = 0;

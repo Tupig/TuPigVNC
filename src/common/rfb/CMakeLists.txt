@@ -53,6 +53,7 @@ target_include_directories(rfbserver PUBLIC ${CMAKE_SOURCE_DIR}/src/common)
 target_link_libraries(rfbserver PRIVATE core rdr network rfb)
 
 add_library(rfbclient STATIC
+  ApplePasteboard.cxx
   CConnection.cxx
   CMsgReader.cxx
   CMsgWriter.cxx
@@ -74,6 +75,9 @@ add_library(rfbclient STATIC
 
 target_include_directories(rfbclient PUBLIC ${CMAKE_SOURCE_DIR}/src/common)
 target_link_libraries(rfbclient PRIVATE core rdr rfb)
+# ApplePasteboard 用 zlib 做 pasteboard 压缩/解压。
+target_include_directories(rfbclient SYSTEM PUBLIC ${ZLIB_INCLUDE_DIRS})
+target_link_libraries(rfbclient PRIVATE ${ZLIB_LIBRARIES})
 
 # libstdc++ doesn't implicitly include this, although it is very much
 # required when using any of the C++ threading features (at least on
