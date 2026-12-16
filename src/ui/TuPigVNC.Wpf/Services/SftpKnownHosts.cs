@@ -12,6 +12,46 @@ namespace TuPigVNC.Wpf.Services;
 internal static class SftpKnownHosts
 {
     internal enum SaveResult { Added, AlreadyTrusted, KeyChanged }
+    internal enum TrustStatus { Trusted, NotFound, Invalid }
+    internal readonly record struct TryGetResult(TrustStatus Status, string? KeyEncoded);
+
+    // 不变量：读取与保存使用同一跨进程锁；无法解析的库绝不能当成首次信任。
+    internal static Task<TryGetResult> TryGetAsync(string directory, string host, int port) =>
+        Task.Run(() => TryGet(directory, host, port));
+
+    private static TryGetResult TryGet(string root, string host, int port)
+    {
+        string identity = FormatHost(host, port);
+        using var mutex = new Mutex(false, MutexNameForTest);
+        bool acquired = false;
+        try
+        {
+            try { acquired = mutex.WaitOne(TimeSpan.FromSeconds(10)); }
+            catch (AbandonedMutexException) { acquired = true; }
+            if (!acquired) throw new TimeoutException("等待主机信任库锁超时。");
+            try
+            {
+                string directory = Path.Combine(Path.GetFullPath(root), "ssh-trust");
+                string path = Path.Combine(directory, "known_hosts");
+                RejectReparseChain(path, root);
+                string content;
+                try { content = File.ReadAllText(path, new UTF8Encoding(false, true)); }
+                catch (FileNotFoundException) { return new(TrustStatus.NotFound, null); }
+                catch (DirectoryNotFoundException) { return new(TrustStatus.NotFound, null); }
+                var entries = Parse(content);
+                return entries.TryGetValue(identity, out string? key)
+                    ? new(TrustStatus.Trusted, key)
+                    : new(TrustStatus.NotFound, null);
+            }
+            catch (IOException) { return new(TrustStatus.Invalid, null); }
+            catch (UnauthorizedAccessException) { return new(TrustStatus.Invalid, null); }
+            catch (DecoderFallbackException) { return new(TrustStatus.Invalid, null); }
+            catch (ArgumentException) { return new(TrustStatus.Invalid, null); }
+            catch (NotSupportedException) { return new(TrustStatus.Invalid, null); }
+        }
+        finally { if (acquired) mutex.ReleaseMutex(); }
+    }
+    // 默认值也是生产锁名；测试仅在隔离作用域内替换并恢复。
     internal static string MutexNameForTest { get; set; } = @"Local\TuPigVNC-known-hosts";
     private static readonly Regex HostPattern = new(@"\A[A-Za-z0-9._:-]+\z", RegexOptions.CultureInvariant);
     // TODO：非 Ed25519 主机密钥提示随连接流程接入一起实现。
@@ -67,9 +107,14 @@ internal static class SftpKnownHosts
     // 不变量：未确认的密钥不能写入；无法安全解析或已有密钥不同，原文件保持不变。
     // 同一跨进程锁内完成读取、比对、写入；调用方通过 Task.Run 将等待移出 UI 线程。
     internal static Task<SaveResult> SaveConfirmedAsync(string directory, string host, int port,
-        string encodedKey, bool confirmed) => Task.Run(() => SaveConfirmed(directory, host, port, encodedKey, confirmed));
+        string encodedKey, bool confirmed) =>
+        SaveConfirmedAsync(directory, host, port, encodedKey, confirmed, CancellationToken.None);
 
-    private static SaveResult SaveConfirmed(string directory, string host, int port, string encodedKey, bool confirmed)
+    internal static Task<SaveResult> SaveConfirmedAsync(string directory, string host, int port,
+        string encodedKey, bool confirmed, CancellationToken token) =>
+        Task.Run(() => SaveConfirmed(directory, host, port, encodedKey, confirmed, token));
+
+    private static SaveResult SaveConfirmed(string directory, string host, int port, string encodedKey, bool confirmed, CancellationToken token)
     {
         if (!confirmed) throw new InvalidOperationException("用户尚未确认主机指纹。");
         string identity = FormatHost(host, port);
@@ -78,9 +123,16 @@ internal static class SftpKnownHosts
         bool acquired = false;
         try
         {
-            try { acquired = mutex.WaitOne(TimeSpan.FromSeconds(10)); }
-            catch (AbandonedMutexException) { acquired = true; }
-            if (!acquired) throw new TimeoutException("等待主机信任库锁超时。");
+            var deadline = System.Diagnostics.Stopwatch.StartNew();
+            while (!acquired)
+            {
+                token.ThrowIfCancellationRequested();
+                var remaining = TimeSpan.FromSeconds(10) - deadline.Elapsed;
+                if (remaining <= TimeSpan.Zero) throw new TimeoutException("等待主机信任库锁超时。");
+                try { acquired = mutex.WaitOne(remaining < TimeSpan.FromMilliseconds(100) ? remaining : TimeSpan.FromMilliseconds(100)); }
+                catch (AbandonedMutexException) { acquired = true; }
+            }
+            token.ThrowIfCancellationRequested();
             string root = directory;
             directory = PrepareDirectory(root);
             string path = Path.Combine(directory, "known_hosts");
@@ -92,7 +144,10 @@ internal static class SftpKnownHosts
             if (entries.TryGetValue(identity, out string? existing))
                 return existing == encodedKey ? SaveResult.AlreadyTrusted : SaveResult.KeyChanged;
             string line = $"{identity} {Algorithm} {encodedKey}\n";
-            WriteAtomic(path, content + (content.Length > 0 && !content.EndsWith('\n') ? "\n" : "") + line);
+            string updated = content + (content.Length > 0 && !content.EndsWith('\n') ? "\n" : "") + line;
+            // 提交点：此检查通过后的取消不撤销写入，也不保证 Cancel 返回后不再写盘。
+            token.ThrowIfCancellationRequested();
+            WriteAtomic(path, updated);
             return SaveResult.Added;
         }
         finally { if (acquired) mutex.ReleaseMutex(); }
@@ -130,6 +185,36 @@ internal static class SftpKnownHosts
     }
 
     private static IOException InvalidStore() => new("信任库内容无法安全解析，已停止使用，请人工检查。");
+
+    /// <summary>
+    /// 计算 Ed25519 主机密钥的 SHA-256 指纹，格式与 <c>ssh-keygen -lf</c> 完全一致
+    /// （<c>SHA256:</c> + 44 字符无填充 base64），用户可直接与服务器上打印的指纹逐字比对。
+    /// 哈希输入是同一段 51 字节 wire 数据（uint32 长度 + 算法名 + uint32 长度 + 32 字节公钥）。
+    /// </summary>
+    internal static string ComputeSha256Fingerprint(string encodedKey)
+    {
+        ValidateKey(encodedKey);   // 非法密钥在这里抛 ArgumentException，不返回可疑指纹
+        byte[] digest = System.Security.Cryptography.SHA256.HashData(Convert.FromBase64String(encodedKey));
+        return "SHA256:" + Convert.ToBase64String(digest).TrimEnd('=');
+    }
+
+    /// <summary>
+    /// 为一次性取钥预检准备独立目录：与持久库同等的「禁继承 ACL + 仅当前用户」隔离。
+    /// 预检目录里会被 ssh 直接写入采集到的密钥，隔离强度不能比持久库弱。
+    /// </summary>
+    internal static void PrepareIsolatedDirectoryForProbe(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        if (SetDirectoryAclForTest is { } setAcl) { setAcl(directory); return; }
+        var sid = WindowsIdentity.GetCurrent().User ?? throw new IOException("无法确定当前用户，拒绝使用预检目录。");
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.SetOwner(sid);
+        security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(directory).SetAccessControl(security);
+    }
 
     private static void ValidateKey(string value)
     {
