@@ -249,6 +249,13 @@ VNC_API int vnc_audio_available(VncSession* s);
  * 网络统计
  * ====================================================================== */
 
+/* 活 12 分段耗时（累计微秒）：解码 / 拷贝 / 整帧处理。
+   只用于性能定位，UI 不显示。任一输出指针可为 NULL。 */
+VNC_API void vnc_get_frame_timing(VncSession* s, unsigned long long* decodeUs,
+                                  unsigned long long* copyUs,
+                                  unsigned long long* frameUs,
+                                  unsigned long long* completedFrames);
+
 /* 帧请求写出到下一帧开始的时间差估算（中位数 + 有效样本数）。
    连续更新模式下不采样，Continuous 输出 1 表示该指标不可测。
    任一输出指针可为 NULL。不保证时间差对应本次请求（RFB 无请求 ID）。 */

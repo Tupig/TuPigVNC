@@ -532,6 +532,25 @@ VNC_API void vnc_get_apple_channel(VncSession* s,
   }
 }
 
+VNC_API void vnc_get_frame_timing(VncSession* s, unsigned long long* decodeUs,
+                                  unsigned long long* copyUs,
+                                  unsigned long long* frameUs,
+                                  unsigned long long* completedFrames)
+{
+  if (decodeUs) *decodeUs = 0;
+  if (copyUs) *copyUs = 0;
+  if (frameUs) *frameUs = 0;
+  if (completedFrames) *completedFrames = 0;
+  try {
+    if (!s) return;
+    const auto stats = s->copyStats();
+    if (decodeUs) *decodeUs = stats.diagDecodeUs;
+    if (copyUs) *copyUs = stats.diagCopyUs;
+    if (frameUs) *frameUs = stats.diagFrameUs;
+    if (completedFrames) *completedFrames = stats.diagCompletedFrames;
+  } catch (...) { }
+}
+
 VNC_API void vnc_get_frame_request_samples(VncSession* s, unsigned* medianMs,
                                            unsigned* count, unsigned* continuous)
 {

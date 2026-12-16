@@ -177,6 +177,32 @@ public:
     unsigned frameRequestMedianMs;
     unsigned frameRequestSampleCount;
     unsigned frameRequestUnavailableContinuous;
+
+    /* 活 12 分段打点（累计微秒，追加在末尾）。只用于定位，UI 暂不显示。
+
+       ⚠️ **口径经过源码逐行核查，比直觉更弱，别当成互斥分段**：
+       - diagFrameUs（区间 A）：CMsgReader 在消息头后调 framebufferUpdateStart、
+         最后矩形后调 End，所以这是**墙钟总时间**，含「读网络 + 等待 + 提交
+         解码 + 等待异步解码 + 拷贝」。**消息头之后像素仍会分批到达**，
+         不能说「网络在收到帧之前就结束了」。
+       - diagDecodeUs（区间 B）：只含 `decoder.decodeRect` 这个**调用**的耗时。
+         实际解码由 DecodeManager 工作线程异步执行，CConnection.cxx:745 的
+         `decoder.flush()` 等待它完成的部分**不计入**这里。
+         → 它是「提交+解析调用」耗时，**不是纯解码 CPU 时间**。
+       - diagCopyUs（区间 C）：copyToExternal 全程（锁外计时）。
+
+       **正确用法**：三个值分别报告每帧平均（A / B / C 各一个数）。
+       **错误用法**：A - B - C 当「其它」——B 和 C 是 A 内的主线程子区间，
+       但 A 里还含异步解码等待，拆出来的「其它」既不是 CPU 时间也不可命名；
+       服务端生成与 A 可重叠，更不能相加做占比。
+       要判断 CPU 瓶颈需要另做 profiling（采样器），这三个计数器只能回答
+       「客户端从收到帧消息头到帧尾花了多久」和「提交/拷贝各占多少主线程时间」。 */
+    unsigned long long diagDecodeUs;
+    unsigned long long diagCopyUs;
+    unsigned long long diagFrameUs;
+    /* 与上面三个值对应的**已完成帧数**：三者都是累计到这一帧为止的值。
+       读侧必须用它做分母，不能用 statUpdates（两者递增时机不同）。 */
+    unsigned long long diagCompletedFrames;
   };
   Stats copyStats() const;
 
@@ -428,6 +454,20 @@ private:
 
   // 只短暂持锁读写固定数组；排序在复制快照后锁外完成。
   mutable std::mutex frameSamplesMutex_;
+
+  /* 活 12 计时快照：**每帧末在锁内一次性发布**（A/B/C 累计 + 对应的已完成帧数）。
+     为什么要锁：读侧如果分别读三个 atomic，会读到「A 已加、B 还没加」的
+     半帧状态；单变量 atomic 保证不了三个值属于同一帧（审查指出）。
+     热路径代价：每帧一次 lock/unlock，无分配，量级可忽略（B4 会实测）。
+     语义：completedFrames 与它前面的 A/B/C 严格对应同一批已完成帧。 */
+  struct FrameTimingSnapshot {
+    unsigned long long decodeUs = 0;
+    unsigned long long copyUs = 0;
+    unsigned long long frameUs = 0;
+    unsigned long long completedFrames = 0;
+  };
+  mutable std::mutex frameTimingMutex_;
+  FrameTimingSnapshot frameTimingSnapshot_;
   FrameRequestSamples frameSamples_;
   bool frameSamplesContinuous_ = false;
   void resetFrameSamples();

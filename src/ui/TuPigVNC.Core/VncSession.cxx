@@ -795,6 +795,21 @@ void VncSession::setFramebuffer(uint8_t* data, int width, int height,
 
 void VncSession::copyToExternal()
 {
+  /* 活 12 打点：**必须在锁外取时刻**——锁内取会与拷贝本身抢 fbMutex_，
+     数字会失真（规格里写明的坑）。这里在函数入口取、返回前加，中间
+     的 lock_guard 作用域不受影响。 */
+  const auto copyStart = std::chrono::steady_clock::now();
+  struct CopyTimer {
+    unsigned long long& counter;
+    std::chrono::steady_clock::time_point start;
+    ~CopyTimer() {
+      // 累加到**本帧增量**（非累计），由帧末统一发布进快照。
+      counter += static_cast<unsigned long long>(
+          std::chrono::duration_cast<std::chrono::microseconds>(
+              std::chrono::steady_clock::now() - start).count());
+    }
+  } copyTimer{frameCopyUs_, copyStart};
+
   std::lock_guard<std::mutex> lock(fbMutex_);
 
   if (internalFb_ == nullptr)
@@ -1407,6 +1422,12 @@ void VncSession::framebufferUpdateStart()
     try { updateStartPos_ = sock_->inStream().pos(); } catch (...) { }
   }
   updateStartTime_ = std::chrono::steady_clock::now();
+  /* 活 12：本帧增量在**帧开始时清零**，而不是只靠帧末清。
+     为什么必须在这里清：如果上一帧被中断（断线、协议错误、异常路径），
+     帧末的 RAII 就不会执行，残留的增量会算进下一帧，污染数据。
+     这里清零保证每次统计都从干净的起点开始。 */
+  frameDecodeUs_ = 0;
+  frameCopyUs_ = 0;
   dirtyRects_.clear();
 
   rfb::CConnection::framebufferUpdateStart();
@@ -1414,6 +1435,41 @@ void VncSession::framebufferUpdateStart()
 
 void VncSession::framebufferUpdateEnd()
 {
+  /* 活 12 打点：**整帧墙钟耗时**（区间 A）。
+     起点是 framebufferUpdateStart 里记的 updateStartTime_——**不是本函数入口**。
+     为什么必须从那里算：解码发生在 dataRect/readAndDecodeRect（基类），
+     早在本函数之前就完成了。从本函数入口计时会**漏掉整段解码**（审查发现）。
+
+     ⚠️ **口径限制（重要，别当互斥分段用）**：
+     这是**墙钟时间**，包含「读网络 + 等待 + 解码 + 拷贝」的总和。这些组成部分
+     在时间上**可以重叠**（例如服务端正在发下一段数据时客户端在解码上一段），
+     所以 **diagFrameUs ≠ diagDecodeUs + diagCopyUs + 其它**——
+     不能用减法拆出「其它」，那样算出的百分比没有物理意义（协作方审查指出）。
+     正确用法：把三者当**独立的观测值**分别报告（每帧平均解码耗时、
+     每帧平均拷贝耗时、每帧墙钟总耗时），不强行凑成 100%。
+     服务端生成与网络传输更是不同进程/不同机器上的事，与 A 无可比性。 */
+  struct FrameTimer {
+    VncSession* self;
+    std::chrono::steady_clock::time_point start;
+    ~FrameTimer() {
+      const auto frameUs = static_cast<unsigned long long>(
+          std::chrono::duration_cast<std::chrono::microseconds>(
+              std::chrono::steady_clock::now() - start).count());
+      /* 活 12：**帧末一次性发布** A/B/C + 已完成帧数。
+         三个值必须在同一把锁里一起写，否则读侧会拿到「A 已加 B 未加」的
+         半帧状态（审查指出，单变量 atomic 保证不了同帧性）。
+         这里的 B/C 是**本帧增量**（在本帧开始时清零的成员），
+         发布时累加进快照。 */
+      std::lock_guard<std::mutex> lock(self->frameTimingMutex_);
+      self->frameTimingSnapshot_.frameUs += frameUs;
+      self->frameTimingSnapshot_.decodeUs += self->frameDecodeUs_;
+      self->frameTimingSnapshot_.copyUs += self->frameCopyUs_;
+      self->frameTimingSnapshot_.completedFrames += 1;
+      self->frameDecodeUs_ = 0;
+      self->frameCopyUs_ = 0;
+    }
+  } frameTimer{this, updateStartTime_};
+
   rfb::CConnection::framebufferUpdateEnd();
 
   copyToExternal();
@@ -1569,6 +1625,17 @@ VncSession::Stats VncSession::copyStats() const
   const auto sampleResult = frameSnapshot.snapshot(frameSampleNowMs());
   stats.frameRequestMedianMs = sampleResult.medianMs;
   stats.frameRequestSampleCount = sampleResult.count;
+  // 活 12 计时快照：锁内一次性复制，保证 A/B/C 与 completedFrames
+  // 属于同一批已完成帧（分别读三个 atomic 会读到半帧状态）。
+  FrameTimingSnapshot timing;
+  {
+    std::lock_guard<std::mutex> lock(frameTimingMutex_);
+    timing = frameTimingSnapshot_;
+  }
+  stats.diagDecodeUs = timing.decodeUs;
+  stats.diagCopyUs = timing.copyUs;
+  stats.diagFrameUs = timing.frameUs;
+  stats.diagCompletedFrames = timing.completedFrames;
   return stats;
 }
 

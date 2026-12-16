@@ -355,6 +355,10 @@ internal static class VncInterop
         out uint channelState, out uint guardBlocked);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_get_frame_timing(IntPtr s,
+        out ulong decodeUs, out ulong copyUs, out ulong frameUs, out ulong completedFrames);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_get_frame_request_samples(IntPtr s,
         out uint medianMs, out uint count, out uint continuous);
 
@@ -1017,8 +1021,27 @@ internal sealed class VncSession : IDisposable
         finally { Unpin(); }
     }
 
+    /// <summary>活 12 分段耗时（累计微秒）：解码 / 拷贝 / 整帧。只用于性能定位。</summary>
+    public (ulong DecodeUs, ulong CopyUs, ulong FrameUs, ulong CompletedFrames) GetFrameTiming()
+    {
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return (0, 0, 0, 0);
+        try
+        {
+            try
+            {
+                VncInterop.vnc_get_frame_timing(handle, out ulong d, out ulong c, out ulong f,
+                    out ulong n);
+                return (d, c, f, n);
+            }
+            catch (EntryPointNotFoundException) { return (0, 0, 0, 0); }
+            catch (DllNotFoundException) { return (0, 0, 0, 0); }
+        }
+        finally { Unpin(); }
+    }
+
     /// <summary>
-    /// 是否至少成功测到过一次 RTT。
+    /// 是否至少成功测过一次 RTT。
     /// 本地/局域网 RTT 取整为 0ms 是合法的，不能靠 RttMs &gt; 0 判断。
     /// 旧核心没有这个符号时退回 RttMs &gt; 0 的旧判断。
     /// </summary>

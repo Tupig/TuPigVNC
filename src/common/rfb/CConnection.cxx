@@ -717,8 +717,15 @@ bool CConnection::readAndDecodeRect(const core::Rect& r, int encoding,
     ~PFGuard() { conn->server.setPF(saved); }
   } guard(this, pf);
 
+  // 活 12 打点：热路径只做一次时间戳读取 + 一次原子加，无分配无锁。
+  const auto decodeStart = std::chrono::steady_clock::now();
   bool ret = decoder.decodeRect(r, encoding, pb);
   decoder.flush();
+  // 活 12：累加到**本帧增量**（非累计），由派生类在帧末一次性发布进快照，
+  // 保证读侧拿到的 A/B/C 属于同一批已完成帧（审查指出单变量 atomic 做不到）。
+  frameDecodeUs_ += static_cast<unsigned long long>(
+      std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - decodeStart).count());
 
   return ret;
 }
@@ -815,7 +822,15 @@ void CConnection::audioData(const uint8_t* data, size_t length)
 
 bool CConnection::dataRect(const core::Rect& r, int encoding)
 {
-  return decoder.decodeRect(r, encoding, framebuffer);
+  // 活 12 打点：直解路径（无 PixelFormat 转换），同样只做一次时间戳 + 一次原子加。
+  const auto decodeStart = std::chrono::steady_clock::now();
+  const bool ret = decoder.decodeRect(r, encoding, framebuffer);
+  // 活 12：累加到**本帧增量**（非累计），由派生类在帧末一次性发布进快照，
+  // 保证读侧拿到的 A/B/C 属于同一批已完成帧（审查指出单变量 atomic 做不到）。
+  frameDecodeUs_ += static_cast<unsigned long long>(
+      std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - decodeStart).count());
+  return ret;
 }
 
 void CConnection::setColourMapEntries(int /*firstColour*/,

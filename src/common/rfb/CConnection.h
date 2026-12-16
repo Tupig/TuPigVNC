@@ -407,6 +407,19 @@ namespace rfb {
        而不是靠读源码文本——源码断言在 CRLF 工作区/重构后容易失效
        （K-37）。 */
     std::atomic<unsigned> diagAppleGuardBlockedCount;
+
+    /* 活 12 分段打点：累计微秒数。**只追加在末尾**（C ABI 按位置读）。
+       为什么用 unsigned long long 微秒：毫秒精度在 1080p 单帧上只有几十毫秒，
+       分不出「解码 vs 拷贝」各占多少；微秒才能给出可信占比。
+       为什么放 CConnection（基类）而不是 VncSession：解码段在 rfb 库，
+       拷贝段在 Core 库，派生类可直接读基类的 protected 成员。 */
+
+    /* 本帧增量（只在事件循环线程上读写，不需要原子）：
+       解码累加 here，帧末由派生类发布进快照后清零。
+       为什么不用原子：它只被事件循环线程碰，加原子是多余开销且避免不了
+       「三个值不同帧」的问题——那个问题靠派生类的锁内发布解决。 */
+    unsigned long long frameDecodeUs_ = 0;
+    unsigned long long frameCopyUs_ = 0;
     // 事件循环写入快照，其他线程只读取原子值，不访问状态机。
     std::atomic<unsigned> diagAppleChannelState{0};
 
@@ -427,7 +440,8 @@ namespace rfb {
                   std::is_same_v<decltype(diagServerCutTextCount), std::atomic<unsigned>> &&
                   std::is_same_v<decltype(diagClipboardNotifyCount), std::atomic<unsigned>> &&
                   std::is_same_v<decltype(diagClipboardProvideCount), std::atomic<unsigned>> &&
-                  std::atomic<unsigned>::is_always_lock_free,
+                  std::atomic<unsigned>::is_always_lock_free &&
+                  std::atomic<unsigned long long>::is_always_lock_free,
                   "诊断计数器必须保持 std::atomic（跨线程读写，普通类型是数据竞争/UB）；"
                   "若确要改动，先读 CConnection.h 本注释与 tmp/tests/unit/cconnection-diag.cxx 的探底结论");
 
