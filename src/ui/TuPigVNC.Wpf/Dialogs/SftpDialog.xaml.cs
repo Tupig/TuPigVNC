@@ -10,6 +10,8 @@ namespace TuPigVNC.Wpf.Dialogs;
 public partial class SftpDialog : Window
 {
     private CancellationTokenSource? _transfer;
+    /// <summary>等待用户核对主机指纹的确认；取消/关窗时置 false（取消不等于接受）。</summary>
+    private TaskCompletionSource<bool>? _trust;
 
     public SftpDialog()
     {
@@ -56,7 +58,17 @@ public partial class SftpDialog : Window
         StatusText.Text = upload ? "正在上传…" : "正在下载…";
         try
         {
-            await SftpTransfer.TransferAsync(upload, host, user, port, remote, picker.FileName, transfer.Token);
+            // 先确认主机身份：首次连接要用户核对指纹，换钥直接拒绝。
+            var outcome = await SftpHostTrust.EnsureTrustedAsync(
+                UserDataDir.Resolved, host, port, user, ShowTrustAsync, transfer.Token);
+            if (outcome != SftpHostTrust.TrustOutcome.Proceed)
+            {
+                StatusText.Text = SftpHostTrust.Describe(outcome);
+                return;
+            }
+            StatusText.Text = upload ? "正在上传…" : "正在下载…";
+            await SftpTransfer.TransferAsync(
+                upload, host, user, port, remote, picker.FileName, UserDataDir.Resolved, transfer.Token);
             StatusText.Text = upload ? "上传完成。" : "下载完成。";
         }
         catch (OperationCanceledException)
@@ -77,6 +89,46 @@ public partial class SftpDialog : Window
         }
     }
 
+    /// <summary>
+    /// 把指纹展示给用户并等核对结果。取消（关窗/点取消）按「不接受」处理，
+    /// 绝不把取消当成默许。面板每次重新确认，不沿用上次的勾选。
+    /// </summary>
+    private Task<bool> ShowTrustAsync(string fingerprint, CancellationToken token)
+    {
+        var response = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (token.IsCancellationRequested) { response.TrySetResult(false); return; }
+            _trust?.TrySetResult(false);
+            _trust = response;
+            TrustFingerprintText.Text = fingerprint;
+            TrustCheck.IsChecked = false;      // 每次重新确认
+            TrustAccept.IsEnabled = false;
+            TrustPanel.Visibility = Visibility.Visible;
+            TrustCheck.Focus();
+        });
+        // 取消时结束等待，避免 UI 卡在一个永远不会有人点的确认上。
+        using var registration = token.Register(() => response.TrySetResult(false));
+        return response.Task;
+    }
+
+    private void TrustCheck_Changed(object sender, RoutedEventArgs e) =>
+        TrustAccept.IsEnabled = TrustCheck.IsChecked == true;   // 只有用户自己勾选才解锁
+
+    private void TrustAccept_Click(object sender, RoutedEventArgs e)
+    {
+        TrustPanel.Visibility = Visibility.Collapsed;
+        _trust?.TrySetResult(true);
+        _trust = null;
+    }
+
+    private void TrustReject_Click(object sender, RoutedEventArgs e)
+    {
+        TrustPanel.Visibility = Visibility.Collapsed;
+        _trust?.TrySetResult(false);
+        _trust = null;
+    }
+
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
         if (_transfer is null) Close();
@@ -86,6 +138,7 @@ public partial class SftpDialog : Window
     protected override void OnClosed(EventArgs e)
     {
         // 会话窗口关闭时，WPF 会直接关掉它拥有的窗口，不一定触发 Closing。
+        _trust?.TrySetResult(false);   // 正在等核对时关窗：按「不接受」收尾
         _transfer?.Cancel();
         base.OnClosed(e);
     }

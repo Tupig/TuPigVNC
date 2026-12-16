@@ -27,12 +27,40 @@ internal static partial class SftpTransfer
         return null;
     }
 
+    /// <summary>
+    /// 传输单个文件。
+    ///
+    /// 不变量：<b>本方法里的正式 sftp 进程是主机身份的唯一安全屏障</b>。取钥预检
+    /// （<see cref="SftpHostTrust"/>）只为了把指纹展示给用户并提前发现换钥；两次连接
+    /// 之间服务器可能换钥，所以这里必须对着产品持久库做严格校验：
+    /// <c>StrictHostKeyChecking=yes</c> + 显式 <c>UserKnownHostsFile</c>/<c>GlobalKnownHostsFile</c>
+    /// + <c>HostKeyAlias</c> 与信任库存储格式一致。任何非零退出都按失败处理（fail-closed）。
+    /// </summary>
     internal static async Task TransferAsync(bool upload, string host, string user, int port,
-        string remotePath, string localPath, CancellationToken token)
+        string remotePath, string localPath, string knownHostsDir, CancellationToken token)
     {
         if (Validate(host, user, port, remotePath) is { } error) throw new ArgumentException(error);
         string client = Path.Combine(Environment.SystemDirectory, "OpenSSH", "sftp.exe");
         if (!File.Exists(client)) throw new IOException("未安装 Windows OpenSSH 客户端。");
+
+        // 信任库必须已经由确认流程准备好；这里只做「存在性 + 不可被替换」的 fail-closed 检查。
+        string trustDir = Path.Combine(Path.GetFullPath(knownHostsDir), "ssh-trust");
+        string knownHosts = Path.Combine(trustDir, "known_hosts");
+        string globalEmpty = Path.Combine(trustDir, "global_empty");
+        if (!File.Exists(knownHosts))
+            throw new IOException("尚未建立这台主机的信任记录。");
+        // 全局库必须是空文件：存在但非空、或不可读，都不能放行——否则 ssh 可能会
+        // 回落到别处的信任来源。检查与 OpenSSH 打开之间存在窗口（同用户进程可替换），
+        // 这一点无法彻底消除，只能靠独立 ACL 目录降低。
+        try
+        {
+            if (!File.Exists(globalEmpty) || new FileInfo(globalEmpty).Length != 0)
+                throw new IOException("全局信任库占位文件不可用，已停止传输。");
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException)
+        {
+            throw new IOException("无法检查全局信任库占位文件，已停止传输。", ex);
+        }
         localPath = Path.GetFullPath(localPath);
         if (!upload && File.Exists(localPath)) throw new IOException("本地目标已存在，请另选文件名。");
 
@@ -59,7 +87,12 @@ internal static partial class SftpTransfer
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
                 StandardInputEncoding = new UTF8Encoding(false),
             };
-            foreach (string arg in new[] { "-b", "-", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+            foreach (string arg in new[] { "-b", "-", "-F", "NUL",
+                "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                "-o", $"UserKnownHostsFile={knownHosts}",
+                "-o", $"GlobalKnownHostsFile={globalEmpty}",
+                // 查库身份与信任库存储格式严格一致，不依赖 OpenSSH 对默认端口的隐式行为。
+                "-o", $"HostKeyAlias=[{host.ToLowerInvariant()}]:{port}",
                 "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-P",
                 port.ToString(System.Globalization.CultureInfo.InvariantCulture), "--",
                 $"{user}@{(host.Contains(':') ? $"[{host}]" : host)}" })
