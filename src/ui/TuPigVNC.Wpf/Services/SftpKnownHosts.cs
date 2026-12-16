@@ -101,7 +101,36 @@ internal static class SftpKnownHosts
             new DirectoryInfo(directory).SetAccessControl(security);
         }
         RejectReparseChain(directory, root);
+
+        // 正式传输要求显式指定 GlobalKnownHostsFile（禁止回落到系统/用户的全局库），
+        // 但 OpenSSH 不接受空值，必须给一个真实存在的空文件。放在同一个受保护目录里。
+        EnsureGlobalEmpty(directory, root);
         return directory;
+    }
+
+    /// <summary>
+    /// 保证 ssh-trust 目录下有一个空的 global_empty。幂等：已存在且为空就什么都不做。
+    ///
+    /// 为什么单独抽出来：除了 SaveConfirmed 路径，**正式传输前也要调一次**——
+    /// 老用户可能已有 known_hosts 但还没有 global_empty（本功能第一版没建它），
+    /// 那条路径不经过 SaveConfirmed，只在传输前补就会被 fail-closed 挡住。
+    /// 并发安全：用 CreateNew 捕获 IOException 后复查，绝不覆盖已有的非空文件。
+    /// </summary>
+    internal static void EnsureGlobalEmpty(string trustDirectory, string root)
+    {
+        string globalEmpty = Path.Combine(trustDirectory, "global_empty");
+        RejectReparseChain(globalEmpty, root);
+        try
+        {
+            using var stream = new FileStream(globalEmpty, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        }
+        catch (IOException)
+        {
+            // 已存在（或另一个进程刚创建）：只要它确实是空文件就接受；
+            // 非空/不可读都交给调用方的 fail-closed 检查去拒绝，这里不掩盖。
+            if (!File.Exists(globalEmpty)) throw;
+        }
+        RejectReparseChain(globalEmpty, root);
     }
 
     // 不变量：未确认的密钥不能写入；无法安全解析或已有密钥不同，原文件保持不变。

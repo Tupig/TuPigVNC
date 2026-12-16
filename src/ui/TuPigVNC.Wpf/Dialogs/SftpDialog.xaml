@@ -6,7 +6,7 @@
  FontFamily="Microsoft YaHei UI" UseLayoutRounding="True">
  <StackPanel Margin="20">
   <TextBlock Text="通过 SSH 安全传输单个文件" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
-  <TextBlock Text="需要 Windows OpenSSH 客户端和已信任的服务端密钥。请先在终端核对服务端指纹、建立信任，并配置登录密钥；这里不会使用远程桌面密码。" TextWrapping="Wrap" Margin="0,6,0,14" Foreground="{StaticResource Text2Brush}"/>
+  <TextBlock Text="需要 Windows OpenSSH 客户端和登录密钥。首次连接这台主机会显示主机指纹，请通过可信渠道核对后再继续；之后同一密钥会直接放行，密钥变化则拒绝连接。这里不会使用远程桌面密码。" TextWrapping="Wrap" Margin="0,6,0,14" Foreground="{StaticResource Text2Brush}"/>
   <StackPanel x:Name="Fields">
    <Label Target="{Binding ElementName=HostBox}" Content="SSH 主机" Foreground="{StaticResource Text2Brush}"/>
    <TextBox x:Name="HostBox" Style="{StaticResource DarkTextBox}"/>

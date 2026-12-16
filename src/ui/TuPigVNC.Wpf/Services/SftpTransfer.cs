@@ -49,6 +49,10 @@ internal static partial class SftpTransfer
         string globalEmpty = Path.Combine(trustDir, "global_empty");
         if (!File.Exists(knownHosts))
             throw new IOException("尚未建立这台主机的信任记录。");
+        // 老用户的信任库里可能只有 known_hosts、还没有 global_empty（本功能第一版
+        // 只在 SaveConfirmed 路径建它）。这里补建一次，否则那些用户每次传输都会被
+        // 下面的 fail-closed 检查挡住。补建是幂等的，失败不吞。
+        SftpKnownHosts.EnsureGlobalEmpty(trustDir, knownHostsDir);
         // 全局库必须是空文件：存在但非空、或不可读，都不能放行——否则 ssh 可能会
         // 回落到别处的信任来源。检查与 OpenSSH 打开之间存在窗口（同用户进程可替换），
         // 这一点无法彻底消除，只能靠独立 ACL 目录降低。

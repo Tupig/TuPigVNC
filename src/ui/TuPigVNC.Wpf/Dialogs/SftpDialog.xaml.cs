@@ -93,7 +93,7 @@ public partial class SftpDialog : Window
     /// 把指纹展示给用户并等核对结果。取消（关窗/点取消）按「不接受」处理，
     /// 绝不把取消当成默许。面板每次重新确认，不沿用上次的勾选。
     /// </summary>
-    private Task<bool> ShowTrustAsync(string fingerprint, CancellationToken token)
+    private async Task<bool> ShowTrustAsync(string fingerprint, CancellationToken token)
     {
         var response = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         Dispatcher.InvokeAsync(() =>
@@ -108,8 +108,25 @@ public partial class SftpDialog : Window
             TrustCheck.Focus();
         });
         // 取消时结束等待，避免 UI 卡在一个永远不会有人点的确认上。
+        // ⚠ 必须等 response.Task 完成后再 Dispose 注册，不能用 using：
+        //   用 using 的话方法一返回注册就没了，点主取消按钮只 Cancel token
+        //   而确认任务永远不完成，整个流程卡死。
         using var registration = token.Register(() => response.TrySetResult(false));
-        return response.Task;
+        try
+        {
+            return await response.Task.ConfigureAwait(true);
+        }
+        finally
+        {
+            // 无论怎么结束（用户点了继续/取消、还是外面取消了 token），
+            // 都要把确认区收掉并摘掉等待——否则取消后面板还挂在界面上，
+            // 用户会看到一个已经失效的「继续」按钮（审查发现）。
+            Dispatcher.InvokeAsync(() =>
+            {
+                TrustPanel.Visibility = Visibility.Collapsed;
+                if (ReferenceEquals(_trust, response)) _trust = null;
+            });
+        }
     }
 
     private void TrustCheck_Changed(object sender, RoutedEventArgs e) =>
