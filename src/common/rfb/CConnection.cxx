@@ -748,6 +748,7 @@ void CConnection::framebufferUpdateEnd()
     if (server.supportsContinuousUpdates) {
       vlog.info(_("正在启用连续更新"));
       continuousUpdates = true;
+      onContinuousUpdatesEnabled();
       writer()->writeEnableContinuousUpdates(true, 0, 0,
                                              server.width(),
                                              server.height());
@@ -1414,6 +1415,7 @@ void CConnection::requestNewUpdate()
                                              server.width(),
                                              server.height()},
                                             !forceNonincremental);
+    onFrameRequestSent();
   }
 
   forceNonincremental = false;

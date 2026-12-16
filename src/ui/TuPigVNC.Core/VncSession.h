@@ -38,6 +38,7 @@
 #include <rfb/fenceTypes.h>
 
 #include "VncAbi.h"
+#include "FrameRequestSamples.h"
 
 namespace network {
   class Socket;
@@ -168,6 +169,14 @@ public:
     unsigned appleChannelState;
     /* Apple 通道被守卫拦下的扩展剪贴板发送次数（诊断用）。 */
     unsigned appleGuardBlocked;
+
+    /* 活 12：帧请求写出到下一帧开始的时间差估算（追加在末尾，ABI 按位置读）。
+       与 rttMs 口径不同：起点不含写出前的客户端排队，且 RFB 无请求 ID，
+       不保证该时间差对应本次请求（服务端可能合并响应或主动推帧）。
+       continuous 为 1 时前两项恒为 0——连续更新模式下不采样。 */
+    unsigned frameRequestMedianMs;
+    unsigned frameRequestSampleCount;
+    unsigned frameRequestUnavailableContinuous;
   };
   Stats copyStats() const;
 
@@ -289,6 +298,8 @@ private:
                          const rfb::PixelFormat& pf,
                          rfb::ModifiablePixelBuffer* pb) override;
 
+  void onFrameRequestSent() override;
+  void onContinuousUpdatesEnabled() override;
   void framebufferUpdateStart() override;
   void framebufferUpdateEnd() override;
   bool dataRect(const core::Rect& r, int encoding) override;
@@ -414,6 +425,12 @@ private:
   std::atomic<bool> rttUnsupported_{false};
   /* 帧间隔的上一帧时间。 */
   std::chrono::steady_clock::time_point lastFrameTime_;
+
+  // 只短暂持锁读写固定数组；排序在复制快照后锁外完成。
+  mutable std::mutex frameSamplesMutex_;
+  FrameRequestSamples frameSamples_;
+  bool frameSamplesContinuous_ = false;
+  void resetFrameSamples();
 
   /* loopThread_ 会被两个线程碰：调用方（vnc_start_loop）赋值创建、
      vnc_stop / vnc_destroy 里 joinable()/join()。std::thread 对象本身

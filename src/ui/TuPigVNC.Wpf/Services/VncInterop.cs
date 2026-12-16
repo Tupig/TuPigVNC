@@ -355,6 +355,10 @@ internal static class VncInterop
         out uint channelState, out uint guardBlocked);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_get_frame_request_samples(IntPtr s,
+        out uint medianMs, out uint count, out uint continuous);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern int vnc_rtt_measured(IntPtr s);
 
     /* 测试钩子：直接写入 RTT 统计（只给回归测试用）。 */
@@ -991,6 +995,24 @@ internal sealed class VncSession : IDisposable
             }
             catch (EntryPointNotFoundException) { return (0, 0); }
             catch (DllNotFoundException) { return (0, 0); }
+        }
+        finally { Unpin(); }
+    }
+
+    /// <summary>请求写出到下一帧的时间差；旧核心返回无样本。</summary>
+    public (uint MedianMs, uint Count, bool Continuous) GetFrameRequestSamples()
+    {
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return (0, 0, false);
+        try
+        {
+            try
+            {
+                VncInterop.vnc_get_frame_request_samples(handle, out uint median, out uint count, out uint continuous);
+                return (median, count, continuous != 0);
+            }
+            catch (EntryPointNotFoundException) { return (0, 0, false); }
+            catch (DllNotFoundException) { return (0, 0, false); }
         }
         finally { Unpin(); }
     }

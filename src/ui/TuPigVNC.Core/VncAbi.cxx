@@ -532,6 +532,21 @@ VNC_API void vnc_get_apple_channel(VncSession* s,
   }
 }
 
+VNC_API void vnc_get_frame_request_samples(VncSession* s, unsigned* medianMs,
+                                           unsigned* count, unsigned* continuous)
+{
+  if (medianMs) *medianMs = 0;
+  if (count) *count = 0;
+  if (continuous) *continuous = 0;
+  try {
+    if (!s) return;
+    const auto stats = s->copyStats();
+    if (medianMs) *medianMs = stats.frameRequestMedianMs;
+    if (count) *count = stats.frameRequestSampleCount;
+    if (continuous) *continuous = stats.frameRequestUnavailableContinuous;
+  } catch (...) { }
+}
+
 VNC_API int vnc_rtt_measured(VncSession* s)
 {
   try {

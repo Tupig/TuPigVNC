@@ -573,6 +573,12 @@ public partial class SessionWindow : Window
     /// 像素率直接给累计值。计数器可能回退（重连后归零），
     /// 用无符号差值会绕回天文数字，所以先判断大小再相减。
     /// </summary>
+    // 不变量：该指标必须明确为估算时间差，不能作为精确网络延迟。
+    internal static string FormatFrameRequestSamples(uint medianMs, uint count, bool continuous) =>
+        continuous ? "不可测（服务端主动推送画面）"
+        : count == 0 ? "无数据（画面静止或对端未响应帧请求）"
+        : $"≈{medianMs}ms（请求→下一帧时间差·估算，基于 {count} 个样本）";
+
     private void RefreshStats()
     {
         if (_closing) return;
@@ -580,6 +586,8 @@ public partial class SessionWindow : Window
         {
             AppleChannelWarning.Visibility = (AppleChannelStateOverrideForTest?.Invoke() ?? _session.GetAppleChannel().ChannelState) == 2
                 ? Visibility.Visible : Visibility.Collapsed;
+            var frameSamples = _session.GetFrameRequestSamples();
+            StatsRequestFrame.Text = FormatFrameRequestSamples(frameSamples.MedianMs, frameSamples.Count, frameSamples.Continuous);
             if (!_receivedFrame) return;
             var now = _session.GetStats();
             long ticks = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -660,7 +668,7 @@ public partial class SessionWindow : Window
                 StatsBandwidth.Text = $"{mbps:0.0} Mbps ({transport})";
                 StatsRtt.Text = rttMeasured
                     ? $"{ext.RttMs} ms"
-                    : ext.RttUnsupported ? "—（服务器不支持）" : "测量中…";
+                    : ext.RttUnsupported ? "—（未测得 Fence）" : "测量中…";
                 StatsFrameGap.Text = ext.FrameGapMs > 0 ? $"{ext.FrameGapMs} ms" : "—";
 
                 // 丢帧率 = 丢帧 / (总帧 + 丢帧)。总数是 0 时显示 0.0%。

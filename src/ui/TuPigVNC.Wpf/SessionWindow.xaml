@@ -296,7 +296,7 @@
          <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
          <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
          <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-         <RowDefinition Height="Auto"/>
+         <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <TextBlock Text="帧率" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
@@ -307,11 +307,11 @@
         <TextBlock x:Name="StatsBandwidth" Grid.Row="1" Grid.Column="1" Text="—" FontSize="11"
                    FontFamily="Consolas" Foreground="#FFE8E8E8" Margin="0,2"/>
 
-        <TextBlock Grid.Row="2" Text="延迟" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"
-                   ToolTip="网络往返延迟（RTT），用 TigerVNC 的 fence 扩展测量"/>
+        <TextBlock Grid.Row="2" Text="Fence" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"
+                   ToolTip="Fence 测量包含客户端排队、网络传输和对端处理时间，并非纯网络延迟。"/>
         <TextBlock x:Name="StatsRtt" Grid.Row="2" Grid.Column="1" Text="—" FontSize="11"
                    FontFamily="Consolas" Foreground="#FFB8D0E8" Margin="0,2"
-                   ToolTip="服务器未实现 fence 扩展（如 Apple 远程桌面）时无法测量，显示「—」"/>
+                   ToolTip="Fence 测量包含客户端排队、网络传输和对端处理时间；未通告支持时不发送探测。"/>
 
         <TextBlock Grid.Row="3" Text="帧间隔" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
         <TextBlock x:Name="StatsFrameGap" Grid.Row="3" Grid.Column="1" Text="—" FontSize="11"
@@ -350,6 +350,11 @@
                    Points="" Stretch="Fill" HorizontalAlignment="Stretch"
                    VerticalAlignment="Stretch"/>
         </Border>
+        <TextBlock Grid.Row="9" Text="请求时间差" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock x:Name="StatsRequestFrame" Grid.Row="9" Grid.Column="1" FontSize="11"
+                   Text="无数据（画面静止或对端未响应帧请求）" TextWrapping="Wrap" MaxWidth="240"
+                   Foreground="#FFB8D0E8" Margin="0,2"
+                   ToolTip="客户端写出帧请求到收到下一帧的时间差估算；可能包含服务端处理时间，且不一定对应本次请求（服务端可能合并响应或主动推帧），不是精确的网络 RTT。与 Fence 口径不同：起点不包含写出请求前的客户端排队。样本按请求写出时刻在读取时判断，超过 10 秒不计入统计，样本数会随时间减少。"/>
        </Grid>
       </Border>
       <!-- 收起提示：告诉用户点哪儿收起 -->

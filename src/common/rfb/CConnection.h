@@ -297,6 +297,10 @@ namespace rfb {
     CMsgReader* reader() { return reader_; }
     CMsgWriter* writer() { return writer_; }
 
+    // 观察既有请求和连续更新状态；默认不改变协议行为。
+    virtual void onFrameRequestSent() {}
+    virtual void onContinuousUpdatesEnabled() {}
+
     void setState(stateEnum s) { state_ = s; }
 
     ModifiablePixelBuffer* getFramebuffer() { return framebuffer; }

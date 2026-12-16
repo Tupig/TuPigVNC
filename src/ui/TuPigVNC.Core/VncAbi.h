@@ -249,6 +249,12 @@ VNC_API int vnc_audio_available(VncSession* s);
  * 网络统计
  * ====================================================================== */
 
+/* 帧请求写出到下一帧开始的时间差估算（中位数 + 有效样本数）。
+   连续更新模式下不采样，Continuous 输出 1 表示该指标不可测。
+   任一输出指针可为 NULL。不保证时间差对应本次请求（RFB 无请求 ID）。 */
+VNC_API void vnc_get_frame_request_samples(VncSession* s, unsigned* medianMs,
+                                           unsigned* count, unsigned* continuous);
+
 /* 取累计统计：帧数、像素数、字节数和当前带宽估算（bit/s）。
    任一输出指针可为 NULL。 */
 VNC_API void vnc_get_stats(VncSession* s, unsigned* updates,

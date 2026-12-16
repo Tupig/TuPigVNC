@@ -216,6 +216,7 @@ bool VncSession::connectTo(const char* host, int port, std::string* error)
 
     setServerName(host_.c_str());
     setStreams(&sock_->inStream(), &sock_->outStream());
+    resetFrameSamples();
     initialiseProtocol();
 
     vlog.info("Connected to %s:%d", host_.c_str(), port_);
@@ -382,6 +383,7 @@ bool VncSession::listenAndAccept(int port, int acceptTimeoutMs, std::string* err
 
     setServerName(host_.c_str());
     setStreams(&sock_->inStream(), &sock_->outStream());
+    resetFrameSamples();
     initialiseProtocol();
 
     vlog.info("Accepted reverse connection on port %d", port);
@@ -614,6 +616,7 @@ void VncSession::runLoop()
       break;
   }
 
+  resetFrameSamples();
   vlog.debug("Event loop stopped");
 
   /* 循环已退出：复位标志，让同一个句柄还能再 start_loop 重连。
@@ -1363,8 +1366,42 @@ bool VncSession::readAndDecodeRect(const core::Rect& r, int encoding,
   return rfb::CConnection::readAndDecodeRect(r, encoding, pf, pb);
 }
 
+namespace {
+int64_t frameSampleNowMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+}
+
+void VncSession::resetFrameSamples()
+{
+  std::lock_guard<std::mutex> lock(frameSamplesMutex_);
+  frameSamples_.reset();
+  frameSamplesContinuous_ = false;
+}
+
+void VncSession::onFrameRequestSent()
+{
+  const auto now = frameSampleNowMs();
+  std::lock_guard<std::mutex> lock(frameSamplesMutex_);
+  if (!frameSamplesContinuous_) frameSamples_.request(now);
+}
+
+void VncSession::onContinuousUpdatesEnabled()
+{
+  std::lock_guard<std::mutex> lock(frameSamplesMutex_);
+  frameSamples_.reset();
+  frameSamplesContinuous_ = true;
+}
+
 void VncSession::framebufferUpdateStart()
 {
+  // 先消费上一请求，再让基类发下一请求；时间差不保证帧属于该请求。
+  const auto now = frameSampleNowMs();
+  {
+    std::lock_guard<std::mutex> lock(frameSamplesMutex_);
+    if (!frameSamplesContinuous_) frameSamples_.frame(now);
+  }
   /* 记下这一帧开始时的字节位置和时间，用来算吞吐。 */
   if (sock_ != nullptr) {
     try { updateStartPos_ = sock_->inStream().pos(); } catch (...) { }
@@ -1523,6 +1560,15 @@ VncSession::Stats VncSession::copyStats() const
       diagAppleChannelState.load(std::memory_order_relaxed);
   stats.appleGuardBlocked =
       diagAppleGuardBlockedCount.load(std::memory_order_relaxed);
+  FrameRequestSamples frameSnapshot;
+  {
+    std::lock_guard<std::mutex> lock(frameSamplesMutex_);
+    frameSnapshot = frameSamples_;
+    stats.frameRequestUnavailableContinuous = frameSamplesContinuous_ ? 1u : 0u;
+  }
+  const auto sampleResult = frameSnapshot.snapshot(frameSampleNowMs());
+  stats.frameRequestMedianMs = sampleResult.medianMs;
+  stats.frameRequestSampleCount = sampleResult.count;
   return stats;
 }
 
