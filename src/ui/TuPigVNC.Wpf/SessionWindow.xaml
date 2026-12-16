@@ -332,17 +332,18 @@
         <!-- 活 2（2026-12-14）：剪贴板同步状态。措辞只陈述观察
              （「未收到」不说「不支持」——服务器可能稍后才发）。 -->
         <TextBlock Grid.Row="7" Text="剪贴板" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <!-- 不变量：剪贴板与波形分别占行；长状态必须限宽换行，不能覆盖波形。 -->
         <TextBlock x:Name="StatsClipboard" Grid.Row="7" Grid.Column="1" Text="—" FontSize="11"
-                   Foreground="#FFE8E8E8" Margin="0,2" TextWrapping="Wrap"
+                   Foreground="#FFE8E8E8" Margin="0,2" TextWrapping="Wrap" MaxWidth="240"
                    ToolTip="本次会话与远端之间剪贴板内容的实际收发情况"/>
 
         <!-- 带宽趋势波形：最近约 60 秒的 Mbps。
              值列是 Auto，所以这里给固定宽度——Stretch 在 Auto 列里会塌成 0，
              波形就看不见了。宽度和上面几行数值的视觉宽度接近即可。
              用 Polyline 画折线，比每个点一个 Rectangle 省控件数。 -->
-        <TextBlock Grid.Row="7" Text="带宽趋势" FontSize="11" Foreground="#FF9AA5AD"
+        <TextBlock Grid.Row="8" Text="带宽趋势" FontSize="11" Foreground="#FF9AA5AD"
                    Margin="0,6,8,2" VerticalAlignment="Top"/>
-        <Border Grid.Row="7" Grid.Column="1" Height="34" Width="120" Margin="0,6,0,0"
+        <Border x:Name="StatsWaveBorder" Grid.Row="8" Grid.Column="1" Height="34" Width="120" Margin="0,6,0,0"
                 HorizontalAlignment="Left"
                 Background="#40202020" CornerRadius="3" Padding="2,2,2,2">
          <Polyline x:Name="StatsWave" Stroke="#FF6FB3E0" StrokeThickness="1.2"
