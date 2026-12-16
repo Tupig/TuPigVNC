@@ -36,12 +36,39 @@ internal static partial class SftpTransfer
     /// <c>StrictHostKeyChecking=yes</c> + 显式 <c>UserKnownHostsFile</c>/<c>GlobalKnownHostsFile</c>
     /// + <c>HostKeyAlias</c> 与信任库存储格式一致。任何非零退出都按失败处理（fail-closed）。
     /// </summary>
-    internal static async Task TransferAsync(bool upload, string host, string user, int port,
+    internal static Task TransferAsync(bool upload, string host, string user, int port,
         string remotePath, string localPath, string knownHostsDir, CancellationToken token)
+        => TransferAsync(upload, host, user, port, remotePath, localPath, knownHostsDir,
+            RealSftpProcessRunner.Instance, tempRoot: null, token);
+
+    /// <summary>
+    /// 可测重载：进程启动与临时根目录都可注入。
+    /// <paramref name="tempRoot"/> 为 null 时走上传分支原有的
+    /// <c>Directory.CreateTempSubdirectory</c>（生产行为一字不改）；
+    /// 测试传项目内隔离目录，避免写系统 TEMP。
+    ///
+    /// 取消契约（如实声明，不夸大）：runner 返回后本方法**不再检查取消**。
+    /// 某些交错下（取消恰好发生在 runner 返回成功之后）文件仍会落地 —— 这是
+    /// **该时序下的现行行为**，不是「取消后一定落盘」的产品承诺；其他交错下
+    /// 的行为由 runner 自己决定（真实实现会在返回前检查一次）。
+    /// 要消除这个窗口得让取消与提交共享同一把锁，成本不值，本轮不做。
+    /// </summary>
+    internal static async Task TransferAsync(bool upload, string host, string user, int port,
+        string remotePath, string localPath, string knownHostsDir,
+        ISftpProcessRunner runner, string? tempRoot, CancellationToken token)
     {
         if (Validate(host, user, port, remotePath) is { } error) throw new ArgumentException(error);
-        string client = Path.Combine(Environment.SystemDirectory, "OpenSSH", "sftp.exe");
-        if (!File.Exists(client)) throw new IOException("未安装 Windows OpenSSH 客户端。");
+
+        // 早检查客户端存在性：生产走系统 sftp.exe 时必须在这里就失败。
+        // 放到 runner 里才发现的话，用户要先等完整的上传源复制（大文件几分钟）
+        // 才收到「没装 OpenSSH」——错误优先级倒退（审查发现）。
+        // 测试注入假 runner 时不拼系统路径，因此跳过（runner 自己负责）。
+        string client = "";
+        if (runner is RealSftpProcessRunner)
+        {
+            client = Path.Combine(Environment.SystemDirectory, "OpenSSH", "sftp.exe");
+            if (!File.Exists(client)) throw new IOException("未安装 Windows OpenSSH 客户端。");
+        }
 
         // 信任库必须已经由确认流程准备好；这里只做「存在性 + 不可被替换」的 fail-closed 检查。
         string trustDir = Path.Combine(Path.GetFullPath(knownHostsDir), "ssh-trust");
@@ -69,8 +96,13 @@ internal static partial class SftpTransfer
         if (!upload && File.Exists(localPath)) throw new IOException("本地目标已存在，请另选文件名。");
 
         // 下载与目标同盘，只有完整成功后才改名；不覆盖并发创建的目标。
+        // 上传分支：生产保持原样用系统临时目录；测试注入 tempRoot 时改到项目内。
+        // 下载分支的临时目录天然在目标文件旁，与 tempRoot 无关，不受影响。
         string work = upload
-            ? Directory.CreateTempSubdirectory("tupig-sftp-").FullName
+            ? (tempRoot is null
+                ? Directory.CreateTempSubdirectory("tupig-sftp-").FullName
+                : Directory.CreateDirectory(Path.Combine(
+                    tempRoot, "tupig-sftp-" + Guid.NewGuid().ToString("N"))).FullName)
             : Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(localPath)!,
                 $".tupig-sftp-{Guid.NewGuid():N}")).FullName;
         string stagedFile = Path.Combine(work, "payload");
@@ -85,13 +117,9 @@ internal static partial class SftpTransfer
             }
 
             token.ThrowIfCancellationRequested();
-            var info = new ProcessStartInfo(client)
-            {
-                WorkingDirectory = work, UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardInputEncoding = new UTF8Encoding(false),
-            };
-            foreach (string arg in new[] { "-b", "-", "-F", "NUL",
+            // 参数构造保留在这里（不搬进 runner）：这是「用什么参数调用 sftp」的
+            // 产品决策，包含主机身份校验的四个安全相关选项，必须能被测试直接观察。
+            var arguments = new List<string> { "-b", "-", "-F", "NUL",
                 "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
                 "-o", $"UserKnownHostsFile={knownHosts}",
                 "-o", $"GlobalKnownHostsFile={globalEmpty}",
@@ -99,37 +127,15 @@ internal static partial class SftpTransfer
                 "-o", $"HostKeyAlias=[{host.ToLowerInvariant()}]:{port}",
                 "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-P",
                 port.ToString(System.Globalization.CultureInfo.InvariantCulture), "--",
-                $"{user}@{(host.Contains(':') ? $"[{host}]" : host)}" })
-                info.ArgumentList.Add(arg);
+                $"{user}@{(host.Contains(':') ? $"[{host}]" : host)}" };
 
-            using var process = Process.Start(info) ?? throw new IOException("无法启动 SFTP 客户端。");
-            Task stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
-            Task stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
-            try
-            {
-                string command = upload ? $"put payload \"{remotePath}\"\n" : $"get \"{remotePath}\" payload\n";
-                try
-                {
-                    await process.StandardInput.WriteAsync(command.AsMemory(), token);
-                    process.StandardInput.Close();
-                }
-                catch (IOException) { /* 连接提前失败：以下面的进程退出码为准。 */ }
-                await process.WaitForExitAsync(token);
-                await Task.WhenAll(stdout, stderr).WaitAsync(token);
-                token.ThrowIfCancellationRequested();
-                if (process.ExitCode != 0)
-                    throw new IOException("传输失败。请检查 SSH 连通性、已信任的主机密钥、登录密钥及文件权限。");
-                if (!upload) File.Move(stagedFile, localPath, overwrite: false);
-            }
-            finally
-            {
-                if (!process.HasExited)
-                {
-                    try { process.Kill(entireProcessTree: true); }
-                    catch (InvalidOperationException) when (process.HasExited) { }
-                    await process.WaitForExitAsync();
-                }
-            }
+            string command = upload ? $"put payload \"{remotePath}\"\n" : $"get \"{remotePath}\" payload\n";
+            var result = await runner.RunAsync(client, arguments, work, command, token).ConfigureAwait(false);
+
+            // 不变量：退出码非零即失败（fail-closed），绝不因为「文件好像传了」而放行。
+            if (result.ExitCode != 0)
+                throw new IOException("传输失败。请检查 SSH 连通性、已信任的主机密钥、登录密钥及文件权限。");
+            if (!upload) File.Move(stagedFile, localPath, overwrite: false);
         }
         finally
         {
