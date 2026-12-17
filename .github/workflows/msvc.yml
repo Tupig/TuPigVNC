@@ -300,6 +300,35 @@ jobs:
               throw "安装后缺少 bin/$name"
             }
           }
+          # 安装目录不变量：装完的产品文件必须与安装载荷清单逐项一致——
+          # 不多不少、路径和内容都对得上。清单由同一次构建生成，装出来对不上
+          # 说明打包漏项或混入了非产品文件，直接失败，不发版。
+          $manifestPath = 'tmp/build/ci-native/release/InstallerManifest.json'
+          if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+            throw "缺少安装载荷清单 $manifestPath"
+          }
+          $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+          $documented = @{}
+          foreach ($entry in $manifest.files) { $documented[$entry.path] = $entry }
+          $actual = @{}
+          foreach ($file in Get-ChildItem -LiteralPath $target -Recurse -File) {
+            $relative = [IO.Path]::GetRelativePath($target, $file.FullName).Replace('\', '/')
+            # 卸载程序是安装时生成的，不属于载荷；用户数据目录此时应为空。
+            if ($relative -match '^unins\d+\.(exe|dat)$') { continue }
+            if ($relative -match '^(User|logs)/') { continue }
+            $actual[$relative] = $file
+          }
+          $extra = @($actual.Keys | Where-Object { -not $documented.ContainsKey($_) })
+          $missing = @($documented.Keys | Where-Object { -not $actual.ContainsKey($_) })
+          if ($extra.Count -gt 0) { throw "安装目录出现清单外文件: $($extra -join ', ')" }
+          if ($missing.Count -gt 0) { throw "安装目录缺少清单内文件: $($missing -join ', ')" }
+          foreach ($key in $documented.Keys) {
+            $file = $actual[$key]
+            if ($file.Length -ne [long]$documented[$key].size) { throw "安装后大小不符: $key" }
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($hash -cne $documented[$key].sha256) { throw "安装后内容不符: $key" }
+          }
+          Write-Host "安装目录与载荷清单一致：$($documented.Count) 个文件"
           $app = Start-Process -FilePath (Join-Path $target 'bin/TuPigVNC.exe') -WorkingDirectory $target -PassThru
           try {
             $clock = [Diagnostics.Stopwatch]::StartNew()
