@@ -56,6 +56,12 @@ foreach(i RANGE 0 ${last})
      OR path MATCHES "(^|/)\\.\\.?(/|$)" OR path MATCHES "[\\\\;]")
     message(FATAL_ERROR "旧文件路径非法: ${path}")
   endif()
+  # 不变量：用户数据目录（User、logs、早期误写在 bin 下的同两个目录）
+  # 永远不属于产品文件，任何情况下都不允许出现在清理清单里——即使有人
+  # 手工把条目加进指纹库。这里直接拒绝，不依赖调用方自觉。
+  if(path MATCHES "^(bin|lib)/(User|logs)(/|$)" OR path MATCHES "^(bin|lib)/[^/]*\\.(log|dat)$")
+    message(FATAL_ERROR "旧文件清单不得包含用户数据: ${path}")
+  endif()
   string(LENGTH "${sha}" sha_len)
   if(NOT sha_len EQUAL 64 OR NOT sha MATCHES "^[0-9a-f]+$")
     message(FATAL_ERROR "旧文件指纹非法: ${path}")
