@@ -130,6 +130,10 @@ VNC_API int vnc_connect(VncSession* s, const char* host, int port,
     std::string message;
     if (!s->connectTo(host, port, &message)) {
       copyError(err, errLen, message);
+      /* #39：用户主动取消不能报成网络错误，单独给一个结果码，
+         界面据此走「已取消」而不是弹错误框。 */
+      if (message == "CANCELLED")
+        return -6;
       return -2;
     }
 

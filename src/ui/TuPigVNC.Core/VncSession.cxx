@@ -223,9 +223,21 @@ bool VncSession::connectTo(const char* host, int port, std::string* error)
     vlog.info("Connected to %s:%d", host_.c_str(), port_);
     return true;
   } catch (std::exception& e) {
+    /* 不变量（#39，可判定）：用户主动取消连接时，报给界面的必须是
+       明确的「已取消」，不能是底层错误码。
+
+       为什么：TcpSocket::connect 在停止标志置位时故意返回 WSAEINTR
+       （见 TcpSocket.cxx「循环因停止标志退出」注释），它被包装成异常
+       抛上来。之前这里原样透传，界面就显示「连接失败（10004）」——
+       用户点了取消却看到一条像是网络故障的错误，误以为出问题。
+       现在按停止标志区分：置位就是取消，未置位才是真失败。 */
+    const bool cancelled = stop_.load();
     if (error != nullptr)
-      *error = e.what();
-    vlog.error("Failed to connect to %s:%d: %s", host, port, e.what());
+      *error = cancelled ? "CANCELLED" : e.what();
+    if (cancelled)
+      vlog.info("Connect to %s:%d cancelled by user", host, port);
+    else
+      vlog.error("Failed to connect to %s:%d: %s", host, port, e.what());
     if (sock_ != nullptr) {
       delete sock_;
       sock_ = nullptr;

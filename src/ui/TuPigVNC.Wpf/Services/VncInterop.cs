@@ -14,6 +14,8 @@ internal enum VncConnectResult
     HandshakeFailed = -3,
     AuthenticationFailed = -4,
     InternalError = -5,
+    /// <summary>用户主动取消连接（#39）。不是故障，界面不应报错。</summary>
+    Cancelled = -6,
 }
 
 internal static class VncConnectResultText
@@ -35,6 +37,7 @@ internal static class VncConnectResultText
         VncConnectResult.HandshakeFailed => "协议握手失败",
         VncConnectResult.AuthenticationFailed => "认证失败",
         VncConnectResult.InternalError => "程序内部错误",
+        VncConnectResult.Cancelled => "已取消",
         _ => $"未知错误（{result}）",
     };
 }
