@@ -86,6 +86,10 @@ internal delegate void ClipboardAnnounceCallback(IntPtr ud, int available);
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal delegate void ClipboardRequestCallback(IntPtr ud);
 
+/// <summary>Apple 图片剪贴板：远端 PNG 回调。data 仅回调期间有效，必须当场拷贝。</summary>
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal delegate void AppleImageCallback(IntPtr ud, IntPtr data, UIntPtr len);
+
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal delegate void CursorCallback(IntPtr ud, int width, int height,
     int hotX, int hotY, IntPtr rgba);
@@ -292,6 +296,23 @@ internal static class VncInterop
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern int vnc_send_clipboard_data(IntPtr s, int format,
         byte[] data, UIntPtr len);
+
+    // ---- Apple 图片剪贴板（实验性）----
+
+    /// <summary>
+    /// 发 PNG 图片给 Apple 对端（走私有 pasteboard 通道）。
+    /// 返回 1=已发出；0=非 Apple 对端 / 通道未激活 / 入队失败 / 字节非 PNG。
+    /// </summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int vnc_send_apple_image(IntPtr s, byte[] png, UIntPtr len);
+
+    /// <summary>
+    /// 注册远端 PNG 回调（事件循环线程触发，data 仅回调期间有效）。
+    /// fn 传 null 取消注册。fn/ud 由原生侧持有，托管委托必须钉住防 GC。
+    /// </summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_set_apple_image_callback(IntPtr s,
+        AppleImageCallback? fn, IntPtr ud);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_set_encoding(IntPtr s, int encoding);
@@ -536,6 +557,11 @@ internal sealed class VncSession : IDisposable
     private readonly ClipboardCallback _onClipboard;
     private readonly ClipboardAnnounceCallback _onClipboardAnnounce;
     private readonly ClipboardRequestCallback _onClipboardRequest;
+    // Apple 图片回调：委托钉在实例字段上（仿 VncLogSink.s_callback 模式）——
+    // 原生 vnc_set_apple_image_callback 只存函数指针，托管委托一旦被 GC
+    // 回收，下一次原生回调就是野函数指针，直接崩溃。
+    private readonly AppleImageCallback _onAppleImage;
+    private Action<byte[]>? _appleImageHandler;
     private readonly CursorCallback _onCursor;
     private readonly CursorPosCallback _onCursorPos;
     private readonly NameCallback _onName;
@@ -622,6 +648,7 @@ internal sealed class VncSession : IDisposable
         _onClipboard = OnClipboard;
         _onClipboardAnnounce = OnClipboardAnnounce;
         _onClipboardRequest = OnClipboardRequest;
+        _onAppleImage = OnAppleImage;
         _onCursor = OnCursor;
         _onCursorPos = (ud, x, y) => { };
         _onName = OnName;
@@ -1262,6 +1289,65 @@ internal sealed class VncSession : IDisposable
         finally { Unpin(); }
     }
 
+    /// <summary>
+    /// 发 PNG 图片给 Apple 对端（实验性，走私有 pasteboard 通道）。
+    ///
+    /// 不变量（可判定）：发给原生的字节必须以 PNG 魔数
+    /// <c>89 50 4E 47 0D 0A 1A 0A</c> 开头——原生 sendAppleImage 也会
+    /// 拒绝非 PNG，这里不重复校验，但调用方（ClipboardBridge）必须保证
+    /// 只把 PNG 编码器的输出传进来。
+    ///
+    /// 返回 false = 非 Apple 对端 / 通道未激活 / 入队失败 / 旧核心无此
+    /// 符号（EntryPointNotFound 按不支持处理，与 SendClipboardData 同款）。
+    /// </summary>
+    public bool SendAppleImage(byte[] png)
+    {
+        ArgumentNullException.ThrowIfNull(png);
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero || png.Length == 0)
+        {
+            if (handle != IntPtr.Zero) Unpin();
+            return false;
+        }
+        try
+        {
+            try
+            {
+                return VncInterop.vnc_send_apple_image(handle, png,
+                    (UIntPtr)png.Length) != 0;
+            }
+            catch (EntryPointNotFoundException) { return false; }
+            catch (DllNotFoundException) { return false; }
+        }
+        finally { Unpin(); }
+    }
+
+    /// <summary>
+    /// 注册/取消远端 PNG 图片回调（Apple 通道，实验性）。handler 为 null
+    /// 取消注册。回调在事件循环线程触发，字节在回调返回后即失效——本方法
+    /// 内部当场拷贝成托管数组后再上抛，订阅方拿到的数组可安全持有。
+    /// </summary>
+    public void SetAppleImageCallback(Action<byte[]>? handler)
+    {
+        _appleImageHandler = handler;
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try
+        {
+            try
+            {
+                VncInterop.vnc_set_apple_image_callback(handle,
+                    handler is null ? null : _onAppleImage, IntPtr.Zero);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                // 旧核心无此符号：订阅方拿不到图片，但不影响文本剪贴板。
+            }
+            catch (DllNotFoundException) { }
+        }
+        finally { Unpin(); }
+    }
+
     public void SetEncoding(int encoding)
     {
         IntPtr handle = Pin();
@@ -1429,6 +1515,29 @@ internal sealed class VncSession : IDisposable
     {
         try { ClipboardRequested?.Invoke(); }
         catch (Exception) { ReportCallbackFailure(nameof(OnClipboardRequest)); }
+    }
+
+    /// <summary>
+    /// Apple 图片回调（事件循环线程）：原生缓冲回调返回后会被复用，
+    /// 必须当场 Marshal.Copy 成托管数组再上抛。
+    /// </summary>
+    private void OnAppleImage(IntPtr ud, IntPtr data, UIntPtr len)
+    {
+        try
+        {
+            var handler = _appleImageHandler;
+            if (handler is null || data == IntPtr.Zero) return;
+            long bytes = (long)len;
+            if (bytes <= 0 || bytes > int.MaxValue)
+            {
+                ReportCallbackFailure(nameof(OnAppleImage));
+                return;
+            }
+            var png = new byte[(int)bytes];
+            Marshal.Copy(data, png, 0, png.Length);
+            handler(png);
+        }
+        catch (Exception) { ReportCallbackFailure(nameof(OnAppleImage)); }
     }
 
     private void OnBell(IntPtr ud)
