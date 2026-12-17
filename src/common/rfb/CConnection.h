@@ -28,6 +28,7 @@
 #include <atomic>
 #include <type_traits>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -106,6 +107,10 @@ namespace rfb {
     // sendClipboardData() 把剪贴板数据传给服务端。服务端通过
     // handleClipboardRequest() 来要剪贴板时，就该调它。
     void sendClipboardData(const char* data);
+
+    /// 发送 PNG 图片到 Apple 对端（实验性）：通道 Active 且是 Apple 对端
+    /// 才真正发出，返回是否发出。非 Apple 对端返回 false（调用方回退）。
+    bool sendAppleImage(const uint8_t* png, uint32_t len);
 
     // sendKeyPress()/sendKeyRelease() 把键盘事件发给服务端
     void sendKeyPress(int systemKeyCode, uint32_t keyCode, uint32_t keySym);
@@ -479,6 +484,17 @@ namespace rfb {
     /// 最近一次「本机→Apple 对端」发出的内容指纹（不变量 I4 回环判定）。
     /// 0 表示尚未发过。
     uint64_t lastAppleSentFingerprint_ = 0;
+
+  public:
+    /// 远端图片回调（实验性）：收到合法 PNG 时触发（事件循环线程）。
+    /// 数据只在回调期间有效，调用方须立即拷贝。
+    using AppleImageFn = std::function<void(const uint8_t*, size_t)>;
+    void setAppleImageHandler(AppleImageFn fn) { appleImageHandler_ = std::move(fn); }
+
+  private:
+    AppleImageFn appleImageHandler_;
+    /// 最近发送图片的指纹（发→收同图防回环）。
+    uint64_t appleSentPngFingerprint_ = 0;
   };
 }
 #endif
