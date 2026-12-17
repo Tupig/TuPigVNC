@@ -1,7 +1,7 @@
 namespace TuPigVNC.Wpf.Services;
 
 /// <summary>
-/// 把原生核心（TuPigVNC.Core.dll）的 vlog 转发到 <see cref="RunLog"/>。
+/// 把原生核心（TuPigVNCCore.dll）的 vlog 转发到 <see cref="RunLog"/>。
 ///
 /// 为什么需要：核心的 vlog 是全局单例（core::LogWriter），默认没有
 /// 绑定任何输出目标，所有日志调用都被直接丢弃。结果就是用户只能看到

@@ -8,7 +8,7 @@
   附录    上游 Unix 构建配方 —— Xvnc / TLS / 交叉编译（遗留参考，未纳入 CI 验证）
 
 Windows x64 版本由两部分组成：
-  - 原生核心（C++20）：RFB 协议、帧同步、输入注入，产出 TuPigVNC.Core.dll
+  - 原生核心（C++20）：RFB 协议、帧同步、输入注入，产出 TuPigVNCCore.dll
   - WPF 前端（.NET 11）：界面与业务逻辑，产出 TuPigVNC.dll
 完整界面应用 = Core + WPF + 自包含 .NET 运行时，发布布局见第二章末尾。
 
@@ -27,7 +27,7 @@ pixman 静态库、Inno Setup 全部在 tool/ 内随仓库分发。
   build.cmd
 
 默认构建原生核心 + WPF 前端。产物：
-  tmp/build/native/           原生构建树（TuPigVNC.Core.dll 等）
+  tmp/build/native/           原生构建树（TuPigVNCCore.dll 等）
   tmp/build/publish/          WPF 自包含发布（bin\TuPigVNC.exe 可直接运行）
 
 -- 可选参数 --
@@ -35,8 +35,8 @@ pixman 静态库、Inno Setup 全部在 tool/ 内随仓库分发。
   build.cmd -Installer      额外构建 Inno Setup 安装包，输出在
                             tmp/build/native/release/TuPigVNC_x64.exe
   build.cmd -Clean          先清空 tmp/build/ 再构建
-  build.cmd -Target Core    只构建原生核心
-  build.cmd -Target Wpf     只构建 WPF 前端
+  所有构建均检查原生依赖并发布 WPF，校验通过后才替换 publish。
+  不再支持 -Target Core / Wpf；请直接使用 build.cmd。
 
   （-Test / -Coverage 属于测试，仅维护者本机可用，见下一条说明。
    对外仓库不提供测试，正式环境与 test 无关。）
@@ -133,7 +133,7 @@ Windows 发布包不走此开关，而是用 dotnet publish 的自包含模式�
 
 WPF 前端按 lib/ 与 bin/ 平级重排：
   bin/TuPigVNC.exe            主程序（自包含，不依赖系统 .NET）
-  bin/TuPigVNC.Core.dll       原生核心（P/Invoke 依赖，必须与 exe 同目录）
+  bin/TuPigVNCCore.dll       原生核心（P/Invoke 依赖，必须与 exe 同目录）
   User\、logs\                运行时自动创建（用户数据与日志，
                               不在源码仓库中）
 

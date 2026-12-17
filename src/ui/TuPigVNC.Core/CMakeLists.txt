@@ -45,11 +45,11 @@ target_compile_definitions(TuPigVNC.Core PRIVATE
 # 静态 CRT 与主工程保持一致（/MT），避免 C# 侧 self-contained 时 CRT 冲突
 set_target_properties(TuPigVNC.Core PROPERTIES
   MSVC_RUNTIME_LIBRARY "MultiThreaded"
-  OUTPUT_NAME "TuPigVNC.Core"
+  OUTPUT_NAME "TuPigVNCCore"
 )
 
-# MinGW 默认给 DLL 加 "lib" 前缀（libTuPigVNC.Core.dll），
-# 而 C# 的 P/Invoke 和 WPF 工程都按 TuPigVNC.Core.dll 查找。
+# MinGW 默认给 DLL 加 "lib" 前缀（libTuPigVNCCore.dll），
+# 而 C# 的 P/Invoke 和 WPF 工程都按 TuPigVNCCore.dll 查找。
 # 去掉前缀，让两套编译器产出同样的文件名。
 if(MINGW)
   set_target_properties(TuPigVNC.Core PROPERTIES PREFIX "")

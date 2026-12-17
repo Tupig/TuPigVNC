@@ -14,8 +14,6 @@ rem
 rem   build.cmd                 build native core + WPF frontend
 rem   build.cmd -Installer      also build the Inno Setup installer
 rem   build.cmd -Clean          wipe tmp\build\ first
-rem   build.cmd -Target Core    build only the native core
-rem   build.cmd -Target Wpf     build only the WPF frontend
 rem
 rem This repo is the production environment: no test wiring of any kind.
 rem ============================================================================
@@ -32,7 +30,7 @@ if "%BUILD_ROOT:~-1%"=="\" set "BUILD_ROOT=%BUILD_ROOT:~0,-1%"
 if "%BUILD_ROOT:~-1%"==":" set "BUILD_ROOT=%BUILD_ROOT%\"
 set "BUILD_INSTALLER=0"
 set "BUILD_CLEAN=0"
-set "BUILD_TARGET="
+
 
 :parse
 if "%~1"=="" goto run
@@ -40,17 +38,13 @@ if /i "%~1"=="-Installer" ( set "BUILD_INSTALLER=1" & shift & goto parse )
 if /i "%~1"=="--installer" ( set "BUILD_INSTALLER=1" & shift & goto parse )
 if /i "%~1"=="-Clean"     ( set "BUILD_CLEAN=1" & shift & goto parse )
 if /i "%~1"=="--clean"    ( set "BUILD_CLEAN=1" & shift & goto parse )
-if /i "%~1"=="-Target" (
-    if "%~2"=="" ( echo -Target requires a value: Core or Wpf & goto usage )
-    set "BUILD_TARGET=%~2" & shift & shift & goto parse
-)
 if /i "%~1"=="/?" ( goto usage )
 if /i "%~1"=="-h" ( goto usage )
 echo Unknown argument: %~1
 goto usage
 
 :usage
-echo Usage: build.cmd [-Installer] [-Clean] [-Target Core^|Wpf]
+echo Usage: build.cmd [-Installer] [-Clean]
 exit /b 2
 
 :run
@@ -66,11 +60,16 @@ if not exist "%DOTNET_EXE%" (
 rem dotnet run --file compiles build.cs into %TEMP%\dotnet\runfile\ BEFORE it
 rem runs. -Clean deletes tmp\build\, so TEMP must NOT live under tmp\build\ --
 rem otherwise the running build.dll is locked and the delete fails with
-rem "Access to the path 'build.dll' is denied". Keep it at tmp\temp.
-if not exist "%BUILD_ROOT%\tmp\temp" mkdir "%BUILD_ROOT%\tmp\temp"
-set "TEMP=%BUILD_ROOT%\tmp\temp"
-set "TMP=%BUILD_ROOT%\tmp\temp"
+rem "Access to the path 'build.dll' is denied". Keep it at logs\build-temp.
+if not exist "%BUILD_ROOT%\logs\build-temp" mkdir "%BUILD_ROOT%\logs\build-temp"
+set "TEMP=%BUILD_ROOT%\logs\build-temp"
+set "TMP=%BUILD_ROOT%\logs\build-temp"
 
+set "DOTNET_CLI_TELEMETRY_OPTOUT=1"
+set "DOTNET_NOLOGO=1"
+set "DOTNET_CLI_HOME=%BUILD_ROOT%\tmp\dotnet\cli-home"
+set "NUGET_PACKAGES=%BUILD_ROOT%\tmp\nuget\packages"
+set "DOTNET_GENERATE_ASPNET_CERTIFICATE=false"
 "%DOTNET_EXE%" run --file "%BUILD_ROOT%\src\build\build.cs"
 
 exit /b %ERRORLEVEL%

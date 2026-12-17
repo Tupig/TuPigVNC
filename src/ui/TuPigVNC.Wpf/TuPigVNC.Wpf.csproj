@@ -8,7 +8,7 @@
 
     - UseWPF=true
     - 统一配置见顶层 Directory.Build.props
-    - 原生核心 TuPigVNC.Core.dll 放 exe 同目录（P/Invoke 加载）
+    - 原生核心 TuPigVNCCore.dll 放 exe 同目录（P/Invoke 加载）
   -->
 
   <PropertyGroup>
@@ -49,13 +49,13 @@
 
   <!--
     原生核心 DLL 的路径随生成器不同：
-      - Visual Studio / MSBuild 多配置生成器：<dir>\ui\TuPigVNC.Core\Release\TuPigVNC.Core.dll
-      - Ninja / Makefile 单配置生成器：       <dir>\ui\TuPigVNC.Core\TuPigVNC.Core.dll
+      - Visual Studio / MSBuild 多配置生成器：<dir>\ui\TuPigVNC.Core\Release\TuPigVNCCore.dll
+      - Ninja / Makefile 单配置生成器：       <dir>\ui\TuPigVNC.Core\TuPigVNCCore.dll
     两种都要支持，否则 build.cmd 用 Ninja 构建后就找不到 DLL。
   -->
   <PropertyGroup>
-    <_CoreDllMultiConfig>$(TupigVncBuildDir)\ui\TuPigVNC.Core\Release\TuPigVNC.Core.dll</_CoreDllMultiConfig>
-    <_CoreDllSingleConfig>$(TupigVncBuildDir)\ui\TuPigVNC.Core\TuPigVNC.Core.dll</_CoreDllSingleConfig>
+    <_CoreDllMultiConfig>$(TupigVncBuildDir)\ui\TuPigVNC.Core\Release\TuPigVNCCore.dll</_CoreDllMultiConfig>
+    <_CoreDllSingleConfig>$(TupigVncBuildDir)\ui\TuPigVNC.Core\TuPigVNCCore.dll</_CoreDllSingleConfig>
     <_CoreDllPath Condition="Exists('$(_CoreDllMultiConfig)')">$(_CoreDllMultiConfig)</_CoreDllPath>
     <_CoreDllPath Condition="'$(_CoreDllPath)' == '' and Exists('$(_CoreDllSingleConfig)')">$(_CoreDllSingleConfig)</_CoreDllPath>
   </PropertyGroup>
@@ -66,7 +66,7 @@
     <!-- 原生核心 DLL 必须与 exe 同目录，P/Invoke 才能找到 -->
     <None Include="$(_CoreDllPath)" Condition="'$(_CoreDllPath)' != ''">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Link>TuPigVNC.Core.dll</Link>
+      <Link>TuPigVNCCore.dll</Link>
     </None>
   </ItemGroup>
 
@@ -74,7 +74,7 @@
   <Target Name="ValidateNativeCoreForPublish" BeforeTargets="PrepareForPublish"
           Condition="'$(TupigVncUiOnly)' != 'true'">
     <Error Condition="'$(_CoreDllPath)' == ''"
-           Text="缺少原生核心 TuPigVNC.Core.dll。请先运行 build.cmd 构建核心；仅界面检查可显式设置 TupigVncUiOnly=true，不能将其作为完整客户端发布。查找路径：$(_CoreDllMultiConfig) 或 $(_CoreDllSingleConfig)" />
+           Text="缺少原生核心 TuPigVNCCore.dll。请先运行 build.cmd 构建核心；仅界面检查可显式设置 TupigVncUiOnly=true，不能将其作为完整客户端发布。查找路径：$(_CoreDllMultiConfig) 或 $(_CoreDllSingleConfig)" />
   </Target>
 
 </Project>

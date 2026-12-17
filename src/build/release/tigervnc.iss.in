@@ -2,13 +2,13 @@
 ;
 ; 安装后的目录结构：
 ;   TuPigVNC/
-;     ├─ bin/       TuPigVNC.exe + 托管应用 DLL + .NET 运行时 + TuPigVNC.Core.dll
+;     ├─ bin/       TuPigVNC.exe + 托管应用 DLL + .NET 运行时 + TuPigVNCCore.dll
 ;     ├─ share/     文档
 ;     ├─ User/      历史、配置（首次运行生成，卸载保留）
 ;     ├─ logs/      日志（首次运行生成，卸载保留）
 ;     └─ LICENCE.TXT, README.rst   （根目录快捷副本）
 ;
-; 注意：TuPigVNC.Core.dll 必须和 TuPigVNC.exe 同目录（P/Invoke 按 exe 目录加载）。
+; 注意：TuPigVNCCore.dll 必须和 TuPigVNC.exe 同目录（P/Invoke 按 exe 目录加载）。
 ;
 ; 本文件由 CMake configure_file 生成，@VAR@ 为替换占位符。
 

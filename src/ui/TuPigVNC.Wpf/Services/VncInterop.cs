@@ -132,12 +132,12 @@ internal struct VncCallbacks
 }
 
 /// <summary>
-/// TuPigVNC.Core.dll 的原始 P/Invoke 声明。
+/// TuPigVNCCore.dll 的原始 P/Invoke 声明。
 /// 接口是纯 C ABI（const char* / int / void*），跨 DLL 边界只用基础类型。
 /// </summary>
 internal static class VncInterop
 {
-    private const string Dll = "TuPigVNC.Core";
+    private const string Dll = "TuPigVNCCore";
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr vnc_create(ref VncCallbacks cb);

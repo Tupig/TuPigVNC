@@ -5,10 +5,10 @@
 // 的。但 dotnet run --file 也会继承它，于是在 tmp\build\managed\bin\
 // build.cs\ 下生成 build.dll。而 -Clean 要删整个 tmp\build\——删的时候
 // 正在运行的 build.dll 被锁死，报「Access to the path 'build.dll' is
-// denied」。用相对路径（相对本脚本所在的 src\build\）覆盖到 tmp\temp\
+// denied」。用相对路径（相对本脚本所在的 src\build\）覆盖到 logs\build-temp\
 // 就完全解耦，同时不写死任何本机绝对路径。
-#:property BaseOutputPath=..\..\tmp\temp\build\
-#:property BaseIntermediateOutputPath=..\..\tmp\temp\obj\
+#:property BaseOutputPath=..\..\logs\build-temp\build\
+#:property BaseIntermediateOutputPath=..\..\logs\build-temp\obj\
 
 // TuPigVNC 一键构建脚本（.NET 10+ 文件级 C# 脚本）。
 //
@@ -23,12 +23,13 @@
 //   build.cmd                 构建原生核心 + WPF 前端
 //   build.cmd -Installer      额外打 Inno Setup 安装包
 //   build.cmd -Clean          先清空 tmp\build\
-//   build.cmd -Target Core    只构建原生核心
-//   build.cmd -Target Wpf     只构建 WPF 前端
 //
 // 本仓库是正式环境：不含任何测试接线。
 
 using System.Diagnostics;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -47,7 +48,6 @@ static class Program
 
     static readonly bool Installer = Environment.GetEnvironmentVariable("BUILD_INSTALLER") == "1";
     static readonly bool Clean = Environment.GetEnvironmentVariable("BUILD_CLEAN") == "1";
-    static readonly string Target = Environment.GetEnvironmentVariable("BUILD_TARGET") ?? "";
     static readonly string Root = (Environment.GetEnvironmentVariable("BUILD_ROOT") ?? "")
         .TrimEnd('\\', '/');
 
@@ -61,7 +61,7 @@ static class Program
     // 用 Visual Studio 生成器（和 CI 一致），产物在 Release\ 子目录下。
     static readonly string NativeBuildDir = Path.Combine(BuildRoot, "native");
     static readonly string CoreDllPath = Path.Combine(
-        NativeBuildDir, "ui", "TuPigVNC.Core", "Release", "TuPigVNC.Core.dll");
+        NativeBuildDir, "ui", "TuPigVNC.Core", "Release", "TuPigVNCCore.dll");
     static readonly string PublishDir = Path.Combine(BuildRoot, "publish");
 
     // ============================================================
@@ -85,6 +85,7 @@ static class Program
             try
             {
                 RestructurePublishLayout(args[1]);
+                if (args.Length == 3) VerifyCore(args[1], args[2]);
                 return 0;
             }
             catch (Exception ex)
@@ -94,9 +95,9 @@ static class Program
             }
         }
 
-        if (Target is not ("" or "Core" or "Wpf"))
+        if (args.Length != 0 || string.IsNullOrEmpty(Root))
         {
-            Console.Error.WriteLine($"无效的 Target：{Target}（可选 Core / Wpf）");
+            Console.Error.WriteLine("请使用 build.cmd [-Clean] [-Installer]");
             return 2;
         }
 
@@ -113,6 +114,9 @@ static class Program
             }
 
             TestToolchain();
+            var logs = Directory.CreateDirectory(Path.Combine(Root, "logs")).FullName;
+            using var buildLock = File.Open(Path.Combine(logs, "product-build.lock"),
+                FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
 
             if (Clean && Directory.Exists(BuildRoot))
             {
@@ -123,28 +127,13 @@ static class Program
 
             using (BuildEnvironment.Apply(Root, ToolDir))
             {
-                if (Target is "" or "Core")
-                {
-                    Step("原生配置", NativeConfigure);
-                    Step("原生编译", NativeBuild);
-                }
-                if (Target is "" or "Wpf")
-                {
-                    Step("WPF 发布", WpfPublish);
-                    Step("目录重排", () => RestructurePublishLayout());
-                    Step("产物校验", VerifyPublishOutput);
-                }
-
-                // -Target Core 只编核心、不发布 WPF。安装包依赖完整的发布
-                // 产物（publish\bin\ 下的 exe），只编核心会拿旧产物，结果
-                // 不可信。提前拒绝，别让用户等到一半才看到「缺少配置后的
-                // 安装脚本」这种和真实原因无关的报错。
-                if (Target == "Core" && Installer)
-                {
-                    throw new BuildException(
-                        "-Target Core 不能和 -Installer 一起用：打包需要完整的 WPF 发布产物，" +
-                        "只编核心会用到旧 DLL 或找不到 exe。改用 -Target Wpf -Installer 或直接不加 -Target。");
-                }
+                Step("原生配置", NativeConfigure);
+                Step("原生编译", NativeBuild);
+                var stage = Path.Combine(logs, $"publish-stage-{Guid.NewGuid():N}");
+                Step("WPF 发布", () => WpfPublish(stage));
+                Step("目录重排", () => RestructurePublishLayout(stage));
+                Step("产物校验", () => VerifyPublishOutput(stage));
+                Step("切换发布目录", () => Promote(stage, logs));
 
                 if (Installer)
                 {
@@ -383,7 +372,7 @@ static class Program
     // 4. WPF 前端
     // ============================================================
 
-    static void WpfPublish()
+    static void WpfPublish(string stage)
     {
         Log("=== 发布 WPF 前端 ===", ConsoleColor.Cyan);
 
@@ -398,7 +387,7 @@ static class Program
 
         RunProcess(DotnetExe,
         [
-            "publish", csproj,
+            "publish", csproj, "--disable-build-servers",
             "--configuration", "Release",
             "--runtime", "win-x64",
             "--self-contained", "true",
@@ -406,11 +395,11 @@ static class Program
             $"-p:Version={buildVersion}",
             $"-p:TupigVncBuildDir={NativeBuildDir}",
             $"-p:RestoreConfigFile={Path.Combine(Root, "NuGet.Config")}",
-            "--output", PublishDir,
+            "--output", stage,
         ], "dotnet publish 失败");
 
         // 用刚构建的 DLL 覆盖，避免 PreserveNewest 留下旧文件
-        var destCore = Path.Combine(PublishDir, "TuPigVNC.Core.dll");
+        var destCore = Path.Combine(stage, "TuPigVNCCore.dll");
         File.Copy(CoreDllPath, destCore, overwrite: true);
         Log($"  [OK] {destCore}", ConsoleColor.Green);
     }
@@ -445,7 +434,7 @@ static class Program
             "mscordbi.dll", "createdump.exe",
             "D3DCompiler_47_cor3.dll", "PenImc_cor3.dll", "PresentationNative_cor3.dll",
             "vcruntime140_cor3.dll", "wpfgfx_cor3.dll", "ijwhost.dll", "DirectWriteForwarder.dll",
-            "TuPigVNC.exe", "TuPigVNC.dll", "TuPigVNC.Core.dll",
+            "TuPigVNC.exe", "TuPigVNC.dll", "TuPigVNCCore.dll",
             "TuPigVNC.deps.json", "TuPigVNC.runtimeconfig.json", "TuPigVNC.pdb",
         };
         var keepPatterns = new[] { new System.Text.RegularExpressions.Regex(@"^mscordaccore_amd64_amd64_.*\.dll$") };
@@ -576,14 +565,91 @@ static class Program
     // 6. 产物校验
     // ============================================================
 
-    static void VerifyPublishOutput()
+    static void Promote(string stage, string logs)
     {
-        Log("=== 校验产物 ===", ConsoleColor.Cyan);
+        var previous = Path.Combine(logs, $"publish-previous-{Guid.NewGuid():N}");
+        // 保留目录本身；先移走旧入口，最后放入新入口，失败按逆序回滚。
+        Directory.CreateDirectory(PublishDir);
+        RejectLinks(PublishDir);
+        static void RejectLinks(string dir)
+        {
+            if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
+                throw new BuildException($"发布目录包含重解析点：{dir}");
+            foreach (var sub in Directory.GetDirectories(dir)) RejectLinks(sub);
+        }
+        var journal = new Stack<(string From, string To)>();
+        void Transfer(string from, string to, bool installing)
+        {
+            // 普通发布只替换程序文件，不搬走运行时生成的配置和日志。
+            var files = new[] { "bin", "lib" }
+                .Select(dir => Path.Combine(from, dir))
+                .Where(Directory.Exists)
+                .SelectMany(dir => Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories));
+            foreach (var file in files.OrderBy(f => (Path.GetFileName(f) == "TuPigVNC.exe") == installing))
+            {
+                var dest = Path.Combine(to, Path.GetRelativePath(from, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                File.Move(file, dest);
+                journal.Push((file, dest));
+            }
+        }
+        try
+        {
+            Transfer(PublishDir, previous, false);
+            Transfer(stage, PublishDir, true);
+            VerifyPublishOutput(PublishDir);
+        }
+        catch
+        {
+            foreach (var (from, to) in journal) File.Move(to, from);
+            throw;
+        }
+        if (Directory.Exists(previous)) Log($"  上一版：{previous}", ConsoleColor.Gray);
+    }
 
-        // 重排后 exe 在 bin\ 下（和 lib\ 平级）。
-        var binDir = Path.Combine(PublishDir, "bin");
-        var libDir = Path.Combine(PublishDir, "lib");
-        foreach (var name in new[] { "TuPigVNC.exe", "TuPigVNC.dll", "TuPigVNC.Core.dll" })
+    // 发布不变量：核心与本轮原生输出逐字节一致，所有 vnc_ 导入均由该库提供。
+    static void VerifyCore(string publishDir, string nativePath)
+    {
+        if (Directory.EnumerateFiles(publishDir, "TuPigVNC.Core.dll", SearchOption.AllDirectories).Any())
+            throw new BuildException("发布目录残留旧版 TuPigVNC.Core.dll");
+        var bin = Path.Combine(publishDir, "bin");
+        var core = Path.GetFullPath(Path.Combine(bin, "TuPigVNCCore.dll"));
+        using var source = File.OpenRead(nativePath);
+        using var published = File.OpenRead(core);
+        var hash = Convert.ToHexString(SHA256.HashData(source));
+        if (hash != Convert.ToHexString(SHA256.HashData(published)))
+            throw new BuildException("原生核心与发布副本 SHA-256 不一致");
+
+        using var pe = new PEReader(File.OpenRead(Path.Combine(bin, "TuPigVNC.dll")));
+        var metadata = pe.GetMetadataReader();
+        int count = 0;
+        var library = NativeLibrary.Load(core);
+        try
+        {
+            foreach (var handle in metadata.MethodDefinitions)
+            {
+                var import = metadata.GetMethodDefinition(handle).GetImport();
+                if (import.Module.IsNil) continue;
+                string name = metadata.GetString(import.Name);
+                if (!name.StartsWith("vnc_", StringComparison.Ordinal)) continue;
+                string module = metadata.GetString(metadata.GetModuleReference(import.Module).Name);
+                if (module is not ("TuPigVNCCore" or "TuPigVNCCore.dll") ||
+                    !NativeLibrary.TryGetExport(library, name, out _))
+                    throw new BuildException($"原生接口不匹配：{module} / {name}");
+                count++;
+            }
+        }
+        finally { NativeLibrary.Free(library); }
+        if (count == 0) throw new BuildException("托管程序没有原生核心导入");
+        Log($"  [OK] 核心 SHA-256={hash}，核对 {count} 个原生接口", ConsoleColor.Green);
+    }
+
+    static void VerifyPublishOutput(string stage)
+    {
+        var binDir = Path.Combine(stage, "bin");
+        var libDir = Path.Combine(stage, "lib");
+        VerifyCore(stage, CoreDllPath);
+        foreach (var name in new[] { "TuPigVNC.exe", "TuPigVNC.dll", "TuPigVNCCore.dll" })
         {
             var path = Path.Combine(binDir, name);
             if (!File.Exists(path))
@@ -806,7 +872,7 @@ sealed class BuildEnvironment : IDisposable
             // 把本脚本编译进 %TEMP%\dotnet\runfile\，而 -Clean 要删
             // tmp\build\——若 TEMP 落在 tmp\build\ 里，正在运行的 build.dll
             // 被锁住删不掉。build.cmd 在调 dotnet 之前就把 TEMP 指到
-            // tmp\temp，两者完全解耦。
+            // logs\build-temp，两者完全解耦。
         };
 
         foreach (var (name, value) in envVars)
