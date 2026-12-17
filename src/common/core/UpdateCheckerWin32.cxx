@@ -752,9 +752,23 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   }
 
   /* 4. 生成更新脚本：等本进程真正退出 → 静默安装 → 启动新版本 → 自删除。
-     为什么用 Wait-Process 而不是 ping 死等：原来的 `ping -n 3` 只等约 3 秒，
-     若本进程（主程序）这时还没退，安装程序会因文件被占用静默失败——
-     这正是「下载完不自动安装」的根因。改成按 PID 等进程真正退出。 */
+     为什么不用固定 ping 死等：原来的 `ping -n 3` 只等约 3 秒，若本进程
+     （主程序）这时还没退，安装程序会因文件被占用静默失败——这正是
+     「下载完不自动安装」的根因。改成按 PID 的单次可信等待判定。
+
+     不变量（#28 #44，对脚本的每一条执行路径都成立）：
+     `start` 仅当同时满足 ① 等待判定返回精确 0——PowerShell
+     GetProcessById 把「进程不存在」（ArgumentException → 0，即已退出）
+     与「查询异常」（其他异常 → 1，失败不装）严格分开；WaitForExit
+     (60000) 仅在确认退出时返回 0，超时仍存活返回 1；PowerShell 启动
+     失败（如 9009）也是非 0，fail-closed 不装；② 安装器退出码精确为
+     0（动态 `if errorlevel 1` + `if not errorlevel 0` 两行：拦正非零
+     与负数——cmd 的 if errorlevel 是有符号比较；不读 `%errorlevel%`
+     字符串，避免被继承的同名 ERRORLEVEL 环境变量覆盖）；③ 原入口
+     exePath 此刻存在于磁盘。任一不成立——超时/异常不进入安装，安装
+     非零或入口缺失不启动——一律跳到 :cleanup。清理范围与改动前完全
+     一致：仍只删安装包与脚本自身两条 del，不新增任何删除动作；
+     下载与 SHA-256 校验逻辑不变。 */
   std::string batchPath = tempDir + "\\TuPigVNC-update.cmd";
   DWORD selfPid = GetCurrentProcessId();
   std::string script;
@@ -762,22 +776,37 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   /* 脚本以 UTF-8 写入，先切到 65001 代码页，中文路径才不会被 cmd 打乱 */
   script += "chcp 65001 >nul\r\n";
   script += "setlocal\r\n";
-  /* 轮询等本进程退出（最多 60 秒），进程退了才装，不会被文件占用挡。 */
-  script += "set /a _wait=0\r\n";
-  script += ":waitloop\r\n";
-  script += "tasklist /FI \"PID eq " + std::to_string(selfPid) +
-            "\" 2>nul | find \"" + std::to_string(selfPid) + "\" >nul\r\n";
-  script += "if errorlevel 1 goto gone\r\n";
-  script += "set /a _wait+=1\r\n";
-  script += "if %_wait% geq 60 goto gone\r\n";
+  /* 单次可信等待判定：等本进程退出，上限 60 秒。命令为固定模板，
+     仅插入数值 PID——不含路径、不做字符串拼接、不生成 ps1 文件。
+     0 = 确认退出（进程不存在或已退出）；非 0 = 超时/查询异常/启动
+     失败 → 不装。取代旧的两次 tasklist 方案：那次在「第一次查询失败、
+     第二次查询成功且 PID 仍在」时返回 0，会把未退出误判成已退出。 */
+  script += "powershell -NoProfile -NonInteractive -Command "
+            "\"try{$p=[Diagnostics.Process]::GetProcessById(" +
+            std::to_string(selfPid) +
+            ")}catch [ArgumentException]{exit 0}catch{exit 1};"
+            "if($p.HasExited){exit 0};"
+            "if($p.WaitForExit(60000)){exit 0}else{exit 1}\"\r\n";
+  /* fail-closed：等待判定非 0（正数或负数）一律不装，跳清理。
+     紧跟判定行，中间不插任何改 errorlevel 的命令；用动态 if errorlevel，
+     不读 %errorlevel%（继承的同名环境变量会覆盖它）。 */
+  script += "if errorlevel 1 goto cleanup\r\n";
+  script += "if not errorlevel 0 goto cleanup\r\n";
+  /* 确认退出后的短暂缓冲，再移交安装器。 */
   script += "ping 127.0.0.1 -n 2 >nul\r\n";
-  script += "goto waitloop\r\n";
-  script += ":gone\r\n";
-  script += "ping 127.0.0.1 -n 2 >nul\r\n";
-  /* 静默安装；/LOG 记安装日志到安装目录 logs，出问题能查。 */
+  /* 静默安装。 */
   script += "\"" + installer +
             "\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-\r\n";
+  /* #28：安装器退出码精确为 0 才继续（动态两行，拦正非零与负数，
+     不读 %errorlevel%）；再确认原入口真在磁盘上，才 start
+     （正常退出码且入口存在才走原入口）。 */
+  script += "if errorlevel 1 goto cleanup\r\n";
+  script += "if not errorlevel 0 goto cleanup\r\n";
+  script += "if not exist \"" + exePath + "\" goto cleanup\r\n";
   script += "start \"\" \"" + exePath + "\"\r\n";
+  /* 所有终态（启动成功、安装失败、入口缺失、等待超时/异常）汇合到此，
+     清理范围与改动前一致：删安装包 + 删脚本自身，不新增删除动作。 */
+  script += ":cleanup\r\n";
   script += "timeout /t 2 /nobreak >nul\r\n";
   script += "del /f /q \"" + installer + "\" 2>nul\r\n";
   script += "del /f /q \"%~f0\" 2>nul\r\n";
