@@ -789,7 +789,7 @@ public partial class MainWindow : Window
         }
         catch (DllNotFoundException)
         {
-            ShowError("核心 DLL 未找到：TuPigVNC.Core.dll 需要与程序放在同一目录。");
+            ShowError("核心 DLL 未找到：TuPigVNCCore.dll 需要与程序放在同一目录。");
             SetStatus("连接失败", "ErrBrush");
         }
         catch (EntryPointNotFoundException)
@@ -2776,6 +2776,8 @@ public partial class MainWindow : Window
             _draft.EncTls = selected.Contains("TLSNone") || selected.Contains("TLSVnc") || selected.Contains("TLSPlain");
             _draft.EncX509 = selected.Contains("X509None") || selected.Contains("X509Vnc") || selected.Contains("X509Plain");
             _draft.EncRsa = selected.Contains("RA2") || selected.Contains("RA2_256");
+            // 不支持的认证子项不能反向勾选其它组的认证方式（例如 TLSNone 变成 None）。
+            selected.IntersectWith(SecuritySettings.Supported());
             _draft.AuthNone = selected.Contains("None") || selected.Contains("TLSNone") || selected.Contains("X509None");
             _draft.AuthVnc = selected.Contains("VncAuth") || selected.Contains("TLSVnc") || selected.Contains("X509Vnc");
             _draft.AuthPlain = selected.Contains("Plain") || selected.Contains("TLSPlain") || selected.Contains("X509Plain");
@@ -3578,7 +3580,7 @@ public partial class MainWindow : Window
         if (SecuritySettings.EncryptionSupported(supported, "RSA-AES")) available.Add("RSA-AES");
 
         return $"本核心支持：{string.Join("、", available)}。"
-            + "加密方式和认证方式会组合成完整的安全类型列表发给服务器；"
+            + "灰色项不可用，点“应用”后只保存本核心支持的组合。"
             + "证书和 SSH 主机指纹会在连接时弹到地址栏下要求你本人核对，未确认一律拒绝。";
     }
 
@@ -3590,19 +3592,25 @@ public partial class MainWindow : Window
         Enable(nameof(UiSettings.Color), !_draft.AutoSelect);
         Enable(nameof(UiSettings.Quality), !_draft.AutoSelect && _draft.Jpeg);
         Enable(nameof(UiSettings.Compression), _draft.CustomCompression);
-        Enable(nameof(UiSettings.Ca), _draft.EncX509);
-        Enable(nameof(UiSettings.Crl), _draft.EncX509);
-        Enable(nameof(UiSettings.Ca) + "Browse", _draft.EncX509);
-        Enable(nameof(UiSettings.Crl) + "Browse", _draft.EncX509);
-        Enable(nameof(UiSettings.Cursor), _draft.AlwaysCursor);
-        // 核心没编译进去的加密方式置灰：勾了也连不上，只能误导用户。
         var supported = SecuritySettings.Supported();
-        if (supported.Count > 0)
+        void SetEncryption(string property, string name)
         {
-            Enable(nameof(UiSettings.EncTls), SecuritySettings.EncryptionSupported(supported, "TLS"));
-            Enable(nameof(UiSettings.EncX509), SecuritySettings.EncryptionSupported(supported, "X.509"));
-            Enable(nameof(UiSettings.EncRsa), SecuritySettings.EncryptionSupported(supported, "RSA-AES"));
+            if (_settingControls.TryGetValue(property, out var control) && control is CheckBox box)
+            {
+                box.IsEnabled = SecuritySettings.EncryptionSupported(supported, name);
+                if (!box.IsEnabled) box.IsChecked = false;
+            }
         }
+        SetEncryption(nameof(UiSettings.EncNone), "无加密");
+        SetEncryption(nameof(UiSettings.EncTls), "TLS");
+        SetEncryption(nameof(UiSettings.EncX509), "X.509");
+        SetEncryption(nameof(UiSettings.EncRsa), "RSA-AES");
+        bool useCert = _draft.EncX509 && SecuritySettings.EncryptionSupported(supported, "X.509");
+        Enable(nameof(UiSettings.Ca), useCert);
+        Enable(nameof(UiSettings.Crl), useCert);
+        Enable(nameof(UiSettings.Ca) + "Browse", useCert);
+        Enable(nameof(UiSettings.Crl) + "Browse", useCert);
+        Enable(nameof(UiSettings.Cursor), _draft.AlwaysCursor);
         if (_settingControls.TryGetValue("ShortcutSummary", out var summary))
         {
             var mask = ShortcutHandler.Modifier.None;
@@ -3643,9 +3651,17 @@ public partial class MainWindow : Window
         if (security.Length == 0)
         {
             SelectSettingsCategory("安全");
-            SettingsNotice.Text = "草稿未确认：至少选择一种加密方式和一种认证方式，或使用「无加密 + 无认证」。";
+            SettingsNotice.Text = "未应用：当前核心不支持所选组合，请核对加密及认证方式。";
             return;
         }
+        var previousTypes = (_configuration.Get("SecurityTypes") ?? "").Split(',',
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var supported = SecuritySettings.Supported();
+        if (previousTypes.Any(name => !supported.Contains(name)) &&
+            MessageBox.Show(this, $"原配置含本核心不支持的安全类型。应用后将使用：\n{security}\n请核对加密和认证方式，确认更改吗？",
+                "确认安全类型变更", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+
 
         // 已接通的字段：仅查看、编码、压缩、JPEG 质量。其余仍在草稿阶段，
         // 提示里必须分开说，不能让用户以为全都生效了。

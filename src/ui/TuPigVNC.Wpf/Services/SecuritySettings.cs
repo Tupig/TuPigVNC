@@ -18,7 +18,12 @@ internal static class SecuritySettings
     {
         var types = new List<string>();
 
-        void Add(string name) { if (!types.Contains(name)) types.Add(name); }
+        // 不变量：只应用所选组合与本核心能力的交集，交集为空时绝不补默认类型。
+        var supported = Supported();
+        void Add(string name)
+        {
+            if (supported.Contains(name) && !types.Contains(name)) types.Add(name);
+        }
 
         // 无加密：None / VncAuth / Plain 直接对应。
         // 原版在这里还会挂 RA2ne / RA2ne_256（VNC 密码时）和 DH / MSLogonII
