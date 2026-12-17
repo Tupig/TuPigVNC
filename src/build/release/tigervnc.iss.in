@@ -47,6 +47,11 @@ AppComments=跨平台 VNC 远程桌面客户端
 Name: "chinesesimplified"; MessagesFile: "@CMAKE_SOURCE_DIR@\src\build\release\Languages\ChineseSimplified.isl"
 
 [Tasks]
+; 本机共享组件：装 TuPigVNCServer.exe + wm_hooks.dll，让别人也能连这台机器。
+; 默认勾选——不装的话「一个程序连任意电脑」只完成一半。取消后只装客户端，
+; 程序里用到共享功能时会明确提示缺少被控端，不会崩。
+; 升级时 Inno 默认沿用上次选择（UsePreviousTasks），不会因升级而擅自改变。
+Name: "server"; Description: "安装本机共享组件（让别人连这台电脑）"; GroupDescription: "组件"; Flags: checkedonce
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "quicklaunchicon"; Description: "{cm:CreateQuickLaunchIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
@@ -67,8 +72,8 @@ Source: "@TUPIGVNC_PUBLISH_DIR@\lib\*.dll"; DestDir: "{app}\lib"; Flags: ignorev
 ; macOS 靠系统自带的「屏幕共享」当服务端，Windows 没有内置 VNC 服务端，
 ; 所以必须把 TuPigVNCServer.exe 一起装上，否则「一个程序连任意电脑」做不到。
 ; 可选：用户没勾选本机共享时不装，省得占地方。
-Source: "{#TUPIGVNC_SERVER_EXE}"; DestDir: "{app}\bin"; Flags: ignoreversion
-Source: "{#TUPIGVNC_WM_HOOKS_DLL}"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "{#TUPIGVNC_SERVER_EXE}"; DestDir: "{app}\bin"; Flags: ignoreversion; Tasks: server
+Source: "{#TUPIGVNC_WM_HOOKS_DLL}"; DestDir: "{app}\bin"; Flags: ignoreversion; Tasks: server
 
 ; ---- 根目录文档：新安装不再生成重复的 share/doc ----
 Source: "@CMAKE_SOURCE_DIR@\doc\README.rst"; DestDir: "{app}"; Flags: ignoreversion
