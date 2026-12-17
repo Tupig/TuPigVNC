@@ -3,10 +3,10 @@
 ; 安装后的目录结构：
 ;   TuPigVNC/
 ;     ├─ bin/       TuPigVNC.exe + 托管应用 DLL + .NET 运行时 + TuPigVNCCore.dll
-;     ├─ share/     文档
+;     ├─ LICENCE.TXT, README.rst   许可证和说明
 ;     ├─ User/      历史、配置（首次运行生成，卸载保留）
 ;     ├─ logs/      日志（首次运行生成，卸载保留）
-;     └─ LICENCE.TXT, README.rst   （根目录快捷副本）
+;     └─ 卸载程序及其记录
 ;
 ; 注意：TuPigVNCCore.dll 必须和 TuPigVNC.exe 同目录（P/Invoke 按 exe 目录加载）。
 ;
@@ -63,6 +63,49 @@ Name: "{app}\logs"; Permissions: users-modify; Flags: uninsneveruninstall
 ; 注意：不删 {app}\bin\User——旧版数据由 LegacyBinUserMigration 在
 ; 首次启动时并回 {app}\User，安装期删除会丢还没迁移的数据。
 Type: files; Name: "{app}\bin\TuPigVNC.Core.dll"
+; 调试符号不随发布目录分发（崩溃排查走文本 crash 日志）。
+; 1.1.46 前的安装包曾带 TuPigVNC.pdb，升级时清理。
+Type: files; Name: "{app}\bin\TuPigVNC.pdb"
+
+; 1.1.47：移除 share 目录（文档重复 + 旧 gettext 翻译）。
+; 白名单逐条删除已知文件：31 种旧翻译的 tigervnc.mo（2026-12-11 已
+; 移除 gettext 体系，这些 .mo 从未生效）和旧版 share/doc 文档
+; （根目录有同名副本）。逐文件删除而非删整目录——用户自存文件保留；
+; 空目录由 [Code] 的 RemoveEmptyShareDirs 只删空壳。
+Type: files; Name: "{app}\share\locale\ar\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\bg\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\cs\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\da\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\de\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\el\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\eo\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\es\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\fi\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\fr\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\fur\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\he\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\hu\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\id\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\it\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\ka\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\ko\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\lv\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\nl\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\pl\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\pt_BR\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\ro\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\ru\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\sk\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\sr\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\sv\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\tr\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\uk\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\vi\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\zh_CN\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\locale\zh_TW\LC_MESSAGES\tigervnc.mo"
+Type: files; Name: "{app}\share\doc\README.rst"
+Type: files; Name: "{app}\share\doc\LICENCE.TXT"
+
 
 [Files]
 ; ---- bin\：主程序 + host 加载器 + WPF 原生渲染 + 原生核心 ----
@@ -86,11 +129,7 @@ Source: "@TUPIGVNC_PUBLISH_DIR@\lib\*"; DestDir: "{app}\lib"; Flags: ignoreversi
 Source: "{#TUPIGVNC_SERVER_EXE}"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#TUPIGVNC_WM_HOOKS_DLL}"; DestDir: "{app}\bin"; Flags: ignoreversion
 
-; ---- share/：文档 ----
-Source: "@CMAKE_SOURCE_DIR@\doc\README.rst"; DestDir: "{app}\share\doc"; Flags: ignoreversion
-Source: "@CMAKE_SOURCE_DIR@\LICENCE.TXT"; DestDir: "{app}\share\doc"; Flags: ignoreversion
-
-; ---- 根目录快捷副本（兼容旧版「双击看文档」习惯）----
+; ---- 根目录文档：新安装不再生成重复的 share/doc ----
 Source: "@CMAKE_SOURCE_DIR@\doc\README.rst"; DestDir: "{app}"; Flags: ignoreversion
 Source: "@CMAKE_SOURCE_DIR@\LICENCE.TXT"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -98,8 +137,8 @@ Source: "@CMAKE_SOURCE_DIR@\LICENCE.TXT"; DestDir: "{app}"; Flags: ignoreversion
 ; 开始菜单
 Name: "{group}\TuPigVNC"; FileName: "{app}\bin\TuPigVNC.exe"; IconFilename: "{app}\bin\TuPigVNC.exe"
 Name: "{group}\监听模式 TuPigVNC"; FileName: "{app}\bin\TuPigVNC.exe"; Parameters: "-listen"; IconFilename: "{app}\bin\TuPigVNC.exe"
-Name: "{group}\许可证"; FileName: "{sys}\notepad.exe"; Parameters: """{app}\share\doc\LICENCE.TXT"""
-Name: "{group}\发行说明"; FileName: "{sys}\notepad.exe"; Parameters: """{app}\share\doc\README.rst"""
+Name: "{group}\许可证"; FileName: "{sys}\notepad.exe"; Parameters: """{app}\LICENCE.TXT"""
+Name: "{group}\发行说明"; FileName: "{sys}\notepad.exe"; Parameters: """{app}\README.rst"""
 Name: "{group}\卸载 TuPigVNC"; FileName: "{uninstallexe}"; WorkingDir: "{app}";
 ; 桌面快捷方式
 Name: "{autodesktop}\TuPigVNC"; FileName: "{app}\bin\TuPigVNC.exe"; IconFilename: "{app}\bin\TuPigVNC.exe"; Tasks: desktopicon
@@ -132,8 +171,100 @@ begin
   { 故意留空：不删除任何用户数据。 }
 end;
 
+{ 只删空目录：RemoveDir 只在目录为空时成功，非空（含用户自存文件）
+  自动失败且无副作用。逐级清 share 下的已知空壳，不碰其它目录。 }
+procedure RemoveEmptyDirIfIdle(const Dir: String);
+begin
+  if DirExists(Dir) then
+    RemoveDir(Dir); { RemoveDir 只删空目录，非空自动失败 }
+end;
+
+procedure RemoveEmptyShareDirs();
+var
+  I: Integer;
+begin
+  for I := 0 to 30 do
+  begin
+    case I of
+      0: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\ar\LC_MESSAGES'));
+      1: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\bg\LC_MESSAGES'));
+      2: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\cs\LC_MESSAGES'));
+      3: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\da\LC_MESSAGES'));
+      4: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\de\LC_MESSAGES'));
+      5: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\el\LC_MESSAGES'));
+      6: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\eo\LC_MESSAGES'));
+      7: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\es\LC_MESSAGES'));
+      8: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\fi\LC_MESSAGES'));
+      9: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\fr\LC_MESSAGES'));
+      10: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\fur\LC_MESSAGES'));
+      11: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\he\LC_MESSAGES'));
+      12: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\hu\LC_MESSAGES'));
+      13: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\id\LC_MESSAGES'));
+      14: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\it\LC_MESSAGES'));
+      15: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\ka\LC_MESSAGES'));
+      16: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\ko\LC_MESSAGES'));
+      17: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\lv\LC_MESSAGES'));
+      18: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\nl\LC_MESSAGES'));
+      19: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\pl\LC_MESSAGES'));
+      20: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\pt_BR\LC_MESSAGES'));
+      21: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\ro\LC_MESSAGES'));
+      22: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\ru\LC_MESSAGES'));
+      23: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\sk\LC_MESSAGES'));
+      24: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\sr\LC_MESSAGES'));
+      25: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\sv\LC_MESSAGES'));
+      26: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\tr\LC_MESSAGES'));
+      27: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\uk\LC_MESSAGES'));
+      28: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\vi\LC_MESSAGES'));
+      29: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\zh_CN\LC_MESSAGES'));
+      30: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\zh_TW\LC_MESSAGES'));
+    end;
+  end;
+  for I := 0 to 30 do
+  begin
+    case I of
+      0: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\ar'));
+      1: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\bg'));
+      2: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\cs'));
+      3: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\da'));
+      4: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\de'));
+      5: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\el'));
+      6: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\eo'));
+      7: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\es'));
+      8: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\fi'));
+      9: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\fr'));
+      10: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\fur'));
+      11: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\he'));
+      12: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\hu'));
+      13: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\id'));
+      14: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\it'));
+      15: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\ka'));
+      16: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\ko'));
+      17: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\lv'));
+      18: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\nl'));
+      19: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\pl'));
+      20: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\pt_BR'));
+      21: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\ro'));
+      22: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\ru'));
+      23: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\sk'));
+      24: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\sr'));
+      25: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\sv'));
+      26: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\tr'));
+      27: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\uk'));
+      28: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\vi'));
+      29: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\zh_CN'));
+      30: RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale\zh_TW'));
+    end;
+  end;
+  RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\locale'));
+  RemoveEmptyDirIfIdle(ExpandConstant('{app}\share\doc'));
+  RemoveEmptyDirIfIdle(ExpandConstant('{app}\share'));
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
+  begin
     DeleteOldVersionData();
+    RemoveEmptyShareDirs();
+  end;
 end;

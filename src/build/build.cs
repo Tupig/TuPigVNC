@@ -435,7 +435,9 @@ static class Program
             "D3DCompiler_47_cor3.dll", "PenImc_cor3.dll", "PresentationNative_cor3.dll",
             "vcruntime140_cor3.dll", "wpfgfx_cor3.dll", "ijwhost.dll", "DirectWriteForwarder.dll",
             "TuPigVNC.exe", "TuPigVNC.dll", "TuPigVNCCore.dll",
-            "TuPigVNC.deps.json", "TuPigVNC.runtimeconfig.json", "TuPigVNC.pdb",
+            "TuPigVNC.deps.json", "TuPigVNC.runtimeconfig.json",
+            /* 不含 TuPigVNC.pdb：发布目录不带调试符号（崩溃排查走文本
+               crash 日志，不依赖 pdb；需要符号时本地构建）。 */
         };
         var keepPatterns = new[] { new System.Text.RegularExpressions.Regex(@"^mscordaccore_amd64_amd64_.*\.dll$") };
 
@@ -451,6 +453,15 @@ static class Program
             && Directory.Exists(libDir))
         {
             Log("  已是 bin\\ + lib\\ 结构，跳过重排。", ConsoleColor.DarkGray);
+            PruneSatelliteLanguages(binDir);
+            // pdb 同样不入发布目录（即使本次重排被跳过也要清——
+            // 上一版发布可能带出来）。
+            var stalePdb = Path.Combine(binDir, "TuPigVNC.pdb");
+            if (File.Exists(stalePdb))
+            {
+                File.Delete(stalePdb);
+                Log("  已移除发布目录中的 TuPigVNC.pdb", ConsoleColor.Green);
+            }
             return;
         }
 
@@ -485,6 +496,7 @@ static class Program
             if (name is "bin" or "lib") continue;
             Directory.Move(cultureDir, Path.Combine(binDir, name));
         }
+        PruneSatelliteLanguages(binDir);
 
         var depsPath = Path.Combine(binDir, "TuPigVNC.deps.json");
         if (!File.Exists(depsPath))
@@ -740,6 +752,32 @@ static class Program
     // ============================================================
     // 7. Inno 安装包
     // ============================================================
+
+    /// <summary>
+    /// 卫星语言精简。不变量：产品界面语言只有简体中文（iss 语言文件
+    /// 唯一 ChineseSimplified.isl），.NET 运行时卫星资源只随 zh-Hans
+    /// 发布；其余语言目录（cs/de/...）每目录约 650KB，用户系统语言
+    /// 不在其中也不会被用到。每次重排后都执行（幂等）——已重排目录
+    /// 再次构建时也要清。回退链：系统语言缺资源时 .NET 自动落回
+    /// 中性（英文）资源，功能不受损。
+    /// 只删「目录里全是 .resources.dll」的语言目录——非语言目录
+    /// （用户数据、未知目录）绝不动。
+    /// </summary>
+    static void PruneSatelliteLanguages(string binDir)
+    {
+        int removed = 0;
+        foreach (var cultureDir in Directory.GetDirectories(binDir))
+        {
+            if (Path.GetFileName(cultureDir) == "zh-Hans") continue;
+            var files = Directory.GetFiles(cultureDir, "*", SearchOption.AllDirectories);
+            bool isSatellite = files.Length > 0
+                && files.All(f => f.EndsWith(".resources.dll", StringComparison.OrdinalIgnoreCase));
+            if (!isSatellite) continue;
+            Directory.Delete(cultureDir, recursive: true);
+            removed++;
+        }
+        Log($"  卫星语言精简：只保留 zh-Hans，移除 {removed} 个语言目录", ConsoleColor.Green);
+    }
 
     static void BuildInstaller()
     {

@@ -17,8 +17,12 @@ Windows x64 版本由两部分组成：
 第一章 Windows x64 发布包（推荐）
 =================================
 
-不需要预装任何编译器或 SDK：CMake、.NET SDK、Ninja、zlib / libjpeg-turbo /
-pixman 静态库、Inno Setup 全部在 tool/ 内随仓库分发。
+前置条件（如实说明）：必须预装 Visual Studio 2022/2026（含「C++ 桌面开发」
+工作负载：MSVC x64 编译器 + Windows SDK）。MSVC 编译器和 Windows SDK **不在**
+仓库内，也不随 tool/ 分发；没有它们无法构建。
+
+随仓库分发的部分（tool/）：CMake、.NET SDK、Ninja、zlib / libjpeg-turbo /
+pixman 等静态库、Inno Setup、离线 NuGet 包。工具链入库 ≠ 全部依赖内置。
 
 -- 一键构建 --
 
@@ -49,9 +53,11 @@ pixman 静态库、Inno Setup 全部在 tool/ 内随仓库分发。
   - 工具链和 CI 完全一致：MSVC（Visual Studio 2022/2026）+ vcpkg 静态库，
     不再使用 MinGW。依赖全部在仓库内（tool/cmake、tool/dotnet、
     tool/innosetup、tool/nuget、tool/vcpkg），零配置。
-  - 离线环境：构建不访问网络；NuGet 源固定到 tool/nuget。
-  - 需要本机装有 Visual Studio（含 C++ 桌面开发工作负载），
-    构建脚本会自动探测 vcvars64.bat。
+  - NuGet 源首选仓库内 tool/nuget 离线包；NuGet.Config 同时配置了
+    nuget.org 在线源，还原缺失包时会访问网络——「完全离线构建」
+    需单独验证，未验证前不承诺。
+  - 构建脚本会自动探测 vcvars64.bat（MSVC 环境）；未装 VS 时
+    TestToolchain 阶段直接报缺工具。
   - 连 macOS 屏幕共享需要 DH(30) 认证，由 tool/vcpkg 里的 nettle 提供
     （构建时 -DENABLE_NETTLE=ON）。
 
