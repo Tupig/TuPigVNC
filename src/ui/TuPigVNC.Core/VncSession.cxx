@@ -1758,10 +1758,15 @@ void VncSession::setColourMapEntries(int firstColour, int nColours,
 
 void VncSession::serverCutText(const char* str)
 {
-  rfb::CConnection::serverCutText(str);
+  // 不变量：已有正文时只交付一次，不能再通过通告触发同一正文的缓存回读。
+  // 只有通告回调的调用方仍可按原流程自行请求正文。
+  if (cb_.on_clipboard == nullptr) {
+    rfb::CConnection::serverCutText(str);
+    return;
+  }
+  cacheServerCutText(str);
 
-  if (cb_.on_clipboard != nullptr)
-    safeCallback("on_clipboard", [&]() { cb_.on_clipboard(cb_.ud, str); });
+  safeCallback("on_clipboard", [&]() { cb_.on_clipboard(cb_.ud, str); });
 }
 
 void VncSession::setLEDState(unsigned int state)

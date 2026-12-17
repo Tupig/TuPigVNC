@@ -673,7 +673,11 @@ bool CMsgReader::readApplePasteboard()
 
   vlog.debug("Apple Pasteboard: raw=%u cmp=%u 解压后=%u",
              hdr.rawLen, hdr.cmpLen, (unsigned)raw.size());
-  handler->applePasteboard(raw.data(), (int)raw.size());
+  // 不变量：完整头第 2 号字节最低位为 1 时，格式列表绝不作为正文上报。
+  if (full[2] & 1)
+    handler->applePasteboardFormats(raw.data(), (int)raw.size());
+  else
+    handler->applePasteboard(raw.data(), (int)raw.size());
   return true;
 }
 

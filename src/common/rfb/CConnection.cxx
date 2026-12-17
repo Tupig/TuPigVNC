@@ -213,6 +213,7 @@ void CConnection::initialiseProtocol()
   server.supportsContinuousUpdates = false;
 
   /* 剪贴板状态同理：旧会话的内容不能带到新会话。 */
+  lastAppleSentFingerprint_ = 0;
   hasRemoteClipboard = false;
   hasLocalClipboard = false;
   unsolicitedClipboardAttempt = false;
@@ -842,6 +843,14 @@ void CConnection::setColourMapEntries(int /*firstColour*/,
 
 void CConnection::serverCutText(const char* str)
 {
+  cacheServerCutText(str);
+  handleClipboardAnnounce(true);
+}
+
+void CConnection::cacheServerCutText(const char* str)
+{
+  // 不变量：接受不同正文后，旧发送指纹不再阻挡随后重新复制的相同文字。
+  lastAppleSentFingerprint_ = 0;
   hasLocalClipboard = false;
 
   serverClipboard = str;
@@ -851,8 +860,6 @@ void CConnection::serverCutText(const char* str)
   vlog.debug("剪贴板诊断: 收到传统 ServerCutText（%llu 字节，累计 %u 条）",
              (unsigned long long)strlen(str),
              diagServerCutTextCount.load(std::memory_order_relaxed));
-
-  handleClipboardAnnounce(true);
 }
 
 void CConnection::setLEDState(unsigned int state)
@@ -872,6 +879,19 @@ void CConnection::appleMiscStatus(uint16_t command)
   vlog.info(_("Apple 对端报告剪贴板变更，请求格式列表"));
   if (appleChannel_.maySendAppleMessage())
     writer()->writeAppleMessage(applePasteboard::buildFetchPasteboard(true));
+}
+
+void CConnection::applePasteboardFormats(const uint8_t* raw, int rawLen)
+{
+  appleChannel_.noteResponse();
+  // 不变量：仅在 Apple 通道活跃且列表含 UTF-8 文本时请求一次正文。
+  if (!server.isApplePeer() || !appleChannel_.maySendAppleMessage())
+    return;
+
+  std::string ignored;
+  const std::vector<uint8_t> data(raw, raw + rawLen);
+  if (applePasteboard::extractUtf8Text(data, &ignored))
+    writer()->writeAppleMessage(applePasteboard::buildFetchPasteboard(false));
 }
 
 void CConnection::applePasteboard(const uint8_t* raw, int rawLen)

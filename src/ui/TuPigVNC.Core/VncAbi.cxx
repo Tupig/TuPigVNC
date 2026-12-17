@@ -912,10 +912,11 @@ VNC_API void vnc_set_log_callback(VncLogFn cb, void* ud)
 
     /* 首次挂回调时把转发 Logger 注册进全局链，并把所有
        LogWriter 的日志目标指向它。level 由 vnc_set_log_level 控制，
-       默认 INFO(30)：ERROR+INFO 都记，DEBUG 不记（日志量太大）。 */
+       默认 DEBUG(100)：全项目日志级别统一 debug（猪哥 2026-12-17 定），
+       协议细节全程可查；日志按天切有清理（RunLog RetainDays=14），不会写满盘。 */
     auto& logger = forwardingLogger();
     logger.registerLogger();
-    core::LogWriter::setLogParams("*:core:30");
+    core::LogWriter::setLogParams("*:core:100");
   } catch (...) {
     /* 日志初始化失败不能影响主流程。 */
   }

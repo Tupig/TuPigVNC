@@ -224,9 +224,11 @@ namespace rfb {
                              uint16_t* rgbs) override;
 
     void serverCutText(const char* str) override;
+    void cacheServerCutText(const char* str);
 
     /// Apple 私有消息（活 6）。MiscStatus 的 command=2 表示剪贴板变了。
     void appleMiscStatus(uint16_t command) override;
+    void applePasteboardFormats(const uint8_t* raw, int rawLen) override;
     void applePasteboard(const uint8_t* raw, int rawLen) override;
 
     void setLEDState(unsigned int state) override;
