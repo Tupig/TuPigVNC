@@ -55,6 +55,15 @@ Name: "quicklaunchicon"; Description: "{cm:CreateQuickLaunchIcon}"; GroupDescrip
 Name: "{app}\User"; Permissions: users-modify; Flags: uninsneveruninstall
 Name: "{app}\logs"; Permissions: users-modify; Flags: uninsneveruninstall
 
+; 不变量：升级时仅删除「旧版有、新版已移除」的已知产品文件，不碰
+; User/、logs/ 或未知文件。清理规则采用白名单，任何新旧差异必须先经过
+; 版本比较确认，不能按通配符删除（否则用户自存文件、第三方文件误删）。
+[InstallDelete]
+; 1.1.44：核心 DLL 从带点改为无点。旧名不再被 P/Invoke 引用。
+; 注意：不删 {app}\bin\User——旧版数据由 LegacyBinUserMigration 在
+; 首次启动时并回 {app}\User，安装期删除会丢还没迁移的数据。
+Type: files; Name: "{app}\bin\TuPigVNC.Core.dll"
+
 [Files]
 ; ---- bin\：主程序 + host 加载器 + WPF 原生渲染 + 原生核心 ----
 ; src/build/build.cs 已经把发布产物分成：
