@@ -129,6 +129,13 @@ namespace rfb {
     /// 结束的流（PR#88 实测）。所以这里用 deflate(Z_SYNC_FLUSH) 而非 Close。
     std::vector<uint8_t> buildPasteboardText(const char* utf8Text);
 
+    /// PNG 图片 → Pasteboard 消息（flavour public.png，上游 PR#88
+    /// 测试夹具实测的 Mac 图片 flavour；实验性：真机尚未验证）。
+    std::vector<uint8_t> buildPasteboardPng(const uint8_t* png, uint32_t len);
+
+    /// flavour 包压缩（文本/图片共用）：sync flush 收尾 + 16 字节头。
+    std::vector<uint8_t> compressPasteboard(const std::vector<uint8_t>& raw);
+
     /// 解析 MiscStatus 的 body，返回 command。body 少于 4 字节返回 0
     /// （未知形状，不是错误）。
     ///
@@ -165,6 +172,23 @@ namespace rfb {
     /// 解析失败返回 false。
     bool extractUtf8Text(const std::vector<uint8_t>& flavourData,
                          std::string* out);
+
+    /// 从解压后的 flavour 包里取 public.png 的图片字节。
+    /// promises 包（dataLen=0）返回 false。解析失败返回 false。
+    bool extractPngImage(const std::vector<uint8_t>& flavourData,
+                         std::vector<uint8_t>* out);
+
+    /// flavour 列表里是否声明了 public.png（promises 包用：只看名字，
+    /// 不看 data——promises 的 data 段为空）。
+    bool hasPngFlavour(const std::vector<uint8_t>& flavourData);
+
+    /// flavour 列表里是否声明了 public.utf8-plain-text（只看名字不看数据）。
+    ///
+    /// 为什么不能用 extractUtf8Text 代替：那个函数要求 dataLen != 0，
+    /// 而 promises 阶段（远端只报「我有什么格式」）的数据段本来就是空的。
+    /// 用它判断「有没有文本」会把「声明了文本但还没给内容」误判成「没有文本」，
+    /// 于是不去请求正文，用户看到远端复制了文字却粘不过来（#38）。
+    bool hasUtf8TextFlavour(const std::vector<uint8_t>& flavourData);
 
     /// 内容指纹（不变量 I4 回环防护用）：返回一个稳定的 64 位散列。
     /// 只用于比较「是不是同一份内容」，不做安全用途。

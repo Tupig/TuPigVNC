@@ -894,8 +894,9 @@ void CConnection::applePasteboardFormats(const uint8_t* raw, int rawLen)
     return;
 
   const std::vector<uint8_t> data(raw, raw + rawLen);
-  std::string ignored;
-  if (applePasteboard::extractUtf8Text(data, &ignored) ||
+  /* #38：只看「声明了哪些格式」，不看数据长度。promises 阶段数据段为空，
+     用 extractUtf8Text 判断会把「声明了文本」误判成「没有文本」。 */
+  if (applePasteboard::hasUtf8TextFlavour(data) ||
       applePasteboard::hasPngFlavour(data))
     writer()->writeAppleMessage(applePasteboard::buildFetchPasteboard(false));
 }

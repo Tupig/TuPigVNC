@@ -110,37 +110,41 @@ std::vector<uint8_t> rfb::applePasteboard::buildFetchPasteboard(bool promises)
 
 // ============================ Pasteboard 构造 ============================
 
-// flavour 包的 raw 布局（照抄 PR#88）：
-//   u32 组数 (=1)
-//     u32 项数 (=1)
-//       u32 nameLen + name("public.utf8-plain-text")
-//       4 字节保留
-//       u32 tagCount (=0)
-//       u32 dataLen + data
+// flavour 包的 raw 布局（单层计数，上游 PR#88 夹具「as the Mac writes it」，
+// Mac 真机双向实测口径）：
+//   u32 风味数 (=1)
+//     u32 nameLen + name
+//     4 字节保留
+//     u32 tagCount (+ 每 tag 两个 counted 串)
+//     u32 dataLen + data
+static void putCounted(std::vector<uint8_t>& out,
+                       const uint8_t* data, uint32_t len)
+{
+  uint8_t head[4];
+  putU32BE(head, len);
+  out.insert(out.end(), head, head + 4);
+  out.insert(out.end(), data, data + len);
+}
+
 static std::vector<uint8_t> buildFlavourPayload(const char* flavourName,
-                                                const char* data,
+                                                const uint8_t* data,
                                                 uint32_t dataLen)
 {
   const uint32_t nameLen = (uint32_t)strlen(flavourName);
 
   std::vector<uint8_t> out;
-  // 尺寸 = 风味数(4) + nameLen(4) + name + 保留(4) + tagCount(4)
-  //        + dataLen(4) + data。删掉旧双层实现遗留的多算 4 字节。
-  out.resize(4 + 4 + nameLen + 4 + 4 + 4 + dataLen);
-
-  uint8_t* p = out.data();
   // 不变量：flavour 包是单层计数——首字段是风味数，随后直接是
   // nameLen/name/保留/tagCount/dataLen/data。多写一层计数 Mac 会把
   // 第二层当 nameLen（=1）丢弃，整条发送链路作废（上游 PR#88 夹具
   // 「as the Mac writes it」+ 真机双向实测的口径）。
-  putU32BE(p, 1); p += 4;                      // 风味数
-  putU32BE(p, nameLen); p += 4;                // 名字长度
-  memcpy(p, flavourName, nameLen); p += nameLen;
-  memset(p, 0, 4); p += 4;                     // 保留
-  putU32BE(p, 0); p += 4;                      // tag 数
-  putU32BE(p, dataLen); p += 4;                // 数据长度
-  if (dataLen > 0)
-    memcpy(p, data, dataLen);
+  uint8_t head[4];
+  putU32BE(head, 1);                           // 风味数
+  out.insert(out.end(), head, head + 4);
+  putCounted(out, (const uint8_t*)flavourName, nameLen);
+  out.insert(out.end(), 4, 0);                 // 保留
+  putU32BE(head, 0);                           // tag 数
+  out.insert(out.end(), head, head + 4);
+  putCounted(out, data, dataLen);
 
   return out;
 }
@@ -148,13 +152,29 @@ static std::vector<uint8_t> buildFlavourPayload(const char* flavourName,
 std::vector<uint8_t> rfb::applePasteboard::buildPasteboardText(const char* utf8Text)
 {
   const std::vector<uint8_t> raw =
-    buildFlavourPayload("public.utf8-plain-text", utf8Text,
+    buildFlavourPayload("public.utf8-plain-text",
+                        (const uint8_t*)utf8Text,
                         (uint32_t)strlen(utf8Text));
 
-  // zlib 压缩，**必须 sync flush**：Mac 无视以 final block 结束的流。
-  // 所以用 deflateInit + deflate(Z_SYNC_FLUSH)，不用 deflateEnd 前的
-  // final block（Z_FINISH）。压缩后追加 4 字节 00 00 ff ff（sync flush
-  // 标记），这正是 Z_SYNC_FLUSH 的输出形态。
+  return compressPasteboard(raw);
+}
+
+std::vector<uint8_t> rfb::applePasteboard::buildPasteboardPng(const uint8_t* png,
+                                                              uint32_t len)
+{
+  if (png == nullptr || len == 0)
+    return {};
+  const std::vector<uint8_t> raw =
+    buildFlavourPayload("public.png", png, len);
+  return compressPasteboard(raw);
+}
+
+// zlib 压缩，**必须 sync flush**：Mac 无视以 final block 结束的流。
+// 所以用 deflate(Z_SYNC_FLUSH) 而非 Z_FINISH——压缩后追加 4 字节
+// 00 00 ff ff（sync flush 标记），这正是 Z_SYNC_FLUSH 的输出形态。
+std::vector<uint8_t> rfb::applePasteboard::compressPasteboard(
+  const std::vector<uint8_t>& raw)
+{
   z_stream zs;
   memset(&zs, 0, sizeof(zs));
   if (deflateInit(&zs, Z_DEFAULT_COMPRESSION) != Z_OK)
@@ -282,12 +302,12 @@ std::vector<uint8_t> rfb::applePasteboard::decompress(const uint8_t* data, int l
   return out;
 }
 
-bool rfb::applePasteboard::extractUtf8Text(const std::vector<uint8_t>& flavourData,
-                                           std::string* out)
+// 遍历 flavour 包（单层计数，见 extractUtf8Text 注释），对每个 flavour
+// 调 visit(name, data, dataLen)。visit 返回 true 即命中，遍历停止。
+// 解析失败/未命中返回 false。
+template <typename Visit>
+static bool walkFlavours(const std::vector<uint8_t>& flavourData, Visit visit)
 {
-  if (out == nullptr)
-    return false;
-
   const uint8_t* p = flavourData.data();
   const size_t total = flavourData.size();
   size_t pos = 0;
@@ -337,16 +357,62 @@ bool rfb::applePasteboard::extractUtf8Text(const std::vector<uint8_t>& flavourDa
       if (!readU32(&dataLen) || pos + dataLen > total)
         return false;
 
-      if (name == "public.utf8-plain-text") {
-        out->assign((const char*)p + pos, dataLen);
+      if (visit(name, p + pos, dataLen))
         return true;
-      }
 
       pos += dataLen;
     }
   }
 
   return false;
+}
+
+bool rfb::applePasteboard::extractUtf8Text(const std::vector<uint8_t>& flavourData,
+                                           std::string* out)
+{
+  if (out == nullptr)
+    return false;
+  return walkFlavours(flavourData, [&](const std::string& name,
+                                       const uint8_t* data, uint32_t len) {
+    if (name != "public.utf8-plain-text" || len == 0)
+      return false;
+    out->assign((const char*)data, len);
+    return true;
+  });
+}
+
+bool rfb::applePasteboard::extractPngImage(const std::vector<uint8_t>& flavourData,
+                                           std::vector<uint8_t>* out)
+{
+  if (out == nullptr)
+    return false;
+  // PNG 魔数（8 字节签名）：非 PNG 内容不认，防止把任意字节当图片下传。
+  static const uint8_t kPngSig[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+  return walkFlavours(flavourData, [&](const std::string& name,
+                                       const uint8_t* data, uint32_t len) {
+    if (name != "public.png" || len < sizeof(kPngSig))
+      return false;
+    if (memcmp(data, kPngSig, sizeof(kPngSig)) != 0)
+      return false;
+    out->assign(data, data + len);
+    return true;
+  });
+}
+
+bool rfb::applePasteboard::hasUtf8TextFlavour(const std::vector<uint8_t>& flavourData)
+{
+  return walkFlavours(flavourData, [](const std::string& name,
+                                      const uint8_t* /*data*/, uint32_t /*len*/) {
+    return name == "public.utf8-plain-text";
+  });
+}
+
+bool rfb::applePasteboard::hasPngFlavour(const std::vector<uint8_t>& flavourData)
+{
+  return walkFlavours(flavourData, [](const std::string& name,
+                                      const uint8_t* /*data*/, uint32_t /*len*/) {
+    return name == "public.png";
+  });
 }
 
 uint64_t rfb::applePasteboard::fingerprint(const std::vector<uint8_t>& data)
