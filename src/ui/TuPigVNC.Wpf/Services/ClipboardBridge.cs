@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace TuPigVNC.Wpf.Services;
@@ -98,6 +99,16 @@ internal sealed class ClipboardBridge : IDisposable
     private byte[]? _lastSentHash;
 
     /// <summary>
+    /// 最近一次由远端写入本机剪贴板的图片（PNG 字节）哈希。
+    ///
+    /// 图片防回环的第二道闸门（与文本 <see cref="_lastRemoteHash"/> 对应）：
+    /// 远端图片写进本机剪贴板后，若剪贴板没被用户改动又触发一次发送，
+    /// 同一张图不得原样发回去。原生侧另有指纹回环判定兜底，
+    /// 这里在托管层提前挡住，省一次无用的入队。
+    /// </summary>
+    private byte[]? _lastRemoteImageHash;
+
+    /// <summary>
     /// 失焦期间收到的远端剪贴板内容，等窗口回到前台再落地。
     ///
     /// 为什么不能像原来那样直接丢弃：用户最主流的操作是「在别的程序里
@@ -169,6 +180,9 @@ internal sealed class ClipboardBridge : IDisposable
             // 扩展剪贴板：服务器通知远端内容有变化 → 主动拉取。
             // 没有这两条订阅，新版 TigerVNC 的剪贴板完全不通。
             _session.ClipboardAnnounced += OnRemoteAnnounce;
+            // Apple 图片剪贴板（实验性）：远端 PNG 到达时写本机剪贴板。
+            // 回调在事件循环线程触发，OnRemoteImage 内部切回 UI 线程。
+            _session.SetAppleImageCallback(OnRemoteImage);
             // 告知服务器我们的剪贴板为空，让它有机会推送当前内容。
             _session.AnnounceClipboard(false);
             RunLog.Debug("ClipboardBridge.Start: 已订阅并发出 Announce(false)");
@@ -341,6 +355,12 @@ internal sealed class ClipboardBridge : IDisposable
         if (sequence is > 0 && _clipboardSequence?.Invoke() != sequence) return false;
         if (string.IsNullOrEmpty(text))
         {
+            // #35：纯图片剪贴板没有文本。原来这里直接退出，图片永远走不到
+            // 下面的富格式推送。现在先试一次图片通路——发成功就算发出去了；
+            // 发不出去（非 Apple 对端/通道未激活/无图片）才按「不支持」处理，
+            // 保持原有提示语义不变。
+            if (TryPushImageOnly(sequence))
+                return true;
             WithdrawLocalOffer();
             ReportUnsupportedLocalContent();
             return false;
@@ -490,6 +510,67 @@ internal sealed class ClipboardBridge : IDisposable
     }
 
     /// <summary>
+    /// 把剪贴板里的图片发到 Apple 私有通道。返回是否真的入队成功。
+    ///
+    /// 不变量（可判定）：
+    /// ① 交给 SendAppleImage 的字节必须以 PNG 魔数 89 50 4E 47 0D 0A 1A 0A 开头；
+    /// ② 回环判断只能拿「图片对图片」比——_lastRemoteImageHash 是 SHA256，
+    ///    不能与原始 PNG 字节做 SequenceEqual（那是拿 32 字节比几万字节，
+    ///    永远不相等，等于回环防护完全失效，见 #36）；
+    /// ③ 返回 true 当且仅当 SendAppleImage 接受入队。
+    /// </summary>
+    private bool PushImageFrom(IDataObject data)
+    {
+        // 现成的 "PNG" 原始字节优先（Chrome 等直接放 PNG 字节流，零转码）；
+        // 只有 Bitmap 格式时才走 PNG 编码器转一次。
+        byte[]? png = TryGetRawBytes(data, "PNG");
+        if (png is null || !HasPngSignature(png))
+            png = EncodeBitmapAsPng(data);
+        if (png is not { Length: > 0 } || !HasPngSignature(png)) return false;
+
+        // 回环防护：与「刚收到的远端图片」比 SHA256 哈希（同类型比较）。
+        if (_lastRemoteImageHash is { } remoteHash
+            && HashEquals(remoteHash, png))
+        {
+            RunLog.Debug("剪贴板→远端 图片与刚收到的相同，防回环挡下");
+            return false;
+        }
+
+        if (_session.SendAppleImage(png))
+        {
+            RunLog.Debug($"剪贴板→远端 图片 {png.Length} 字节已入队");
+            return true;
+        }
+        // 返回 0：非 Apple 对端 / Apple 通道未激活 / 旧核心无此符号。
+        RunLog.Warn("剪贴板→远端 图片未发出（Apple 图片通路返回 0）");
+        return false;
+    }
+
+    /// <summary>
+    /// 纯图片剪贴板（没有文本）的发送入口（#35）。
+    /// 自动推送和手动发送都经由 PushLocalClipboardCore，那里文本为空时
+    /// 会走到这里。能被 Apple 通道接受才算发出；否则返回 false，
+    /// 由调用方按原有「不支持的内容」语义处理。
+    /// </summary>
+    private bool TryPushImageOnly(uint? sequence)
+    {
+        try
+        {
+            var data = _getRichData?.Invoke();
+            if (data is null) return false;
+            if (sequence is > 0 && _clipboardSequence?.Invoke() != sequence) return false;
+            if (!data.GetDataPresent("PNG") && !data.GetDataPresent(DataFormats.Bitmap))
+                return false;
+            return PushImageFrom(data);
+        }
+        catch (Exception ex)
+        {
+            RunLog.Warn($"剪贴板→远端 图片读取失败：{ex.GetType().Name}");
+            return false;
+        }
+    }
+
+    /// <summary>
     /// 尝试把本地剪贴板的富格式发到远端。
     /// 注意：标准 TigerVNC 服务端只消费 UTF8 段，富格式段会被忽略；
     /// 这里只对能识别富格式的对端有意义，纯文本已在调用方单独发过。
@@ -524,6 +605,18 @@ internal sealed class ClipboardBridge : IDisposable
                 else if (data.GetData(DataFormats.Rtf) is string rtfText && rtfText.Length > 0)
                     _session.SendClipboardData(VncSession.ClipboardRtf, Encoding.Latin1.GetBytes(rtfText));
             }
+
+            // 图片（实验性，Apple 私有通道专用）。
+            //
+            // 不变量（可判定）：交给 SendAppleImage 的字节必须以 PNG 魔数
+            // 89 50 4E 47 0D 0A 1A 0A 开头——非 PNG 一律不发（原生侧也
+            // 会拒，这里先挡住，避免把编码器异常产出当图片发出去）。
+            //
+            // 取字节顺序：剪贴板里现成的 "PNG" 原始字节优先（Chrome 等
+            // 直接放 PNG 字节流，零转码）；只有 Bitmap 格式时才走 PNG
+            // 编码器转一次。最后比对远端图片指纹防回环。
+            if (data.GetDataPresent("PNG") || data.GetDataPresent(DataFormats.Bitmap))
+                PushImageFrom(data);
         }
         catch (Exception ex)
         {
@@ -580,6 +673,104 @@ internal sealed class ClipboardBridge : IDisposable
     }
 
     /// <summary>
+    /// 远端 PNG 图片到达（事件循环线程触发）→ 写本机剪贴板（UI 线程执行）。
+    ///
+    /// 不变量（可判定）：写进本机剪贴板的图片字节必须以 PNG 魔数
+    /// 89 50 4E 47 0D 0A 1A 0A 开头——非法字节只记日志，绝不写剪贴板
+    /// （防止把任意字节当图片落地，用户粘出来是坏图）。
+    ///
+    /// 边界：仅系统剪贴板路径处理图片（注入式测试后端只有文本接口）；
+    /// 窗口失焦时直接丢弃并记日志——图片不做失焦暂存（文本有
+    /// _pendingRemoteText，图片暂存要双份状态机，实验阶段从简，
+    /// 不在后台动用户剪贴板是底线）。
+    /// </summary>
+    private void OnRemoteImage(byte[] png)
+    {
+        if (_disposed || !_accept) return;
+        _dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed || !_accept) return;
+            if (!HasPngSignature(png))
+            {
+                RunLog.Warn("剪贴板←远端 图片字节无 PNG 魔数，拒绝写入");
+                return;
+            }
+            if (!_systemClipboard)
+            {
+                RunLog.Debug("剪贴板←远端 图片跳过：非系统剪贴板后端");
+                return;
+            }
+            if (!_hasFocus)
+            {
+                RunLog.Debug("剪贴板←远端 图片丢弃：会话窗口未获焦点");
+                return;
+            }
+            try
+            {
+                var source = new BitmapImage();
+                source.BeginInit();
+                // OnLoad：读进内存即完成，不持有流（MemoryStream 用完即弃）。
+                source.CacheOption = BitmapCacheOption.OnLoad;
+                source.StreamSource = new MemoryStream(png);
+                source.EndInit();
+                source.Freeze();
+
+                var obj = new DataObject();
+                obj.SetImage(source);          // DataFormats.Bitmap（WPF/Office 认）
+                obj.SetData("PNG", png);       // 原始 PNG 字节（Chrome 等认）
+                if (!WithClipboardRetry(() =>
+                    {
+                        Clipboard.SetDataObject(obj, true);
+                        return true;
+                    }))
+                {
+                    RunLog.Warn("剪贴板←远端 图片写入失败（剪贴板被占用）");
+                    return;
+                }
+
+                // 防回环三件套，与 ApplyRemoteText 同款：
+                // 内容哈希（第二道闸门）+ 序列号（挡住紧随其后的
+                // WM_CLIPBOARDUPDATE 文本推送）+ 500ms 时间窗。
+                _lastRemoteImageHash = SHA256.HashData(png);
+                _remoteSequence = _clipboardSequence?.Invoke();
+                _remoteWrite = true;
+                _loopbackTimer.Stop();
+                _loopbackTimer.Start();
+                RunLog.Debug($"剪贴板←远端 图片 {png.Length} 字节已写入（Bitmap+PNG 双格式）");
+            }
+            catch (Exception ex)
+            {
+                RunLog.Warn($"剪贴板←远端 图片写入失败：{ex.GetType().Name}");
+            }
+        });
+    }
+
+    /// <summary>PNG 魔数校验（不变量：只有合法 PNG 才允许发出/写入剪贴板）。</summary>
+    private static bool HasPngSignature(byte[]? png) =>
+        png is { Length: >= 8 }
+        && png[0] == 0x89 && png[1] == 0x50 && png[2] == 0x4E && png[3] == 0x47
+        && png[4] == 0x0D && png[5] == 0x0A && png[6] == 0x1A && png[7] == 0x0A;
+
+    /// <summary>
+    /// 把剪贴板里的 Bitmap 格式转成 PNG 字节。取不到位图或编码失败返回
+    /// null（调用方按「没有图片」处理，不发）。
+    /// </summary>
+    private static byte[]? EncodeBitmapAsPng(IDataObject data)
+    {
+        if (data.GetData(DataFormats.Bitmap) is not BitmapSource source)
+            return null;
+        try
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(source));
+            using var ms = new MemoryStream();
+            encoder.Save(ms);
+            return ms.ToArray();
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>
     /// 当前系统剪贴板是否仍是「本会话从远端写进来的那份内容」。
     ///
     /// 用于断开连接时决定要不要清空剪贴板：只有确实是远端内容才清，
@@ -612,6 +803,17 @@ internal sealed class ClipboardBridge : IDisposable
     private static bool HashEquals(byte[] hash, string text)
     {
         byte[] current = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+        return CryptographicOperations.FixedTimeEquals(hash, current);
+    }
+
+    /// <summary>
+    /// 比较一段原始字节（如图片 PNG）的 SHA-256 与记录的哈希是否一致。
+    /// 图片回环判断必须走这里：不能拿 32 字节的哈希去 SequenceEqual
+    /// 几万字节的原始数据（#36）。
+    /// </summary>
+    private static bool HashEquals(byte[] hash, byte[] content)
+    {
+        byte[] current = SHA256.HashData(content);
         return CryptographicOperations.FixedTimeEquals(hash, current);
     }
 
@@ -728,6 +930,8 @@ internal sealed class ClipboardBridge : IDisposable
         {
             _session.ClipboardReceived -= OnRemoteClipboard;
             _session.ClipboardAnnounced -= OnRemoteAnnounce;
+            // 取消原生图片回调，防止事件循环线程再往已释放的桥上派发。
+            _session.SetAppleImageCallback(null);
         }
         if (_send) _session.ClipboardRequested -= OnRemoteRequest;
         _offer = null;

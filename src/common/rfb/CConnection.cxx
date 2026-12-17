@@ -888,13 +888,15 @@ void CConnection::appleMiscStatus(uint16_t command)
 void CConnection::applePasteboardFormats(const uint8_t* raw, int rawLen)
 {
   appleChannel_.noteResponse();
-  // 不变量：仅在 Apple 通道活跃且列表含 UTF-8 文本时请求一次正文。
+  // 不变量：仅在 Apple 通道活跃且列表含 UTF-8 文本或 public.png 时
+  // 请求一次正文；两者都没有（例如纯图片其它格式）不拉。
   if (!server.isApplePeer() || !appleChannel_.maySendAppleMessage())
     return;
 
-  std::string ignored;
   const std::vector<uint8_t> data(raw, raw + rawLen);
-  if (applePasteboard::extractUtf8Text(data, &ignored))
+  std::string ignored;
+  if (applePasteboard::extractUtf8Text(data, &ignored) ||
+      applePasteboard::hasPngFlavour(data))
     writer()->writeAppleMessage(applePasteboard::buildFetchPasteboard(false));
 }
 
@@ -902,29 +904,44 @@ void CConnection::applePasteboard(const uint8_t* raw, int rawLen)
 {
   appleChannel_.noteResponse();
 
-  /* 取 utf8 文本（图片/文件 UTI 是实验性，本批不处理）。 */
-  std::string text;
   const std::vector<uint8_t> data(raw, raw + rawLen);
-  if (!applePasteboard::extractUtf8Text(data, &text))
-    return;
 
-  /* 回环防护（不变量 I4）：这份内容如果是我们自己发出去的原样回音，
-     不要再报到上层，否则会触发「本机剪贴板被远端内容覆盖」的来回循环。
-
-     **口径必须与发送端一致**：两端都算「提取出来的 UTF-8 文本」。
-     之前这里算的是解压后的 flavour 包、发送端算的是纯文本，
-     两者永远不相等 → 回环防护完全失效（活 6 审核发现）。 */
-  const std::vector<uint8_t> textBytes(bytesOf(text.data(), text.size()));
-  if (lastAppleSentFingerprint_ != 0 &&
-      applePasteboard::fingerprint(textBytes) == lastAppleSentFingerprint_) {
-    vlog.debug("Apple Pasteboard：内容与刚发出的相同，判定回环，忽略");
+  /* 文本路径（不变量 I4 回环防护：口径两端都是「提取出来的 UTF-8 文本」）。 */
+  std::string text;
+  if (applePasteboard::extractUtf8Text(data, &text)) {
+    const std::vector<uint8_t> textBytes(bytesOf(text.data(), text.size()));
+    if (lastAppleSentFingerprint_ != 0 &&
+        applePasteboard::fingerprint(textBytes) == lastAppleSentFingerprint_) {
+      vlog.debug("Apple Pasteboard：内容与刚发出的相同，判定回环，忽略");
+      return;
+    }
+    vlog.info(_("Apple Pasteboard：收到远端文本 %d 字节"),
+              (int)text.size());
+    serverCutText(text.c_str());
     return;
   }
 
-  /* 报到上层：与标准 ServerCutText 走同一条通路，托管层无需区分来源。 */
-  vlog.info(_("Apple Pasteboard：收到远端文本 %d 字节"),
-            (int)text.size());
-  serverCutText(text.c_str());
+  /* 图片路径（实验性）：PNG flavour 命中且签名合法才上报。
+     不变量：落到本机剪贴板的图片字节必须以 PNG 魔数开头——
+     extractPngImage 已校验，这里指纹比对防回环后走专用回调。
+
+     两类指纹必须分开（#36）：lastAppleSentFingerprint_ 记的是「最近一次发出的
+     文本」指纹，appleSentPngFingerprint_ 记的是「最近一次发出的图片」指纹。
+     拿图片去比文本指纹，会在文本与图片交替时误判（图片永远不会等于文本哈希，
+     于是回环照收），也会把收到的图片误记成「我们发过的图片」，导致下一次
+     真正发送同一张图时被当成回环丢掉。 */
+  std::vector<uint8_t> png;
+  if (applePasteboard::extractPngImage(data, &png)) {
+    const uint64_t pngFingerprint = applePasteboard::fingerprint(png);
+    if (appleSentPngFingerprint_ != 0 &&
+        pngFingerprint == appleSentPngFingerprint_) {
+      vlog.debug("Apple Pasteboard：PNG 与刚发出的相同，判定回环，忽略");
+      return;
+    }
+    vlog.info(_("Apple Pasteboard：收到远端图片 %d 字节"), (int)png.size());
+    if (appleImageHandler_)
+      appleImageHandler_(png.data(), png.size());
+  }
 }
 
 bool CConnection::isExtensionClipboardSuppressed() const
@@ -1244,6 +1261,25 @@ void CConnection::sendClipboardData(const char* data)
   } else {
     writer()->writeClientCutText(data);
   }
+}
+
+bool CConnection::sendAppleImage(const uint8_t* png, uint32_t len)
+{
+  // 不变量：只有 Apple 对端且通道 Active 才发私有图片消息；
+  // PNG 字节必须以魔数开头，否则拒绝（防把任意字节标成图片）。
+  static const uint8_t kPngSig[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+  if (png == nullptr || len < sizeof(kPngSig) || len > applePasteboard::kMaxPasteboardBytes)
+    return false;
+  if (memcmp(png, kPngSig, sizeof(kPngSig)) != 0)
+    return false;
+  if (!server.isApplePeer() || !appleChannel_.maySendAppleMessage())
+    return false;
+
+  appleSentPngFingerprint_ = applePasteboard::fingerprint(
+    std::vector<uint8_t>(png, png + len));
+  writer()->writeAppleMessage(applePasteboard::buildPasteboardPng(png, len));
+  vlog.info("Apple 通道：已发送 pasteboard 图片 %u 字节", (unsigned)len);
+  return true;
 }
 
 void CConnection::sendKeyPress(int systemKeyCode,
