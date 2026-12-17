@@ -23,6 +23,10 @@
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishSingleFile>false</PublishSingleFile>
+    <!-- 保留本地调试符号，但发布包只带简中卫星资源，不带符号文件。 -->
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <PublishReferencesSymbols>false</PublishReferencesSymbols>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
 
     <!-- WPF 不需要 MSIX 工具链 -->
     <EnableDefaultApplicationDefinition>true</EnableDefaultApplicationDefinition>
