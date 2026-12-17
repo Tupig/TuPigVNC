@@ -51,8 +51,9 @@ pixman 等静态库、Inno Setup、离线 NuGet 包。工具链入库 ≠ 全部
   - 构建脚本实际逻辑在 src/build/build.cs（.NET 文件级 C# 脚本），
     build.cmd 只是参数解析壳。
   - 工具链和 CI 完全一致：MSVC（Visual Studio 2022/2026）+ vcpkg 静态库，
-    不再使用 MinGW。依赖全部在仓库内（tool/cmake、tool/dotnet、
-    tool/innosetup、tool/nuget、tool/vcpkg），零配置。
+    不再使用 MinGW。仓库自带 CMake、.NET SDK、Inno Setup、离线 NuGet 包
+    和 vcpkg 依赖（tool/cmake、tool/dotnet、tool/innosetup、tool/nuget、
+    tool/vcpkg），除了上一段说的 MSVC 与 Windows SDK，不需要再装别的。
   - NuGet 源首选仓库内 tool/nuget 离线包；NuGet.Config 同时配置了
     nuget.org 在线源，还原缺失包时会访问网络——「完全离线构建」
     需单独验证，未验证前不承诺。
