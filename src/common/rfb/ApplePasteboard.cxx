@@ -124,11 +124,16 @@ static std::vector<uint8_t> buildFlavourPayload(const char* flavourName,
   const uint32_t nameLen = (uint32_t)strlen(flavourName);
 
   std::vector<uint8_t> out;
-  out.resize(4 + 4 + 4 + nameLen + 4 + 4 + 4 + dataLen);
+  // 尺寸 = 风味数(4) + nameLen(4) + name + 保留(4) + tagCount(4)
+  //        + dataLen(4) + data。删掉旧双层实现遗留的多算 4 字节。
+  out.resize(4 + 4 + nameLen + 4 + 4 + 4 + dataLen);
 
   uint8_t* p = out.data();
-  putU32BE(p, 1); p += 4;                      // 组数
-  putU32BE(p, 1); p += 4;                      // 项数
+  // 不变量：flavour 包是单层计数——首字段是风味数，随后直接是
+  // nameLen/name/保留/tagCount/dataLen/data。多写一层计数 Mac 会把
+  // 第二层当 nameLen（=1）丢弃，整条发送链路作废（上游 PR#88 夹具
+  // 「as the Mac writes it」+ 真机双向实测的口径）。
+  putU32BE(p, 1); p += 4;                      // 风味数
   putU32BE(p, nameLen); p += 4;                // 名字长度
   memcpy(p, flavourName, nameLen); p += nameLen;
   memset(p, 0, 4); p += 4;                     // 保留
@@ -294,16 +299,17 @@ bool rfb::applePasteboard::extractUtf8Text(const std::vector<uint8_t>& flavourDa
     return true;
   };
 
-  uint32_t groups = 0;
-  if (!readU32(&groups) || groups > 1024)
-    return false;
-
-  for (uint32_t g = 0; g < groups; ++g) {
-    uint32_t items = 0;
-    if (!readU32(&items) || items > 1024)
+  // 不变量：Mac 的线上格式是单层计数——首字段是风味数，随后直接是
+  // nameLen/name/保留/tagCount/dataLen/data；多 item 时每个 item 以
+  // 自己的风味计数开头（上游 PR#88 夹具「as the Mac writes it」口径，
+  // 真机双向实测）。此前实现多读一层「组数→项数」，会把 nameLen 当
+  // 项数、把名字前 4 字节当 nameLen，永远提不出文本。
+  for (;;) {
+    uint32_t count = 0;
+    if (!readU32(&count) || count > 1024)
       return false;
 
-    for (uint32_t i = 0; i < items; ++i) {
+    for (uint32_t i = 0; i < count; ++i) {
       uint32_t nameLen = 0;
       if (!readU32(&nameLen) || pos + nameLen > total)
         return false;

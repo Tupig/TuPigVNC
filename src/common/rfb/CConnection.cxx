@@ -682,7 +682,11 @@ void CConnection::serverInit(int width, int height,
     if (appleChannel_.maySendAppleMessage()) {
       writer()->writeAppleMessage(applePasteboard::buildViewerInfo());
       writer()->writeAppleMessage(applePasteboard::buildAutoPasteboard());
-      vlog.info(_("Apple 对端：已发送 ViewerInfo + AutoPasteboard，私有剪贴板通道启动"));
+      // 对照实验（连接即取）：不等 MiscStatus 通知，连接建立就请求一次
+      // 全量 pasteboard。若 Mac 剪贴板已有文字，能直接换回内容——把
+      // 「通知触发」和「Mac 拒给内容」两种假设一次分开。
+      writer()->writeAppleMessage(applePasteboard::buildFetchPasteboard(false));
+      vlog.info(_("Apple 对端：已发送 ViewerInfo + AutoPasteboard + 全量 Fetch，私有剪贴板通道启动"));
     }
   }
 
