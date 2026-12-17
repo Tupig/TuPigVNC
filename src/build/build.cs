@@ -72,20 +72,22 @@ static class Program
     {
         Console.OutputEncoding = Encoding.UTF8;
 
-        // --restructure <publishDir>：CI 用。把已发布的扁平目录重排成
-        // bin\ + lib\，不跑其他构建步骤。替代原来的 restructure-publish.cmd
-        // （那是个 .cmd，产品仓库不再保留任何 .cmd/.ps1 构建脚本）。
+        // --restructure <publishDir> <nativeCore>：CI 用。把已发布的扁平目录
+        // 重排成 bin\ + lib\，校验后生成发布清单，不跑其他构建步骤。
+        // 参数必须恰好 3 个且先于重排检查；VerifyCore 是清单的前置门，
+        // 不允许跳过（2 参跳校验、4 参多参混过都出过反例）。
         if (args.Length > 0 && args[0] == "--restructure")
         {
-            if (args.Length < 2)
+            if (args.Length != 3)
             {
-                Console.Error.WriteLine("用法: build.cs --restructure <publish-dir>");
+                Console.Error.WriteLine("用法: build.cs --restructure <publish-dir> <native-core-dll>");
                 return 2;
             }
             try
             {
                 RestructurePublishLayout(args[1]);
-                if (args.Length == 3) VerifyCore(args[1], args[2]);
+                VerifyCore(args[1], args[2]);
+                GenerateWpfManifest(args[1]);
                 return 0;
             }
             catch (Exception ex)
@@ -127,18 +129,17 @@ static class Program
 
             using (BuildEnvironment.Apply(Root, ToolDir))
             {
-                Step("原生配置", NativeConfigure);
-                Step("原生编译", NativeBuild);
+                // 不变量：校验和安装包使用同一份本轮 stage；打包失败不得切换发布目录。
                 var stage = Path.Combine(logs, $"publish-stage-{Guid.NewGuid():N}");
+                Step("原生配置", () => NativeConfigure(stage));
+                Step("原生编译", NativeBuild);
                 Step("WPF 发布", () => WpfPublish(stage));
                 Step("目录重排", () => RestructurePublishLayout(stage));
                 Step("产物校验", () => VerifyPublishOutput(stage));
-                Step("切换发布目录", () => Promote(stage, logs));
-
+                Step("发布清单", () => GenerateWpfManifest(stage));
                 if (Installer)
-                {
                     Step("生成安装包", BuildInstaller);
-                }
+                Step("切换发布目录", () => Promote(stage, logs));
             }
 
             total.Stop();
@@ -261,7 +262,7 @@ static class Program
     // 3. 原生核心
     // ============================================================
 
-    static void NativeConfigure()
+    static void NativeConfigure(string stage)
     {
         // 构建目录已存在就跳过手动 configure。
         //
@@ -314,7 +315,7 @@ static class Program
             // 变量「未设」时采用 -D 的值）。-U 先删掉旧 cache 项，-D 才生效，
             // 否则改过路径的机器上残留的错值会一直跟着。
             "-UTUPIGVNC_PUBLISH_DIR",
-            $"-DTUPIGVNC_PUBLISH_DIR={ToCMakePath(PublishDir)}",
+            $"-DTUPIGVNC_PUBLISH_DIR={ToCMakePath(stage)}",
         };
 
         // 参数表哈希：换了编译器 / 依赖路径 / 构建类型等任何 -D 都算过期。
@@ -323,7 +324,7 @@ static class Program
 
         if (File.Exists(cacheFile))
         {
-            var expected = ToCMakePath(PublishDir);
+            var expected = ToCMakePath(stage);
             var cached = ReadCacheEntry(cacheFile, "TUPIGVNC_PUBLISH_DIR");
             var cachedArgs = File.Exists(stampFile) ? File.ReadAllText(stampFile).Trim() : "";
 
@@ -453,20 +454,12 @@ static class Program
             && Directory.Exists(libDir))
         {
             Log("  已是 bin\\ + lib\\ 结构，跳过重排。", ConsoleColor.DarkGray);
-            PruneSatelliteLanguages(binDir);
-            // pdb 同样不入发布目录（即使本次重排被跳过也要清——
-            // 上一版发布可能带出来）。
-            var stalePdb = Path.Combine(binDir, "TuPigVNC.pdb");
-            if (File.Exists(stalePdb))
-            {
-                File.Delete(stalePdb);
-                Log("  已移除发布目录中的 TuPigVNC.pdb", ConsoleColor.Green);
-            }
             return;
         }
 
-        if (Directory.Exists(binDir)) Directory.Delete(binDir, recursive: true);
-        if (Directory.Exists(libDir)) Directory.Delete(libDir, recursive: true);
+        if (Directory.Exists(binDir) || Directory.Exists(libDir) ||
+            Directory.GetDirectories(dir).Any(d => !Path.GetFileName(d).Equals("zh-Hans", StringComparison.OrdinalIgnoreCase)))
+            throw new BuildException("平铺发布目录含非预期子目录，请使用全新暂存目录。");
         Directory.CreateDirectory(binDir);
         Directory.CreateDirectory(libDir);
 
@@ -496,7 +489,7 @@ static class Program
             if (name is "bin" or "lib") continue;
             Directory.Move(cultureDir, Path.Combine(binDir, name));
         }
-        PruneSatelliteLanguages(binDir);
+
 
         var depsPath = Path.Combine(binDir, "TuPigVNC.deps.json");
         if (!File.Exists(depsPath))
@@ -519,7 +512,8 @@ static class Program
         var rewritten = 0;
         foreach (var (_, pkg) in winTarget.AsObject())
         {
-            foreach (var section in new[] { "runtime", "resources" })
+            // 不变量：资源路径和元数据原样保留；只有 runtime 路径可重排。
+            foreach (var section in new[] { "runtime" })
             {
                 if (pkg?[section] is not JsonObject entries) continue;
                 var newEntries = new JsonObject();
@@ -580,40 +574,70 @@ static class Program
     static void Promote(string stage, string logs)
     {
         var previous = Path.Combine(logs, $"publish-previous-{Guid.NewGuid():N}");
-        // 保留目录本身；先移走旧入口，最后放入新入口，失败按逆序回滚。
-        Directory.CreateDirectory(PublishDir);
-        RejectLinks(PublishDir);
-        static void RejectLinks(string dir)
+        // 不变量：只访问 stage 中列出的目标路径；任何路径层级是链接时拒绝切换。
+        var files = new[] { "bin", "lib" }
+            .SelectMany(dir => Directory.EnumerateFiles(Path.Combine(stage, dir), "*", SearchOption.AllDirectories))
+            .Select(file => Path.GetRelativePath(stage, file))
+            .OrderBy(relative => Path.GetFileName(relative).Equals("TuPigVNC.exe", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        // 从项目根向叶检查，遇链接立即停止，绝不先探测链接下的子项。
+        static void CheckPath(string path)
         {
-            if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
-                throw new BuildException($"发布目录包含重解析点：{dir}");
-            foreach (var sub in Directory.GetDirectories(dir)) RejectLinks(sub);
+            var root = Path.GetFullPath(Root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var full = Path.GetFullPath(path);
+            if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new BuildException($"发布路径不在项目内：{full}");
+            var current = root;
+            foreach (var part in Path.GetRelativePath(root, full).Split(Path.DirectorySeparatorChar))
+            {
+                current = Path.Combine(current, part);
+                try
+                {
+                    if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                        throw new BuildException($"发布路径包含重解析点：{current}");
+                }
+                catch (FileNotFoundException) { break; }
+                catch (DirectoryNotFoundException) { break; }
+            }
+        }
+        foreach (var relative in files)
+        {
+            CheckPath(Path.Combine(stage, relative));
+            CheckPath(Path.Combine(PublishDir, relative));
+            CheckPath(Path.Combine(previous, relative));
         }
         var journal = new Stack<(string From, string To)>();
-        void Transfer(string from, string to, bool installing)
+        void Move(string from, string to)
         {
-            // 普通发布只替换程序文件，不搬走运行时生成的配置和日志。
-            var files = new[] { "bin", "lib" }
-                .Select(dir => Path.Combine(from, dir))
-                .Where(Directory.Exists)
-                .SelectMany(dir => Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories));
-            foreach (var file in files.OrderBy(f => (Path.GetFileName(f) == "TuPigVNC.exe") == installing))
-            {
-                var dest = Path.Combine(to, Path.GetRelativePath(from, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                File.Move(file, dest);
-                journal.Push((file, dest));
-            }
+            CheckPath(from);
+            CheckPath(to);
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Move(from, to);
+            journal.Push((from, to));
         }
         try
         {
-            Transfer(PublishDir, previous, false);
-            Transfer(stage, PublishDir, true);
-            VerifyPublishOutput(PublishDir);
+            // 先撤旧入口，再撤其他目标；全部旧文件就位后，最后放新入口。
+            foreach (var relative in files.Reverse())
+            {
+                var destination = Path.Combine(PublishDir, relative);
+                CheckPath(destination);
+                if (File.Exists(destination)) Move(destination, Path.Combine(previous, relative));
+            }
+            foreach (var relative in files)
+                Move(Path.Combine(stage, relative), Path.Combine(PublishDir, relative));
         }
-        catch
+        catch (Exception original)
         {
-            foreach (var (from, to) in journal) File.Move(to, from);
+            var failures = new List<Exception>();
+            foreach (var (from, to) in journal)
+            {
+                try { CheckPath(from); CheckPath(to); File.Move(to, from); }
+                catch (Exception rollback) { failures.Add(rollback); }
+            }
+            if (failures.Count > 0)
+                throw new AggregateException($"发布失败，部分回滚失败；备份保留在 {previous}",
+                    new[] { original }.Concat(failures));
             throw;
         }
         if (Directory.Exists(previous)) Log($"  上一版：{previous}", ConsoleColor.Gray);
@@ -622,9 +646,35 @@ static class Program
     // 发布不变量：核心与本轮原生输出逐字节一致，所有 vnc_ 导入均由该库提供。
     static void VerifyCore(string publishDir, string nativePath)
     {
-        if (Directory.EnumerateFiles(publishDir, "TuPigVNC.Core.dll", SearchOption.AllDirectories).Any())
-            throw new BuildException("发布目录残留旧版 TuPigVNC.Core.dll");
+        // 本地与 CI 一致：不允许发布符号、旧核心或额外资源目录；发现混入时拒绝打包，不递归删除。
         var bin = Path.Combine(publishDir, "bin");
+        var zh = Path.Combine(bin, "zh-Hans");
+        foreach (var dir in new[] { bin, Path.Combine(publishDir, "lib"), zh })
+        {
+            if (File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint))
+                throw new BuildException($"发布目录不能是链接：{dir}");
+            foreach (var entry in Directory.EnumerateFileSystemEntries(dir))
+            {
+                var attrs = File.GetAttributes(entry);
+                if (attrs.HasFlag(FileAttributes.ReparsePoint) ||
+                    (attrs.HasFlag(FileAttributes.Directory) && entry != zh) ||
+                    entry.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) ||
+                    Path.GetFileName(entry).Equals("TuPigVNC.Core.dll", StringComparison.OrdinalIgnoreCase))
+                    throw new BuildException($"发布目录含非预期条目：{entry}");
+            }
+        }
+        // 不变量：干净 stage 的 zh-Hans 恰好是下列 12 个固定卫星资源——多一个条目或缺一个名字都拒绝打包，只报错不删文件。
+        var zhNames = new[] { "PresentationCore", "PresentationFramework", "PresentationUI", "ReachFramework",
+                     "System.Windows.Controls.Ribbon", "System.Windows.Input.Manipulations", "System.Xaml",
+                     "UIAutomationClient", "UIAutomationClientSideProviders", "UIAutomationProvider", "UIAutomationTypes", "WindowsBase" };
+        var expectedZh = zhNames.Select(name => name + ".resources.dll")
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in Directory.EnumerateFileSystemEntries(zh))
+            if (!expectedZh.Contains(Path.GetFileName(entry)))
+                throw new BuildException($"发布目录含非预期条目：{entry}");
+        foreach (var name in zhNames)
+            if (!File.Exists(Path.Combine(zh, name + ".resources.dll")))
+                throw new BuildException($"缺少 WPF 简体中文资源：{name}");
         var core = Path.GetFullPath(Path.Combine(bin, "TuPigVNCCore.dll"));
         using var source = File.OpenRead(nativePath);
         using var published = File.OpenRead(core);
@@ -750,34 +800,239 @@ static class Program
     }
 
     // ============================================================
-    // 7. Inno 安装包
+    // 6.1 WPF 发布清单
     // ============================================================
 
     /// <summary>
-    /// 卫星语言精简。不变量：产品界面语言只有简体中文（iss 语言文件
-    /// 唯一 ChineseSimplified.isl），.NET 运行时卫星资源只随 zh-Hans
-    /// 发布；其余语言目录（cs/de/...）每目录约 650KB，用户系统语言
-    /// 不在其中也不会被用到。每次重排后都执行（幂等）——已重排目录
-    /// 再次构建时也要清。回退链：系统语言缺资源时 .NET 自动落回
-    /// 中性（英文）资源，功能不受损。
-    /// 只删「目录里全是 .resources.dll」的语言目录——非语言目录
-    /// （用户数据、未知目录）绝不动。
+    /// 生成可复现的 WPF 发布清单（WpfManifest.json，落 stage 根）。
+    ///
+    /// 覆盖范围：仅本地构建与 CI --restructure 两条路径共用的
+    /// bin\ + lib\ 发布 stage——清单不进 bin\lib\，安装器 Source 只采集
+    /// bin\* 与 lib\*，所以它不进安装包、不改变安装器行为。
+    ///
+    /// 不变量：同一 stage 内容逐字节一致时，两次生成的清单逐字节一致
+    /// （按相对路径 ordinal 排序、无时间戳、无绝对路径、UTF-8 无 BOM）。
+    ///
+    /// 精确集合：期望文件集 = deps.json 的 runtime/resources/native 路径
+    /// （../lib/ 前缀进 lib，扁平名进 bin）+ 明确的主程序/核心/配置 5 项
+    /// + 简中卫星 12 项；额外文件、缺失项、deps 越界路径一律拒绝，
+    /// 只报错不删文件；全部校验通过后才写清单。
+    ///
+    /// 版本：appVersion 取 bin\TuPigVNC.exe 的 FileVersion 并与源码
+    /// CMakeLists VERSION 核对，不一致拒绝——只读源码不算数。
+    ///
+    /// 拒绝：stage 内任何链接（重解析点）、stage 根的非产品条目
+    /// （根下只允许 bin、lib 和本清单）、产品目录的非预期子目录。
+    ///
+    /// 边界：这是 WPF 发布清单，不是完整安装清单——被控端、文档、
+    /// locale 等安装器额外文件不在其中，任何场景都不得拿它冒充安装清单。
     /// </summary>
-    static void PruneSatelliteLanguages(string binDir)
+    static void GenerateWpfManifest(string stage)
     {
-        int removed = 0;
-        foreach (var cultureDir in Directory.GetDirectories(binDir))
+        Log("=== 生成 WPF 发布清单 ===", ConsoleColor.Cyan);
+        const string manifestName = "WpfManifest.json";
+        var root = Path.GetFullPath(stage);
+        if (!Directory.Exists(root))
+            throw new BuildException($"清单拒绝：stage 不存在 {root}");
+        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
+            throw new BuildException($"清单拒绝：stage 是链接 {root}");
+
+        var binDir = Path.Combine(root, "bin");
+        var libDir = Path.Combine(root, "lib");
+        foreach (var dir in new[] { binDir, libDir })
         {
-            if (Path.GetFileName(cultureDir) == "zh-Hans") continue;
-            var files = Directory.GetFiles(cultureDir, "*", SearchOption.AllDirectories);
-            bool isSatellite = files.Length > 0
-                && files.All(f => f.EndsWith(".resources.dll", StringComparison.OrdinalIgnoreCase));
-            if (!isSatellite) continue;
-            Directory.Delete(cultureDir, recursive: true);
-            removed++;
+            if (!Directory.Exists(dir))
+                throw new BuildException($"清单拒绝：缺少产品目录 {dir}");
+            if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
+                throw new BuildException($"清单拒绝：产品目录是链接 {dir}");
         }
-        Log($"  卫星语言精简：只保留 zh-Hans，移除 {removed} 个语言目录", ConsoleColor.Green);
+
+        // stage 根只允许 bin、lib 和本清单——其他条目按非产品数据拒绝。
+        foreach (var entry in Directory.EnumerateFileSystemEntries(root))
+        {
+            var name = Path.GetFileName(entry);
+            if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
+                throw new BuildException($"清单拒绝：stage 根含链接 {entry}");
+            if (name is "bin" or "lib" ||
+                string.Equals(name, manifestName, StringComparison.OrdinalIgnoreCase))
+                continue;
+            throw new BuildException($"清单拒绝：stage 根含非产品数据 {entry}");
+        }
+
+        // ---- 期望集合：deps.json 路径 + 明确名单 + 简中 12 项 ----
+        var expectBin = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var expectLib = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // 明确的主程序/核心/配置：不依赖 deps.json 的自有文件。
+        foreach (var name in new[] { "TuPigVNC.exe", "TuPigVNC.dll", "TuPigVNCCore.dll",
+                                     "TuPigVNC.deps.json", "TuPigVNC.runtimeconfig.json" })
+            expectBin.Add(name);
+
+        // resources 可省略；一旦声明，只能引用这 12 个简中卫星文件。
+        var satellites = new[] { "PresentationCore", "PresentationFramework", "PresentationUI",
+                     "ReachFramework", "System.Windows.Controls.Ribbon",
+                     "System.Windows.Input.Manipulations", "System.Xaml", "UIAutomationClient",
+                     "UIAutomationClientSideProviders", "UIAutomationProvider",
+                     "UIAutomationTypes", "WindowsBase" }
+            .Select(name => $"zh-Hans/{name}.resources.dll")
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        expectBin.UnionWith(satellites);
+        var nativeNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Microsoft.DiaSymReader.Native.amd64.dll", "System.IO.Compression.Native.dll",
+            "clretwrc.dll", "clrgc.dll", "clrgcexp.dll", "clrjit.dll", "coreclr.dll",
+            "createdump.exe", "hostfxr.dll", "hostpolicy.dll", "mscordaccore.dll",
+            "mscordbi.dll", "msquic.dll", "D3DCompiler_47_cor3.dll", "PenImc_cor3.dll",
+            "PresentationNative_cor3.dll", "ijwhost.dll", "vcruntime140_cor3.dll", "wpfgfx_cor3.dll"
+        };
+
+        var depsPath = Path.Combine(binDir, "TuPigVNC.deps.json");
+        if (!File.Exists(depsPath))
+            throw new BuildException($"清单拒绝：缺少 {depsPath}");
+        var deps = JsonNode.Parse(File.ReadAllText(depsPath))!;
+        var winTarget = deps["targets"]?.AsObject().FirstOrDefault(
+            kv => kv.Key.Contains("win-x64", StringComparison.OrdinalIgnoreCase)).Value;
+        if (winTarget == null)
+            throw new BuildException("清单拒绝：deps.json 里找不到 win-x64 目标");
+        foreach (var (_, pkg) in winTarget.AsObject())
+        {
+            foreach (var section in new[] { "runtime", "resources", "native" })
+            {
+                if (pkg?[section] is not JsonObject entries) continue;
+                foreach (var (propName, _) in entries)
+                {
+                    // 不变量：声明不能扩大产品类型；资源只能是固定简中项，
+                    // runtime 只能是 DLL，native 只能是固定原生文件或版本化 DAC。
+                    if (section == "resources")
+                    {
+                        if (!satellites.Contains(propName))
+                            throw new BuildException($"清单拒绝：deps.json resources 非预期资源 {propName}");
+                        continue;
+                    }
+                    if (section == "native" && !nativeNames.Contains(propName) &&
+                        !System.Text.RegularExpressions.Regex.IsMatch(propName,
+                            @"\Amscordaccore_amd64_amd64_\d+\.\d+\.\d+\.\d+\.dll\z",
+                            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+                        throw new BuildException($"清单拒绝：deps.json native 非预期文件 {propName}");
+                    if (section == "runtime" && !propName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                        throw new BuildException($"清单拒绝：deps.json runtime 非程序集 DLL {propName}");
+
+                    // ../lib/ 只允许单层文件名；native 只允许 bin 内的扁平名。
+                    if (propName.StartsWith("../lib/", StringComparison.Ordinal))
+                    {
+                        var libName = propName["../lib/".Length..];
+                        if (section == "native" || libName.Length == 0 ||
+                            libName.Contains('/') || libName.Contains('\\') ||
+                            libName.Contains("..", StringComparison.Ordinal))
+                            throw new BuildException($"清单拒绝：deps.json {section} 路径越界 {propName}");
+                        expectLib.Add(libName);
+                    }
+                    else
+                    {
+                        if (propName.Contains('/') || propName.Contains('\\') ||
+                            propName.Contains("..", StringComparison.Ordinal))
+                            throw new BuildException($"清单拒绝：deps.json {section} 路径越界 {propName}");
+                        expectBin.Add(propName);
+                    }
+                }
+            }
+        }
+
+        // ---- 实际集合（链接、子目录规则在此把关）----
+        static HashSet<string> CollectFiles(string dir, bool allowZhHans)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in Directory.EnumerateFileSystemEntries(dir, "*", SearchOption.AllDirectories))
+            {
+                if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
+                    throw new BuildException($"清单拒绝：路径是链接 {entry}");
+                if (Directory.Exists(entry))
+                {
+                    var relDir = Path.GetRelativePath(dir, entry).Replace('\\', '/');
+                    if (allowZhHans && string.Equals(relDir, "zh-Hans", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    throw new BuildException($"清单拒绝：产品目录含非预期子目录 {entry}");
+                }
+                set.Add(Path.GetRelativePath(dir, entry).Replace('\\', '/'));
+            }
+            return set;
+        }
+        var actualBin = CollectFiles(binDir, allowZhHans: true);
+        var actualLib = CollectFiles(libDir, allowZhHans: false);
+
+        // ---- 精确集合比对：额外 / 缺失都拒绝，只报错不删文件 ----
+        static void Compare(string label, HashSet<string> actual, HashSet<string> expected)
+        {
+            var extra = actual.Except(expected, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x, StringComparer.Ordinal).ToArray();
+            if (extra.Length > 0)
+                throw new BuildException($"清单拒绝：{label} 存在额外文件 {string.Join(", ", extra)}");
+            var missing = expected.Except(actual, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x, StringComparer.Ordinal).ToArray();
+            if (missing.Length > 0)
+                throw new BuildException($"清单拒绝：{label} 缺少文件 {string.Join(", ", missing)}");
+        }
+        Compare("bin", actualBin, expectBin);
+        Compare("lib", actualLib, expectLib);
+
+        // 版本以 EXE 实际字节为准，并与源码 VERSION 核对——只读源码不算数。
+        var exeVersion = FileVersionInfo.GetVersionInfo(Path.Combine(binDir, "TuPigVNC.exe")).FileVersion;
+        var sourceVersion = ReadVersion();
+        if (exeVersion != sourceVersion)
+            throw new BuildException(
+                $"清单拒绝：EXE 版本 {exeVersion ?? "(无)"} 与源码 VERSION {sourceVersion} 不一致");
+
+        // ---- 全部校验通过，才组装并写清单 ----
+        var files = new List<(string Rel, long Size, string Sha256)>();
+        foreach (var (dir, prefix, set) in new[]
+                 { (binDir, "bin", actualBin), (libDir, "lib", actualLib) })
+        {
+            foreach (var rel in set)
+            {
+                var full = Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar));
+                files.Add(($"{prefix}/{rel}", new FileInfo(full).Length,
+                    Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(full)))));
+            }
+        }
+        var ordered = files.OrderBy(f => f.Rel, StringComparer.Ordinal).ToArray();
+        if (ordered.Length == 0)
+            throw new BuildException("清单拒绝：stage 内没有可列入的产品文件");
+        var satelliteCount = actualBin.Count(r => r.StartsWith("zh-Hans/", StringComparison.OrdinalIgnoreCase));
+        var binTop = actualBin.Count - satelliteCount;
+
+        var doc = new JsonObject
+        {
+            ["schema"] = "tupigvnc-wpf-publish-manifest",
+            ["schemaVersion"] = 1,
+            ["layoutVersion"] = 1,
+            ["scope"] = "wpf-only",
+            ["note"] = "仅覆盖 WPF 发布 stage（bin+lib），不是完整安装清单；" +
+                       "安装器额外文件（被控端、文档、locale）不在其中。",
+            ["appVersion"] = exeVersion,
+            ["fileCount"] = ordered.Length,
+            ["components"] = new JsonObject
+            {
+                ["bin"] = binTop,
+                ["satellites"] = satelliteCount,
+                ["lib"] = actualLib.Count,
+            },
+            ["files"] = new JsonArray(ordered.Select(f => (JsonNode)new JsonObject
+            {
+                ["path"] = f.Rel,
+                ["size"] = f.Size,
+                ["sha256"] = f.Sha256,
+            }).ToArray()),
+        };
+        File.WriteAllText(Path.Combine(root, manifestName),
+            doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }),
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        Log($"  [OK] {manifestName}（{ordered.Length} 个文件：bin {binTop} / 卫星 {satelliteCount} / lib {actualLib.Count}）",
+            ConsoleColor.Green);
     }
+
+    // ============================================================
+    // 7. Inno 安装包
+    // ============================================================
 
     static void BuildInstaller()
     {

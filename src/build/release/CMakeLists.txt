@@ -56,10 +56,31 @@ if(BUILD_WINVNC)
 endif()
 
 add_custom_target(installer
-  COMMAND iscc -o. ${INST_DEFS}
-          "-DTUPIGVNC_SERVER_EXE=${TUPIGVNC_SERVER_EXE}"
-          "-DTUPIGVNC_WM_HOOKS_DLL=${TUPIGVNC_WM_HOOKS_DLL}"
-          -F${CMAKE_PROJECT_NAME}${INST_SUFFIX} tigervnc.iss
+  COMMAND "${CMAKE_COMMAND}" "-DPHASE=prepare"
+          "-DOUTPUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/InstallerManifest.json"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/InstallerManifest.cmake"
+  COMMAND "${CMAKE_COMMAND}" "-DPHASE=validate"
+          "-DPUBLISH_DIR=${TUPIGVNC_PUBLISH_DIR}"
+          "-DSERVER_EXE=${TUPIGVNC_SERVER_EXE}"
+          "-DHOOKS_DLL=${TUPIGVNC_WM_HOOKS_DLL}"
+          "-DREADME_FILE=${CMAKE_SOURCE_DIR}/doc/README.rst"
+          "-DLICENCE_FILE=${CMAKE_SOURCE_DIR}/LICENCE.TXT"
+          "-DOUTPUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/InstallerManifest.json"
+          "-DAPP_VERSION=${VERSION}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/InstallerManifest.cmake"
+  COMMAND "${CMAKE_COMMAND}" "-DPHASE=package"
+          "-DOUTPUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/InstallerManifest.json"
+          "-DLEGACY_OUTPUT=${CMAKE_CURRENT_BINARY_DIR}/LegacyCleanup.iss"
+          "-DGENERATOR=${CMAKE_CURRENT_SOURCE_DIR}/GenerateLegacyCleanup.cmake"
+          "-DFINGERPRINTS=${CMAKE_CURRENT_SOURCE_DIR}/LegacyFingerprints.json"
+          "-DWPF_MANIFEST=${TUPIGVNC_PUBLISH_DIR}/WpfManifest.json"
+          "-DISCC_SCRIPT=${CMAKE_CURRENT_BINARY_DIR}/tigervnc.iss"
+          "-DISCC_EXE=${CMAKE_SOURCE_DIR}/tool/innosetup/ISCC.exe"
+          "-DSERVER_EXE=${TUPIGVNC_SERVER_EXE}"
+          "-DHOOKS_DLL=${TUPIGVNC_WM_HOOKS_DLL}"
+          "-DINSTALLER_NAME=${CMAKE_PROJECT_NAME}${INST_SUFFIX}"
+          "-DWIN64_INSTALLER=${CMAKE_SIZEOF_VOID_P}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/InstallerManifest.cmake"
   BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_PROJECT_NAME}${INST_SUFFIX}.exe"
   DEPENDS ${_installer_deps}
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"

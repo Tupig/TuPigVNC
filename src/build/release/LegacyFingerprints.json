@@ -1,0 +1,1029 @@
+{
+  "schema": "tupigvnc-legacy-fingerprints",
+  "schemaVersion": 1,
+  "note": "历代安装包曾经放入安装目录、当前版本已不再需要的文件。只有路径和 SHA256 都匹配才允许删除；用户修改过的同名文件、未知文件一律保留。",
+  "entries": [
+    {
+      "path": "bin/TuPigVNC.pdb",
+      "sha256": "c36fa753b0368f6f214a1aecdbe43c483c1b6b147c9f6e5ac7e1fe1c8451a8fc",
+      "component": "legacy-symbols",
+      "since": "1.0.0",
+      "reason": "旧版随包分发的调试符号，当前版本不发布"
+    },
+    {
+      "path": "bin/cs/PresentationCore.resources.dll",
+      "sha256": "efa7c19f0e6cc067762db4fa34c104a1ec4f8a054cf067f937f1256d293a3269",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/cs/PresentationFramework.resources.dll",
+      "sha256": "78d2f79690ea062e6605607240ba9c3f52257c9c6eaead98e79652e5c90312d1",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/cs/PresentationUI.resources.dll",
+      "sha256": "a727ba3c136e5452ffa184d9a829d417eea01b8d9812f30305213200e4b2c010",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/cs/ReachFramework.resources.dll",
+      "sha256": "458079469444c8ef600a544215159f909681d2829445b45cbd14d9139c166e5d",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/cs/System.Windows.Controls.Ribbon.resources.dll",
+      "sha256": "9df1f7f020bd3d9ed356f475ed3ad40f157c99ac0341360f8182cffb974805d5",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/cs/System.Windows.Input.Manipulations.resources.dll",
+      "sha256": "cab7ee5c03df2f6a4f664cb5c42f3fe4ee4bbf4e84a6e6595da588891e465ea5",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/cs/System.Xaml.resources.dll",
+      "sha256": "5093f71707386a5a84d9d2ad3b4def53113582ed26b0b2e4456239e3273b4e66",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/cs/UIAutomationClient.resources.dll",
+      "sha256": "5933dc87d6f2477b7ac70ae6e8300873e86698d0f55d6f3fc9e9fd1059a47d9e",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/cs/UIAutomationClientSideProviders.resources.dll",
+      "sha256": "c90859f8fca4504692458262e27ec0464384399ecc14d011ce82b553e8c69da4",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/cs/UIAutomationProvider.resources.dll",
+      "sha256": "1d6a3a71936ab714c366693659e143de7513b6acfa7f115a7d7a2e386b192303",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/cs/UIAutomationTypes.resources.dll",
+      "sha256": "d24c07e513458222130809f3c190c2480d8efb38cd10ffc7e0813267cff0582a",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/cs/WindowsBase.resources.dll",
+      "sha256": "a0a5e9e5b418529e2ef48f1ca1818405819d58037623d2cb9df54da22da9b86e",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/de/PresentationCore.resources.dll",
+      "sha256": "54e8931f53607d70ea2fdc3cf11fe555f18aced8f7ea0bf0196fe46a8182c97f",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/de/PresentationFramework.resources.dll",
+      "sha256": "6c519956185c0b4382864bcd754cad6a884e143850a4cdecf412e655c7672df9",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/de/PresentationUI.resources.dll",
+      "sha256": "d143f0cb15164e013e299d74ff402f2b45c6cc104c0e68c4dda581428611cc60",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/de/ReachFramework.resources.dll",
+      "sha256": "b4cbebc090497271a85af74153d44ddf4484b73dc5d307ade207b8cc1934acc0",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/de/System.Windows.Controls.Ribbon.resources.dll",
+      "sha256": "0b09e0eed22d7ee38961e144f17065cd73f658dc88f838fa84d4c0017e0c9c1e",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/de/System.Windows.Input.Manipulations.resources.dll",
+      "sha256": "c7654e155cfe95eb63d77288a806027960ea84e77f7609fda1c3ad511781f24f",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/de/System.Xaml.resources.dll",
+      "sha256": "d6e1a72822d5340c61d599f0450e47ff01a98a2779f610f952d341376c04c7b0",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/de/UIAutomationClient.resources.dll",
+      "sha256": "79ecc71079d5bae780f6d08c2dc002e2bb4c841501c768ed9980f0bc6710c0e6",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/de/UIAutomationClientSideProviders.resources.dll",
+      "sha256": "eee55fe9dafd2ee97b84c85fbefdbad5dceaac402701c19267248ecd40ebe05e",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/de/UIAutomationProvider.resources.dll",
+      "sha256": "85ffbdd6c5074916174bb2275caa90fe7e2f130388a710fca58a6cf569a08b9f",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/de/UIAutomationTypes.resources.dll",
+      "sha256": "b52e779b8038b520722e8b64104ea62beda373bf6573dac51c7552b4567a3009",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/de/WindowsBase.resources.dll",
+      "sha256": "b54e737f29b86eaf7b2fd9ba02aba6801c18704bc70a7cc4584008348a0a56bc",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/es/PresentationCore.resources.dll",
+      "sha256": "5abf760394c89f99bcf8e072f21e7009887f1a8f40597f1b6d931f3e87168eff",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/es/PresentationFramework.resources.dll",
+      "sha256": "6aac360d4ecb0f0296b7d1ceb9abb09e9912a5fefa77b9408329f49186ca3424",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/es/PresentationUI.resources.dll",
+      "sha256": "e8b03d5f370d71e70544dbb4925af3f4bfa7ab2821d60fa48db67e08e90918dd",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/es/ReachFramework.resources.dll",
+      "sha256": "710195c108f332453dbea3c4b08dac995b4ae3cca97a1868703ee2e427b9371a",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/es/System.Windows.Controls.Ribbon.resources.dll",
+      "sha256": "ccf91b6d638f678fec80bf64f03bef4418e3ac7a4cf49322387b0af1887f2eb2",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/es/System.Windows.Input.Manipulations.resources.dll",
+      "sha256": "2851177047e190e297b0bd02349650ffbba6777bda4bdc1dca0996186aa16aec",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/es/System.Xaml.resources.dll",
+      "sha256": "c00858f28736695b63a5166e7309d1b9405d4a45ad92441ccc7b690af37aeb7c",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/es/UIAutomationClient.resources.dll",
+      "sha256": "a47493207ed61f6ef4ab3c76b784c049e95e5f37191bd84ddad0f90aad3d4987",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/es/UIAutomationClientSideProviders.resources.dll",
+      "sha256": "8be7cfc407bb6f2210d37b0ce5fd783b14b84be77c2bf5e4d23eca62e7e89ccf",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/es/UIAutomationProvider.resources.dll",
+      "sha256": "b94abd1b5cd9547f5970acef097ebdcf628f98ae9d4710908513f5ef55cdf644",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/es/UIAutomationTypes.resources.dll",
+      "sha256": "8c875eae170631efa4cb1a7e20c25dea3e7bb09f3129218052c424a8c10b72a9",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/es/WindowsBase.resources.dll",
+      "sha256": "20f8410bc08613cfc8b8179033e1ffff94264b2ab2d1b0e9d6e5da424ea1893b",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/fr/PresentationCore.resources.dll",
+      "sha256": "9dcb64f4366e5d8cb8a339ba241367ce53459462632764c5495a8ac4d95cba34",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/fr/PresentationFramework.resources.dll",
+      "sha256": "194e6cff2a299b4da05c37c50c94c0430ccaa3f16d94e6c3614746adba03e049",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/fr/PresentationUI.resources.dll",
+      "sha256": "b9855e1cb2aa938b436f9c6f9432e5937e819fddfc17457ac35f6716e0a0d6b5",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/fr/ReachFramework.resources.dll",
+      "sha256": "d14949fa686ff733516c16a165dd2c6a0f87077a53510fb8ce18295279f42ad3",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/fr/System.Windows.Controls.Ribbon.resources.dll",
+      "sha256": "d1e05d115e21b7f289927dc47cd2b530a7e3f948d78c4c367900ef7cd0fdf4a7",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/fr/System.Windows.Input.Manipulations.resources.dll",
+      "sha256": "91a419e3ade8bb578628bf36465f929c53cf8be9161621b992cce03d28760045",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/fr/System.Xaml.resources.dll",
+      "sha256": "ffec36a5f7e841912a8970903187ec08a69af7d6c88575d839f26380c21d4b4c",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/fr/UIAutomationClient.resources.dll",
+      "sha256": "13e1ec85b81187931fd530e027b25ec5b1bea9f6abef550554b092e74c58c8cb",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/fr/UIAutomationClientSideProviders.resources.dll",
+      "sha256": "a6c1139e7e4bba9d6dc272fa78862738363bf46bfc505e71045ea48d661477c4",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/fr/UIAutomationProvider.resources.dll",
+      "sha256": "98fdd4d77af1405111758991799d3afd7c4b94df5e557d0434859b51bd0e7452",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/fr/UIAutomationTypes.resources.dll",
+      "sha256": "085a003bab511d793798f6e9feb722b612551ba6161824a142db9d00edad27cb",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/fr/WindowsBase.resources.dll",
+      "sha256": "0e44f484fbfd158b1137275eaa0c58e0b886f5bd4c1536ef3e313ac9c711a289",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/it/PresentationCore.resources.dll",
+      "sha256": "f2e77f56e6d80af8f60dff61bddcb97f2a1d1c89c2002ad27af4b0d27951d90d",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/it/PresentationFramework.resources.dll",
+      "sha256": "7e65a06db9238d6c1beec36b34479f59ea9c2adc53aa204b8ed12dde41bcce90",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/it/PresentationUI.resources.dll",
+      "sha256": "b96edd63e0f539d2a34f2ca7d9af363429f2da7741bf5448db746d248c9d1dba",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/it/ReachFramework.resources.dll",
+      "sha256": "a8d5f26b6da5d6f41be5056b9d70c489c84877f9ef101c48a8b6ec55f2f16f0c",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/it/System.Windows.Controls.Ribbon.resources.dll",
+      "sha256": "67093e6ab445fe9ed3b3621b695701605e54a3d576477cef67d03709199836e0",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/it/System.Windows.Input.Manipulations.resources.dll",
+      "sha256": "0d36577b1b4596020c76195a4204c17f91cf787db3bd73ab626f8d08155c74fe",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/it/System.Xaml.resources.dll",
+      "sha256": "2f497f3640c0df8829e7240cb5852e7da6e112272234390ebd75acc5658e2f6d",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/it/UIAutomationClient.resources.dll",
+      "sha256": "6e6914aff79bdca16259e1553393bdfb61f3740f4560d6eef37bb96c11e522e5",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/it/UIAutomationClientSideProviders.resources.dll",
+      "sha256": "988991a79e60ce41acd139f907ab0c699385021b717ce34ded35889a85d7976e",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/it/UIAutomationProvider.resources.dll",
+      "sha256": "fdb9514a329897a21db63d24521f854930e0b8af818aa576e424f70f78bd0739",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/it/UIAutomationTypes.resources.dll",
+      "sha256": "c0012cddb8b299f5ccf06a399d0f8e2546ae3312bb9408e735223c2191a476d8",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/it/WindowsBase.resources.dll",
+      "sha256": "22849e824da677e46db773bb0360f1078533dd39d899c97e52eefe46cb7118d9",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ja/PresentationCore.resources.dll",
+      "sha256": "88ad41b2d42725bff71dc68f8c3bca38779d9f647ac516d6d50369a64925620c",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ja/PresentationFramework.resources.dll",
+      "sha256": "d8333494f54aae39632d024b9c804740f7ab6de5201f80fca5317ddb61007592",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ja/PresentationUI.resources.dll",
+      "sha256": "df47170d0642801bc843a43d139548634b6d7fae27a4e611cb8c376225f82c7b",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ja/ReachFramework.resources.dll",
+      "sha256": "5a61f47b4f35142ce12ac64f4fc3c6c8d20d9cb25f1c960d63aadb5324e7170a",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ja/System.Windows.Controls.Ribbon.resources.dll",
+      "sha256": "d24e24d179991ed99ce7b8787e73f736f605b96119bae30b457978f3755ac9b8",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ja/System.Windows.Input.Manipulations.resources.dll",
+      "sha256": "94f2d6b2c926c1629e34cd13c249b3a5977e3cf267f8e52e7fa67d9476a17c98",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ja/System.Xaml.resources.dll",
+      "sha256": "9b042a70dcc00d7a41fb338b044884f5b5d960d0bceb0095a3929c056f3ab8a7",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ja/UIAutomationClient.resources.dll",
+      "sha256": "120f6fa37dfefb093a537add91c6f360e39d71e3d4804c9c6fd919f4014a91bc",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ja/UIAutomationClientSideProviders.resources.dll",
+      "sha256": "ad854c7bc1da522f40584217592f58b3b36ebc2a7ab1521114f0c73813463333",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ja/UIAutomationProvider.resources.dll",
+      "sha256": "ea9867abb69ff44f136fab25e0fc6565ccfb6374267aa380c72010d95b65f5ad",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ja/UIAutomationTypes.resources.dll",
+      "sha256": "e7a61bdd57672148aaf416891fa84d4a5480e3aea61b1daa13b48ed0674e4e7c",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ja/WindowsBase.resources.dll",
+      "sha256": "67e3305d83401bac38f54aebed1a7ff8b2555a14e54c1656606353998b1da1ef",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ko/PresentationCore.resources.dll",
+      "sha256": "435b7c598e6e64b35a53591897a3cbb7fc389e91e5ff472598d253eb356d928a",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ko/PresentationFramework.resources.dll",
+      "sha256": "8c77f0e493b7bc95ec2f7489b926eb79ff82f1125f2725a3fb2e18d3d8c0ef7b",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ko/PresentationUI.resources.dll",
+      "sha256": "b0aca1a8a1bda38deb1bfc4db2bc293cee949eed99a2ddc6e0b2a0231816c937",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ko/ReachFramework.resources.dll",
+      "sha256": "ea3844cce5091b9a2d119ce62c80d907bd36a565208d2285e393ad0b081dfebb",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ko/System.Windows.Controls.Ribbon.resources.dll",
+      "sha256": "804f995cf5752c816b5dd72af7d13b4ac8a382ba85c6bb88dab32a5cd64a7954",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ko/System.Windows.Input.Manipulations.resources.dll",
+      "sha256": "70b5b53d558b91372ed54df1823346742a4fa019b3d34d3f18e8718af04ea369",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ko/System.Xaml.resources.dll",
+      "sha256": "74907d2f508f2233cc48bed311546ce73dac11e9ff968403652d1f275d9871fa",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ko/UIAutomationClient.resources.dll",
+      "sha256": "5c526c246970ee90ce618e7d766028df4c50cf1b987863f2fef34bcd385a9256",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ko/UIAutomationClientSideProviders.resources.dll",
+      "sha256": "f7ae70b9983a2157d8aed1c182b1b7c4aa37420811cf0eb78a7a43271cf2416d",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ko/UIAutomationProvider.resources.dll",
+      "sha256": "1deebabdda769220c2694b987e3b093c429d8370f73f01d1eaffe3254ee59809",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ko/UIAutomationTypes.resources.dll",
+      "sha256": "c655e27d0c838b416f8a60f0704baa879d09c49e0026ca31fd1eef085c212ba0",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ko/WindowsBase.resources.dll",
+      "sha256": "c0e40c0a8360338af1989af3fd1f345719acea04907a79cae8ef532c7b639061",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/mscordaccore_amd64_amd64_11.0.26.53018.dll",
+      "sha256": "ef9be79aceccdd0e7d1875c56381cce46d7e2997bebb0c38b999a8c51bafad25",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版 .NET 诊断库，当前运行时已不用"
+    },
+    {
+      "path": "bin/pl/PresentationCore.resources.dll",
+      "sha256": "8736a9b2331e6cd13195cc9825f99cf0b62744a84a0448d239a4a77500cd3a5a",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pl/PresentationFramework.resources.dll",
+      "sha256": "c465124e3e026fef3301b786f43db5a3a84e490d6dcb3a6ff0eee6f446b80d04",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pl/PresentationUI.resources.dll",
+      "sha256": "165b84c8dae2764651fe4c0d9b670e91bb82d30276f9d0e997df32049a5c42bc",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pl/ReachFramework.resources.dll",
+      "sha256": "3068dc863e44d815265bbf45b4950db9cbbf7c9e6e8899c338ada4ab4f11aae1",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pl/System.Windows.Controls.Ribbon.resources.dll",
+      "sha256": "a96416b53219d9e6f96df3735937708cfa49dab31d91a40d43dfbccc8b195a62",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pl/System.Windows.Input.Manipulations.resources.dll",
+      "sha256": "448bb5c4ddf31dab773e8d90059f09afbc722856a42ae6fbce7df85f2dbc7012",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pl/System.Xaml.resources.dll",
+      "sha256": "bb1bc281d8a9647741f21c9d517ecf2e2b2fa520d7bf7d40dafeae829f4d33c8",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pl/UIAutomationClient.resources.dll",
+      "sha256": "e7d8227c84b243d74cb8facd7819e1f29371e91cadd24a6d69e5468bc82a25d0",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pl/UIAutomationClientSideProviders.resources.dll",
+      "sha256": "af259fb039e38ec1f3666de1a27a32bff79e455b83a0d10e288b00f94f481b64",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pl/UIAutomationProvider.resources.dll",
+      "sha256": "4ce943d06e30bb5195bf658e151322bcf8c470b5a0885c50ac33e65b1534622e",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pl/UIAutomationTypes.resources.dll",
+      "sha256": "34724dd1e0906db4ad467a63589ad2f0b195aefe321cbfffa3aa49b7f7af29e9",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pl/WindowsBase.resources.dll",
+      "sha256": "6e891276750eb2482dff74412b01d4878d10947baede4616c24f0ad6a7febcbd",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pt-BR/PresentationCore.resources.dll",
+      "sha256": "92bba7a3c290b8a99d066abbbd75a6ab822fa95eda3a8c7146399eed0d627bb0",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pt-BR/PresentationFramework.resources.dll",
+      "sha256": "dfebd8892c1ef5d921214426c34f002d622b4a9b79c1a7d5b78bdd03e6964e14",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pt-BR/PresentationUI.resources.dll",
+      "sha256": "6f925989bf065b2f7113032a1dd86e9f266e9d0dde0e4af87cede2503de204a5",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pt-BR/ReachFramework.resources.dll",
+      "sha256": "faa805a88b8667bf876c247382ac4965bc3cf5c331b143855fb05f89f8b0ff97",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pt-BR/System.Windows.Controls.Ribbon.resources.dll",
+      "sha256": "ec2121cbe303eb02558bfa5bcd0185f46e6ea60f8b12f3e7cb16d17619852ad9",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pt-BR/System.Windows.Input.Manipulations.resources.dll",
+      "sha256": "2ef7b751bf4812acba1ffc4906ddefda03aaef9062d9b317c39379a391a7e8b5",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pt-BR/System.Xaml.resources.dll",
+      "sha256": "915d1bcf389c79fb40f8c18eca20945549fd446c8d938200eb80e39505138e8d",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pt-BR/UIAutomationClient.resources.dll",
+      "sha256": "ac4f0701f1ee3cbde772000afde00c67fb118a0775a6294c5c4eb2c175f31ffd",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pt-BR/UIAutomationClientSideProviders.resources.dll",
+      "sha256": "34b1c1a57c8bd6db961b83ab89b053b158651f3e5d275cb73f376d91dd96c866",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pt-BR/UIAutomationProvider.resources.dll",
+      "sha256": "8ab918a8123e8e58c47f0acf756180fd4e7a3ba49d30d487595d3028520495a6",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pt-BR/UIAutomationTypes.resources.dll",
+      "sha256": "f7db27c964a99c1d05703293f00bbde899c57d0ef280fb8463119c42b3c21410",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/pt-BR/WindowsBase.resources.dll",
+      "sha256": "ae55c55f2040e91abd85839900c9f1398796c42c263c67087786c9a16d3ed6c1",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ru/PresentationCore.resources.dll",
+      "sha256": "80612868894ce669c26074b6b75fe017d0d9dd0bc2c46c3cc9d14a9bdc3b40aa",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ru/PresentationFramework.resources.dll",
+      "sha256": "49d569a05009f688380a10afb0a4f28425e76cf1350c165b3a71d4dffa7fceaf",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ru/PresentationUI.resources.dll",
+      "sha256": "e9da8cd9bf8dbc34133a915bead84d1df68cfe59230509dc24e781a7ec059f44",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ru/ReachFramework.resources.dll",
+      "sha256": "ecf56161b911297bc2f1e4a231246703c652cf424ca97b6274889a797fc93f82",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ru/System.Windows.Controls.Ribbon.resources.dll",
+      "sha256": "d66653b48c9d0d075112801b778dc8be8df571b8a77ebfc5f5f776c595828d87",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ru/System.Windows.Input.Manipulations.resources.dll",
+      "sha256": "a25bb32d0aebe4444c49c488c4c2a3a34ed305c1400f0e3be4bd261099debe98",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ru/System.Xaml.resources.dll",
+      "sha256": "7bdab670bd13d7ee4a1c967e96429edb2d09c6ddacbfcc4b8c1898f01cbf5fbf",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ru/UIAutomationClient.resources.dll",
+      "sha256": "ed74183a24f8543dcf86f67e47d57cebbc50d36997cc15764959b72f4d93fbc4",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ru/UIAutomationClientSideProviders.resources.dll",
+      "sha256": "3a0b8d689f02cb3a6e97d120fa985ce8ae9ab29ec97d9717e630fa396361f500",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ru/UIAutomationProvider.resources.dll",
+      "sha256": "2299a4cd0e57cf5f27c00cdcc2ba1712c6825b87c1ba61393b030a78527fa9e4",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ru/UIAutomationTypes.resources.dll",
+      "sha256": "52c638bb17a9065a26f43db2419546adbe8c420ea33ee137b0942a9ff5947f94",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/ru/WindowsBase.resources.dll",
+      "sha256": "311c392656e36fc2471bc233e3a763e5d83d472a7d6ab5b1d6022be35a16298a",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/tr/PresentationCore.resources.dll",
+      "sha256": "e9db56bbe3442f381b0e0a36f3811e720b8dce931d2f1465ff7fff7fb8509ded",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/tr/PresentationFramework.resources.dll",
+      "sha256": "273634a2207d85737e87f637b0980137ff67234272b789a3f0f64ad575417388",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/tr/PresentationUI.resources.dll",
+      "sha256": "eb99b6e562dbc6847aa22a4d418c0ad279084c34c89ed1e41abfa2d9d263fe50",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/tr/ReachFramework.resources.dll",
+      "sha256": "08156e40b0971b9302c515373ff5bf84b6f6c91d84e2f826b61c2d65be6efe33",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/tr/System.Windows.Controls.Ribbon.resources.dll",
+      "sha256": "f90b5f5522f5500ff6dbeb93aaa34d5887a713ba639efa799026dbdc9933308c",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/tr/System.Windows.Input.Manipulations.resources.dll",
+      "sha256": "76cefad27bbec98bf81c50a55bed965a8fa8ff5da7920280fa6ed6e76e79999f",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/tr/System.Xaml.resources.dll",
+      "sha256": "f9e83c426f473f5aa17c489ca2c201927f9bea4e188b614096b41eefdfc96d18",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/tr/UIAutomationClient.resources.dll",
+      "sha256": "566bc7da93d341df2ce16f1696586628145d5674e98a1d213281a085423c985d",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/tr/UIAutomationClientSideProviders.resources.dll",
+      "sha256": "089620cdd8510a0e80c22b2344968bd7227afbabb3081cdc59a37d7e5434e8ad",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/tr/UIAutomationProvider.resources.dll",
+      "sha256": "07760d459514e402bb6d57aaf7954b654e22e08816f3ffbb1d63dd418c34c5be",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/tr/UIAutomationTypes.resources.dll",
+      "sha256": "7119352ab8f8b70660931af6b8d5710463a04241d7cdbf68dc2d08119a126156",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/tr/WindowsBase.resources.dll",
+      "sha256": "844da2f05ea79873c42772406f4d8dc50a4f6e329481e2bb5b306e6eb18f74ed",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/zh-Hant/PresentationCore.resources.dll",
+      "sha256": "621be0702f9e1f6d4c911ab4ee33c858ccd86db0ca2750fd21ff56cb70c865ae",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/zh-Hant/PresentationFramework.resources.dll",
+      "sha256": "ba5ebb24bc779e6c006003e6bf8e9a9abb2d58c097682c53eb1f72ec419c8af1",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/zh-Hant/PresentationUI.resources.dll",
+      "sha256": "132fafdb86505f7c671300e2737e4772583df126462a8f39655774acd7f35a92",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/zh-Hant/ReachFramework.resources.dll",
+      "sha256": "2a2ee25a242f45d657953b4dc58c0b02741a2623ba0c8044c542fcd6450ce7f5",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/zh-Hant/System.Windows.Controls.Ribbon.resources.dll",
+      "sha256": "2166eea2283ace40324f99a9e02b4591392e1eef6fb0962dae93eda582ae3162",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/zh-Hant/System.Windows.Input.Manipulations.resources.dll",
+      "sha256": "fb719366ff428d0e5dc611d3841b0a2947b6de5adc6fca9f3cab8c976a981107",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/zh-Hant/System.Xaml.resources.dll",
+      "sha256": "debdd8851ea232998898980be99baebab7fb916800fc76ba77d6d993fa4e61a3",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/zh-Hant/UIAutomationClient.resources.dll",
+      "sha256": "394fca8129406c0a14beccf2219bf11f87af780216d38bf4b2c6c99bc57a53c2",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/zh-Hant/UIAutomationClientSideProviders.resources.dll",
+      "sha256": "c0ed008a198fe95de572f70beaad333a337fdbb8f3287e490c950551158a7caf",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/zh-Hant/UIAutomationProvider.resources.dll",
+      "sha256": "1afa8f417dfc8e5787ddbd1b3225061f55f44a31e5a81a20c83dd0b97b7212b0",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/zh-Hant/UIAutomationTypes.resources.dll",
+      "sha256": "36516aa76e1d6c0fee5c079c7ffc7e6aaf359a58408d4bdbe602af47a360af38",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "bin/zh-Hant/WindowsBase.resources.dll",
+      "sha256": "5353f6e93b3e350783c4a19b7efea1e51425dac428755c9560a1dc0f38e06820",
+      "component": "legacy-satellite",
+      "since": "1.1.10",
+      "reason": "WPF 多语言资源，当前只发布简中"
+    }
+  ]
+}

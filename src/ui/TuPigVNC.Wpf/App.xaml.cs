@@ -11,6 +11,11 @@ public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
     {
+        // 界面固定简体中文；不修改地区格式或键盘设置。
+        var uiCulture = System.Globalization.CultureInfo.GetCultureInfo("zh-CN");
+        System.Globalization.CultureInfo.CurrentUICulture = uiCulture;
+        System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = uiCulture;
+
         // 渲染后端选择：优先 GPU 硬件加速，只有在硬件加速不可用时
         // 才回退软件渲染。
         //
