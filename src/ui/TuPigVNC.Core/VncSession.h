@@ -113,6 +113,16 @@ public:
   void requestClipboard();
   void announceClipboard(int available);
   void sendClipboard(const char* text);
+
+  /* 发送 PNG 图片到 Apple 对端（实验性）。
+     返回 true = 已接受入队（不阻塞，也不代表已写到网络）；
+     返回 false = 签名非法 / 超过 64 MiB / 队列已关闭。
+     连接状态在事件循环里复查，状态不对时丢弃该帧。 */
+  bool sendAppleImage(const uint8_t* png, uint32_t len);
+
+  /* 远端图片回调（实验性）：收到合法 PNG 时在事件循环线程触发。
+     数据只在回调期间有效，实现必须立即拷贝。 */
+  void setAppleImageHandler(std::function<void(const uint8_t*, size_t)> fn);
   void setEncoding(int encoding);
   void setCompressLevel(int level);
   void setQualityLevel(int level);

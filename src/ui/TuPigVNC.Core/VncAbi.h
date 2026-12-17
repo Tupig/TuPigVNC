@@ -347,6 +347,17 @@ VNC_API unsigned vnc_get_clipboard_formats(VncSession* s);
    和 vnc_send_clipboard 的区别：这个走扩展剪贴板的 Provide 动作，
    服务器支持时保留 RTF/HTML 等富格式；不支持时调用方应回退到
    vnc_send_clipboard 发纯文本。 */
+/* Apple 图片剪贴板（实验性）：发送 PNG 到 Apple 对端。返回 1=已发出。
+   非 Apple 对端 / 通道未激活 / PNG 签名非法 / 队列满都返回 0。 */
+VNC_API int vnc_send_apple_image(VncSession* s, const uint8_t* png, size_t len);
+
+/* Apple 图片剪贴板（实验性）：注册远端 PNG 回调（事件循环线程触发，
+   data 只在回调期间有效）。fn 可为 null（取消）。 */
+VNC_API void vnc_set_apple_image_callback(
+  VncSession* s,
+  void (*fn)(void* ud, const uint8_t* data, size_t len),
+  void* ud);
+
 VNC_API int vnc_send_clipboard_data(VncSession* s, int format,
                                      const uint8_t* data, size_t len);
 

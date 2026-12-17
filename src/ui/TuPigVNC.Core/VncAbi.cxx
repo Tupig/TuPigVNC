@@ -370,6 +370,42 @@ VNC_API int vnc_send_clipboard_data(VncSession* s, int format,
   }
 }
 
+/* Apple 图片剪贴板（实验性）：发送 PNG 到 Apple 对端。
+   返回 1=已发出，0=未发出（非 Apple 对端/通道未激活/签名非法/队列满）。
+   调用方据此决定是否回退文本提示。 */
+VNC_API int vnc_send_apple_image(VncSession* s, const uint8_t* png, size_t len)
+{
+  try {
+    if (s == nullptr || png == nullptr || len == 0 || len > 0xFFFFFFFFull)
+      return 0;
+    return s->sendAppleImage(png, (uint32_t)len) ? 1 : 0;
+  } catch (...) {
+    return 0;
+  }
+}
+
+/* Apple 图片剪贴板（实验性）：注册远端 PNG 回调。
+   fn(user, data, len) 在事件循环线程触发，data 只在回调期间有效。
+   fn 可为 null（取消）。 */
+VNC_API void vnc_set_apple_image_callback(
+  VncSession* s,
+  void (*fn)(void* ud, const uint8_t* data, size_t len),
+  void* ud)
+{
+  try {
+    if (s == nullptr)
+      return;
+    if (fn == nullptr) {
+      s->setAppleImageHandler(nullptr);
+      return;
+    }
+    s->setAppleImageHandler([fn, ud](const uint8_t* data, size_t len) {
+      fn(ud, data, len);
+    });
+  } catch (...) {
+  }
+}
+
 //////////////////////////// 会话选项 ////////////////////////////
 
 /* 监听模式：绑定端口等服务器反向连入。阻塞；超时或失败返回负值，

@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cstring>
 #include <list>
+#include <memory>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -1017,6 +1018,60 @@ void VncSession::sendClipboard(const char* text)
   enqueue([this, value]() {
     if (state() == RFBSTATE_NORMAL)
       rfb::CConnection::sendClipboardData(value.c_str());
+  });
+}
+
+bool VncSession::sendAppleImage(const uint8_t* png, uint32_t len)
+{
+  if (png == nullptr || len == 0)
+    return false;
+  /* 写 socket 必须在事件循环线程（CMsgWriter 单线程设计），
+     UI 线程调用走 enqueue；循环内复查连接状态。
+
+     不变量（#37，可判定）：本函数**绝不阻塞等待事件循环**。
+     返回值含义是「已接受入队」，不是「已经写到网络」：
+     - 入队前先做长度和签名检查（PNG 魔数），不合格直接返回 false；
+     - 长度上限与原生解析上限一致（64 MiB），防止把异常数据塞进队列；
+     - 复制入队失败（队列关闭/已满）返回 false；
+     - 真正的连接状态检查放在事件循环里，状态不对就丢弃这一帧并记日志。
+
+     为什么不能 future.get()：事件循环若已停止（断线、正在 Stop、队列被清），
+     没有任何人会把 promise 置值，调用方在 UI 线程上会**永久卡死**。
+     原来那版就是无超时等待，最坏情况整个界面假死。 */
+  constexpr uint32_t kMaxAppleImageBytes = 64u * 1024u * 1024u;
+  if (len > kMaxAppleImageBytes) {
+    vlog.info("Apple image rejected: %u bytes exceeds the 64 MiB cap",
+                 (unsigned)len);
+    return false;
+  }
+  /* PNG 魔数：89 50 4E 47 0D 0A 1A 0A。非 PNG 不往队列里塞。 */
+  static const uint8_t kPngSignature[8] = {0x89, 0x50, 0x4E, 0x47,
+                                           0x0D, 0x0A, 0x1A, 0x0A};
+  if (len < sizeof(kPngSignature) ||
+      memcmp(png, kPngSignature, sizeof(kPngSignature)) != 0) {
+    vlog.info("Apple image rejected: missing PNG signature");
+    return false;
+  }
+
+  std::vector<uint8_t> payload(png, png + len);
+  return enqueue([this, payload = std::move(payload)]() {
+    if (state() != RFBSTATE_NORMAL) {
+      vlog.info("Apple image dropped: connection is not in NORMAL state");
+      return;
+    }
+    rfb::CConnection::sendAppleImage(payload.data(),
+                                     (uint32_t)payload.size());
+  });
+}
+
+void VncSession::setAppleImageHandler(
+  std::function<void(const uint8_t*, size_t)> fn)
+{
+  /* 回调在事件循环线程触发；底层只是存 std::function，跨线程写有
+     竞争——走 enqueue 串行化，保证事件循环看到的 handler 要么是
+     旧的要么是新的，不会是写了一半的。 */
+  enqueue([this, fn = std::move(fn)]() {
+    rfb::CConnection::setAppleImageHandler(std::move(fn));
   });
 }
 
