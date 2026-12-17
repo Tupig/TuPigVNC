@@ -73,6 +73,11 @@ desktop.ini
 *.log
 !doc/**/*.log
 
+# ---------- 禁止 PowerShell 脚本 ----------
+# 项目内不允许有 .ps1：.cmd/.bat 作入口，复杂逻辑用 C#（src/build/build.cs）。
+# 这条同时挡住误加的第三方脚本，避免再次混进来。
+*.ps1
+
 # ---------- 本机过程材料 ----------
 # .claude/ 全部不入库：skill、规则、计划都是本机过程材料
 .claude/
