@@ -119,13 +119,14 @@ begin
     Log('旧文件缺少可信指纹，保留：' + Path);
 end;
 
-{ 不变量：只删除「路径和 SHA256 都与仓库原件一致」的旧语言资源；
+{ 不变量：只删除「路径和 SHA256 都与仓库原件一致」的旧文件；
+  Rel 是相对安装根目录的路径（含 bin\ 或 lib\ 前缀）。
   被用户改过、被占用、路径含链接或非普通文件一律保留并记日志。 }
 procedure RemoveLegacySatellite(const Rel, Sha: String);
 var
   Full: String;
 begin
-  Full := ExpandConstant('{app}\bin\') + Rel;
+  Full := ExpandConstant('{app}\') + Rel;
   if not OrdinaryPath(Full) or not FileExists(Full) then Exit;
   try
     if CompareText(GetSHA256OfFile(Full), Sha) = 0 then begin

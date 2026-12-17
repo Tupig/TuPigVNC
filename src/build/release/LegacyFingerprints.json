@@ -1024,6 +1024,13 @@
       "component": "legacy-satellite",
       "since": "1.1.10",
       "reason": "WPF 多语言资源，当前只发布简中"
+    },
+    {
+      "path": "lib/DirectWriteForwarder.dll",
+      "sha256": "17f7be7d3c64c2c6aa5501fdd7470975b7d1e231fad9ca8978fd15cb2c2153d9",
+      "component": "legacy-runtime",
+      "since": "1.1.10",
+      "reason": "8d051da48（v1.1.10）后 WPF 原生加载器改从 bin 取该库，lib 下的旧副本不再加载"
     }
   ]
 }

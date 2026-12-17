@@ -51,8 +51,8 @@ foreach(i RANGE 0 ${last})
   string(JSON path GET "${fingerprints}" entries ${i} path)
   string(JSON sha GET "${fingerprints}" entries ${i} sha256)
   string(JSON component GET "${fingerprints}" entries ${i} component)
-  # 路径必须相对 bin\，且任何一段都不能是 . 或 ..（否则会逃出安装目录）。
-  if(NOT path MATCHES "^bin/[A-Za-z0-9_+-][A-Za-z0-9._+-]*(/[A-Za-z0-9_+-][A-Za-z0-9._+-]*)*$"
+  # 路径必须以 bin/ 或 lib/ 开头，且任何一段都不能是 . 或 ..（否则会逃出安装目录）。
+  if(NOT path MATCHES "^(bin|lib)/[A-Za-z0-9_+-][A-Za-z0-9._+-]*(/[A-Za-z0-9_+-][A-Za-z0-9._+-]*)*$"
      OR path MATCHES "(^|/)\\.\\.?(/|$)" OR path MATCHES "[\\\\;]")
     message(FATAL_ERROR "旧文件路径非法: ${path}")
   endif()
