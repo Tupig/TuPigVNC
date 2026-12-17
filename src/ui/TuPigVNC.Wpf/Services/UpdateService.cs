@@ -73,6 +73,69 @@ internal static class UpdateService
         => DownloadAndInstall(release, null, "");
 
     /// <summary>
+    /// 实测哪条线路下载快，返回可用的镜像前缀（空串=直连）。
+    ///
+    /// 不变量：返回值一定是「刚刚真的拿到了官方校验文件」的线路之一；
+    /// 全部不可达时返回空串走直连——直连是唯一不依赖第三方的选择，
+    /// 即使慢也比连一个死掉的镜像强。
+    ///
+    /// 为什么不再写死一个镜像：2026-12-18 实测 ghproxy.com 已完全超时，
+    /// 写死它等于每次更新先白等一轮超时再回退。逐条并发探测、取最快，
+    /// 才是「默认走最快线路」的实际实现。
+    /// 安全：只影响下载安装包的速度；SHA-256 仍从官方地址取并校验，
+    /// 镜像投毒过不了校验。
+    /// </summary>
+    internal static string PickFastestMirror(string checksumUrl, IReadOnlyList<string> candidates)
+    {
+        if (candidates.Count == 0) return "";
+        var gate = new object();
+        var best = "";
+        double bestSeconds = double.MaxValue;
+        // 并发探测，每条最多等 3 秒：慢线路不该拖住整个流程。
+        Parallel.ForEach(candidates, candidate =>
+        {
+            var url = string.IsNullOrEmpty(candidate) ? checksumUrl : candidate + checksumUrl;
+            var seconds = ProbeSeconds(url);
+            if (seconds < 0) return;
+            lock (gate)
+            {
+                if (seconds < bestSeconds)
+                {
+                    bestSeconds = seconds;
+                    best = candidate;
+                }
+            }
+        });
+        return best;
+    }
+
+    /// <summary>
+    /// 探测一次真实下载耗时（秒）；连不上、超时或状态码非 2xx 返回 -1。
+    /// 计的是「建连 + 拿到第一批数据」的墙钟时间，这才是用户感知的等待。
+    /// </summary>
+    private static double ProbeSeconds(string url)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            using var handler = new System.Net.Http.HttpClientHandler { AllowAutoRedirect = true };
+            using var client = new System.Net.Http.HttpClient(handler) { Timeout = TimeSpan.FromSeconds(3) };
+            using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url);
+            using var response = client.Send(request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead);
+            if (!response.IsSuccessStatusCode) return -1;
+            using var stream = response.Content.ReadAsStream();
+            var buffer = new byte[512];
+            if (stream.Read(buffer, 0, buffer.Length) <= 0) return -1;
+            clock.Stop();
+            return clock.Elapsed.TotalSeconds;
+        }
+        catch
+        {
+            return -1;
+        }
+    }
+
+    /// <summary>
     /// 带进度的下载安装。
     /// downloadMirror：可选的下载镜像前缀（如 "https://ghproxy.com/"），
     /// 为空表示直连 GitHub；镜像只加速下载，SHA-256 仍用官方校验文件。

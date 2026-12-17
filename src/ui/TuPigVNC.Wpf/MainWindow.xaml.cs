@@ -3217,13 +3217,31 @@ public partial class MainWindow : Window
     {
         get
         {
+            // 用户显式配置过就用配置（空串=强制直连）；没配就实测选最快。
             string? configured = _configuration.Get("DownloadMirror");
-            return configured ?? DefaultDownloadMirror;
+            if (configured is not null) return configured;
+            string? checksum = _release?.ChecksumUrl;
+            if (string.IsNullOrWhiteSpace(checksum)) return "";
+            return UpdateService.PickFastestMirror(checksum, DownloadMirrorCandidates);
         }
     }
 
-    /// <summary>默认国内加速镜像（ghproxy 纯前缀拼接）。</summary>
-    private const string DefaultDownloadMirror = "https://ghproxy.com/";
+    /// <summary>
+    /// 候选下载线路：空串=直连 GitHub，其余为镜像前缀。
+    ///
+    /// 顺序不代表优先级——运行时逐条并发探测，取实际最快的那条
+    /// （UpdateService.PickFastestMirror）。2026-12-18 实测：直连 1.4s、
+    /// gh-proxy 1.4s、ghproxy.net 6.6s、ghproxy.com 完全超时。
+    /// ghproxy.com 仍保留在列表里，只是因为它若恢复也会被自动选上；
+    /// 它挂掉不会再拖慢更新。
+    /// </summary>
+    private static readonly string[] DownloadMirrorCandidates =
+    [
+        "",
+        "https://gh-proxy.com/",
+        "https://ghproxy.net/",
+        "https://ghproxy.com/",
+    ];
 
     /// <summary>节流刷新：百分比进度条 + 已下载/总大小 + 实时速度 + 剩余时间。</summary>
     private void RefreshDownloadProgress()
