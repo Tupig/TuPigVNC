@@ -49,10 +49,15 @@ exit /b 2
 
 :run
 rem Use the repo-vendored dotnet (zero-config); fall back to PATH if missing.
-set "DOTNET_EXE=%BUILD_ROOT%\tool\dotnet\dotnet.exe"
+rem 2026-12-18: tool\ was renamed to third_party\. The vendored SDK is
+rem third_party\dotnet\dotnet.exe (11.0.100). File-based C# (dotnet run --file)
+rem needs .NET 10+; a PATH fallback to an older SDK fails with
+rem "The project to run could not be found", so the vendored copy is preferred
+rem and the fallback prints an explicit hint.
+set "DOTNET_EXE=%BUILD_ROOT%\third_party\dotnet\dotnet.exe"
 if not exist "%DOTNET_EXE%" (
     where dotnet >nul 2>nul && (set "DOTNET_EXE=dotnet") || (
-        echo [ERROR] dotnet not found: %BUILD_ROOT%\tool\dotnet\dotnet.exe
+        echo [ERROR] dotnet not found: %BUILD_ROOT%\third_party\dotnet\dotnet.exe
         exit /b 1
     )
 )
@@ -60,15 +65,15 @@ if not exist "%DOTNET_EXE%" (
 rem dotnet run --file compiles build.cs into %TEMP%\dotnet\runfile\ BEFORE it
 rem runs. -Clean deletes tmp\build\, so TEMP must NOT live under tmp\build\ --
 rem otherwise the running build.dll is locked and the delete fails with
-rem "Access to the path 'build.dll' is denied". Keep it at logs\build-temp.
-if not exist "%BUILD_ROOT%\logs\build-temp" mkdir "%BUILD_ROOT%\logs\build-temp"
-set "TEMP=%BUILD_ROOT%\logs\build-temp"
-set "TMP=%BUILD_ROOT%\logs\build-temp"
+rem "Access to the path 'build.dll' is denied". Keep it under logs\cache.
+if not exist "%BUILD_ROOT%\logs\cache\build-temp" mkdir "%BUILD_ROOT%\logs\cache\build-temp"
+set "TEMP=%BUILD_ROOT%\logs\cache\build-temp"
+set "TMP=%BUILD_ROOT%\logs\cache\build-temp"
 
 set "DOTNET_CLI_TELEMETRY_OPTOUT=1"
 set "DOTNET_NOLOGO=1"
-set "DOTNET_CLI_HOME=%BUILD_ROOT%\tmp\dotnet\cli-home"
-set "NUGET_PACKAGES=%BUILD_ROOT%\tmp\nuget\packages"
+set "DOTNET_CLI_HOME=%BUILD_ROOT%\logs\cache\dotnet\cli-home"
+set "NUGET_PACKAGES=%BUILD_ROOT%\logs\cache\nuget\packages"
 set "DOTNET_GENERATE_ASPNET_CERTIFICATE=false"
 "%DOTNET_EXE%" run --file "%BUILD_ROOT%\src\build\build.cs"
 

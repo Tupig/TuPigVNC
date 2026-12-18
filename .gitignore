@@ -45,7 +45,13 @@ project.lock.json
 /build/
 # 全部可重建的中间产物、日志、验证输出
 /tmp/
-# 依赖缓存（离线包已经在 third_party/nuget 入库，这里是解包后的副本）
+# ---------- 缓存目录（猪哥 2026-12-18 定的规则） ----------
+# 依赖本体在 third_party/<依赖名>/（入库，版本固定）；
+# 缓存（可重建的中间物：包解包副本、编译产物、下载物）统一在
+# logs/cache/<依赖名>/，不入版本库、也不散在 tmp/ 或 third_party/ 里。
+# logs/ 整体已被忽略，这里写清楚是为了让规则自解释：
+/logs/cache/
+# 旧的 NuGet 解包副本位置（改用 logs/cache/nuget/ 之前的遗留）
 /tmp/nuget/
 
 # ---------- 工具链缓存 ----------
@@ -57,7 +63,8 @@ project.lock.json
 /third_party/vcpkg/downloads/
 /third_party/vcpkg/packages/
 /third_party/vcpkg/vcpkg-installed/
-# 注意：/third_party/vcpkg/installed/ 不整体忽略——里面有构建必需的静态库和头文件。
+# 注意：/third_party/vcpkg/installed/ 不整体忽略——里面有构建必需的静态库和头文件，
+# 它是「依赖本体」不是缓存：build.cs 显式传 -DVCPKG_INSTALLED_DIR 指向这里。
 # vcpkg 自身的构建产物
 /third_party/vcpkg/**/CMakeFiles/
 /third_party/vcpkg/**/CMakeCache.txt

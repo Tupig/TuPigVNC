@@ -30,9 +30,23 @@ find_path(GMP_INCLUDE_DIR NAMES gmp.h
 mark_as_advanced(GMP_INCLUDE_DIR)
 
 find_library(GMP_LIBRARY NAMES gmp
-  HINTS
-    ${PC_GMP_LIBRARY_DIRS}
+  PATHS
+    # 显式指定 Release 库目录：vcpkg 工具链把 debug 路径插到搜索列表最前面
+    #（实测 CMAKE_PREFIX_PATH 里 <triplet>/debug 在前），不指定就会命中
+    # debug 版静态库（内嵌 Debug CRT），链进 Release 产物会报 LNK4098
+    #（LIBCMTD 与 LIBCMT 冲突）。详见 FindNettle.cmake 的完整说明。
+    # NO_DEFAULT_PATH 必须加：只用 HINTS 不够，HINTS 会被
+    # CMAKE_LIBRARY_PATH 抢先命中。
+    ${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/lib
+  NO_DEFAULT_PATH
 )
+if(NOT GMP_LIBRARY)
+  # 退回默认搜索，兼容非 vcpkg 环境（系统包管理器装的 gmp）。
+  find_library(GMP_LIBRARY NAMES gmp
+    HINTS
+      ${PC_GMP_LIBRARY_DIRS}
+  )
+endif()
 mark_as_advanced(GMP_LIBRARY)
 
 include(FindPackageHandleStandardArgs)

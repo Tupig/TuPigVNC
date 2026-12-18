@@ -40,6 +40,32 @@
   </PropertyGroup>
 
   <!--
+    文件级 C# 脚本（src/build/build.cs）单独输出到 logs\cache\build-temp\。
+
+    为什么必须在 Directory.Build.props 里设，不能在 build.cs 顶部用
+    `#:property BaseIntermediateOutputPath=...`：
+    MSB3539 的判据是
+      '$(_InitialBaseIntermediateOutputPath)' != '$(BaseIntermediateOutputPath)'
+      And '$(BaseIntermediateOutputPath)' != '$(MSBuildProjectExtensionsPath)'
+    `#:property` 写在项目 body 里，属于「MSBuild 已经用过之后才修改」，
+    每次构建都报 warning（用户要求构建零 warning）。而 Directory.Build.props
+    在 Microsoft.Common.props 内部、BaseIntermediateOutputPath 取默认值之前
+    被导入，是官方文档指定的唯一合法设置位置。
+
+    为什么用 MSBuildProjectName 区分：文件级 C# 生成的项目名是
+    "build.cs"（build.cs.csproj），WPF 工程名是 "TuPigVNC.Wpf"。
+
+    为什么单独隔离：build.cmd -Clean 会删整个 tmp\build\。脚本自己的
+    build.dll 若在 tmp\build\managed\ 下，删的时候正在运行的 dll 被锁死，
+    报「Access to the path 'build.dll' is denied」。挪到 logs\cache\ 后
+    与 -Clean 完全解耦，也不写死任何本机绝对路径。
+  -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'build.cs'">
+    <BaseIntermediateOutputPath>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)logs\cache\build-temp\obj\build.cs\'))</BaseIntermediateOutputPath>
+    <BaseOutputPath>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)logs\cache\build-temp\bin\build.cs\'))</BaseOutputPath>
+  </PropertyGroup>
+
+  <!--
     版本号：唯一来源是 CMakeLists.txt 的 set(VERSION x.y.z)。
     这里的 fallback 只是防止直接构建 csproj 时得到 .NET 默认的 1.0.0——
     那会让"检查更新"永远认为有新版本。发布脚本会用 -p:Version= 覆盖。

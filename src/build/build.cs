@@ -1,14 +1,15 @@
-// 把本脚本自己的编译产物挪出 tmp\build\。
+// 本脚本自己的编译产物（build.dll）不落在 tmp\build\ 里。
 //
-// 为什么：仓库根的 Directory.Build.props 把 BaseOutputPath 设成了
-// tmp\build\managed\bin\$(MSBuildProjectName)\，这本来是为 WPF 工程服务
-// 的。但 dotnet run --file 也会继承它，于是在 tmp\build\managed\bin\
-// build.cs\ 下生成 build.dll。而 -Clean 要删整个 tmp\build\——删的时候
-// 正在运行的 build.dll 被锁死，报「Access to the path 'build.dll' is
-// denied」。用相对路径（相对本脚本所在的 src\build\）覆盖到 logs\build-temp\
-// 就完全解耦，同时不写死任何本机绝对路径。
-#:property BaseOutputPath=..\..\logs\build-temp\build\
-#:property BaseIntermediateOutputPath=..\..\logs\build-temp\obj\
+// 为什么：build.cmd -Clean 要删整个 tmp\build\，删的时候正在运行的
+// build.dll 被锁死，报「Access to the path 'build.dll' is denied」。
+//
+// 为什么不在这里用 `#:property BaseOutputPath=...` 覆盖：那属于
+// 「MSBuild 已经用完之后才修改」，MSBuild 每次都报 MSB3539 警告
+// （用户要求构建零 warning）。官方指定的唯一合法位置是
+// Directory.Build.props——它在 Microsoft.Common.props 内部、
+// BaseIntermediateOutputPath 取默认值之前被导入。
+// 实际设置在 Directory.Build.props 里，按 MSBuildProjectName == 'build.cs'
+// 精确匹配本脚本，不影响 WPF 工程。
 
 // TuPigVNC 一键构建脚本（.NET 10+ 文件级 C# 脚本）。
 //
@@ -293,6 +294,31 @@ static class Program
             "-S", ToCMakePath(Root),
             "-B", ToCMakePath(NativeBuildDir),
             "-A", "x64",
+            // 必须显式传这两个：它们是 CMake CACHE 变量，一旦写死就永不再看
+            // 新值。仓库目录改名（tool → third_party）后，旧 cache 里残留的
+            // G:/VNCView/tool/vcpkg/installed 会让 configure 继续去找
+            // 已不存在的目录，报「include could not find requested file」。
+            // 显式传值后路径永远跟着 vcpkgRoot 走，且变化会进下面的参数哈希
+            // → 触发强制重配。
+            //
+            // -U 必须配 -D 一起用：CACHE 变量「已有值」时 -D 不会覆盖它
+            // （CMake 只在变量未设时采用 -D 的值）。-U 先删掉旧 cache 项，
+            // -D 才生效。否则改过路径的机器上残留的错值会一直跟着。
+            "-UVCPKG_INSTALLED_DIR",
+            $"-DVCPKG_INSTALLED_DIR={ToCMakePath(Path.Combine(vcpkgRoot, "installed"))}",
+            "-UZ_VCPKG_ROOT_DIR",
+            $"-DZ_VCPKG_ROOT_DIR={ToCMakePath(vcpkgRoot)}",
+            // 工具链路径同样要 -U 先清。
+            //
+            // 为什么必须配：-U 在命令行解析期生效（先于工具链文件加载），
+            // 所以是安全的。而 CMAKE_TOOLCHAIN_FILE 一旦在 cache 里写死
+            // 旧路径（比如仓库整体从 G: 移到 D:），configure 就会去
+            // include 已不存在的工具链文件 → FATAL_ERROR，而且因为
+            // 生成 CMakeSystem.cmake 的 configure_file 排在它之后，
+            // 报错时永远到不了那一步 → 死锁（详见 K-93）。
+            // 路径前缀自愈只认「tool → third_party」这一种改名，
+            // 换盘符不在它的覆盖范围内，必须靠 -U 清掉重设。
+            "-UCMAKE_TOOLCHAIN_FILE",
             $"-DCMAKE_TOOLCHAIN_FILE={ToCMakePath(Path.Combine(vcpkgRoot, "scripts", "buildsystems", "vcpkg.cmake"))}",
             "-DVCPKG_TARGET_TRIPLET=x64-windows-static",
             "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
@@ -301,12 +327,15 @@ static class Program
             "-DENABLE_GNUTLS=OFF",
             // nettle 提供 DH(30) 认证（macOS 屏幕共享只给这一种）。
             "-DENABLE_NETTLE=ON",
-            // 不编 FLTK 查看器（BUILD_VIEWER）。产品是 WPF 前端 + 原生 Core，
-            // FLTK 那套 GUI 只有 src/vncviewer 里一堆没人链接的 .cxx，
-            // 编出来也不进发布目录、不进安装包。关掉省一半编译时间。
+            // 不编 FLTK 查看器。FLTK 那套 GUI 只有 src/vncviewer 里一堆没人
+            // 链接的 .cxx，编出来也不进发布目录、不进安装包。
             // 注意 src/vncviewer 不能整目录删：AudioOutput*.cxx 三个文件
             // 被 TuPigVNC.Core 复用（见该工程 CMakeLists）。
-            "-DBUILD_VIEWER=OFF",
+            //
+            // 这里不再传 -DBUILD_VIEWER=OFF：FLTK 查看器已于 2026-12-11
+            // 从 CMakeLists.txt 整体移除，变量已无人读取。CMake 见到
+            // 「手动指定但项目没用的变量」会报 unused-cli warning，
+            // 而构建要求零 warning。
             // 发布目录必须和 WpfPublish 的 --output 一致（PublishDir =
             // tmp/build/publish）。CMake 的默认值是 ${CMAKE_BINARY_DIR}/publish，
             // 即 tmp/build/native/publish——和实际发布位置差一个 native 层级。
@@ -320,6 +349,25 @@ static class Program
             // 否则改过路径的机器上残留的错值会一直跟着。
             "-UTUPIGVNC_PUBLISH_DIR",
             $"-DTUPIGVNC_PUBLISH_DIR={ToCMakePath(stage)}",
+            // 依赖库路径：必须每次都清掉 cache 里的旧查找结果，让
+            // find_library 重搜。
+            //
+            // 根因：vcpkg 工具链把 debug/lib 插到 CMAKE_PREFIX_PATH 最前面，
+            // find_library 会先命中 debug 版静态库。Debug 版静态库内嵌
+            // Debug CRT 依赖（LIBCMTD），链进 Release 产物（用 /MT 即 LIBCMT）
+            // 就报 LNK4098「默认库 LIBCMTD 与其他库的使用冲突」。
+            //
+            // FindNettle.cmake / FindGMP.cmake 已经显式优先 Release 目录，
+            // 但那只在「重新搜索」时才生效——find_library 的结果一旦写进
+            // CMakeCache.txt 就永不重搜。所以这里必须 -U 清掉旧值，
+            // 否则改了 Find 模块也不生效（cache 里仍锁着 debug 路径）。
+            //
+            // JPEG/ZLIB 不在此列：CMake 内置的 FindJPEG/FindZLIB 用
+            // JPEG_LIBRARY_RELEASE / ZLIB_LIBRARY_RELEASE 分开存 Debug 与
+            // Release，Release 构建本来就选对。
+            "-UNettle_LIBRARY",
+            "-UHogweed_LIBRARY",
+            "-UGMP_LIBRARY",
         };
 
         // 参数表哈希：换了编译器 / 依赖路径 / 构建类型等任何 -D 都算过期。
@@ -346,6 +394,107 @@ static class Program
                 content, @"^TUPIGVNC_PUBLISH_DIR:PATH=.*$", "TUPIGVNC_PUBLISH_DIR:PATH=",
                 System.Text.RegularExpressions.RegexOptions.Multiline);
             File.WriteAllText(cacheFile, content);
+        }
+
+        // 工具链路径漂移自愈。
+        //
+        // 现象：仓库目录改名（tool → third_party）后，构建目录里残留的
+        // CMakeFiles/<ver>/CMakeSystem.cmake 仍写着旧工具链路径：
+        //     include("G:/VNCView/tool/vcpkg/scripts/buildsystems/vcpkg.cmake")
+        //
+        // 为什么这是死锁、不是普通脏缓存：
+        //   1. configure 一开始就 include 这个文件（CMakeDetermineSystem.cmake
+        //      第 152 行），旧路径的 vcpkg.cmake 已不存在 → 直接 FATAL_ERROR；
+        //   2. 生成 CMakeSystem.cmake 的 configure_file 在第 231 行，
+        //      位于第 1 步之后 —— 报错时永远走不到；
+        //   3. 文件因此永远不会被刷新，下一次 configure 读到同样的旧内容，
+        //      再次同样失败。
+        // 所以「重跑一次就好」不成立，必须主动清掉陈旧产物。
+        //
+        // 判定方式：CMakeSystem.cmake 里 include 的工具链路径 ≠ 本次要用的
+        // 依赖查找结果的路径漂移。
+        //
+        // 两类生成物都写死了旧路径：
+        //   1. CMakeFiles/<ver>/CMakeSystem.cmake
+        //        include("G:/VNCView/tool/vcpkg/scripts/buildsystems/vcpkg.cmake")
+        //   2. CMakeCache.txt 里 13 个 find_path/find_library 的结果
+        //        （Pixman_INCLUDE_DIR、Nettle_LIBRARY、ZLIB_INCLUDE_DIR ...）
+        //        这些结果一旦写入 cache 就永不重搜。工具链目录改名后它们还
+        //        指着已不存在的旧路径，生成的 .vcxproj 把不存在的 include
+        //        路径传给编译器，报「无法打开包括文件 pixman.h」。
+        //
+        // 为什么第 1 项是死锁、不是普通脏缓存：
+        //   1. configure 一开始就 include 这个文件（CMakeDetermineSystem.cmake
+        //      第 152 行），旧路径的 vcpkg.cmake 已不存在 → 直接 FATAL_ERROR；
+        //   2. 生成 CMakeSystem.cmake 的 configure_file 在第 231 行，
+        //      位于第 1 步之后 —— 报错时永远走不到；
+        //   3. 文件因此永远不会被刷新，下一次 configure 读到同样的旧内容，
+        //      再次同样失败。
+        // 所以「重跑一次就好」不成立，必须主动打破这个循环。
+        //
+        // 修法：按前缀批量改写所有生成物里的旧路径，不删整个构建目录
+        // （那会丢掉几百 MB 编译产物全量重编，也是破坏性最大的做法）。
+        // 只改 CMake 自己生成的文本文件，不碰源码、不碰依赖、不碰用户数据。
+        //
+        // 为什么改写而不是 -U 清掉重搜：find_path 的 HINTS 里可能仍带旧
+        // 路径线索，且 13 个变量名分散在多个 Find 模块里，枚举维护成本高、
+        // 易漏。前缀替换一次到位，改完后路径依然指向真实存在的目录，
+        // 语义完全正确。
+        var oldToolPrefix = ToCMakePath(Path.Combine(Root, "tool"));
+        var newToolPrefix = ToCMakePath(ToolDir);
+        if (!string.Equals(oldToolPrefix, newToolPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var patchedFiles = 0;
+            var skippedFiles = new List<string>();
+            foreach (var staleFile in EnumerateGeneratedTextFiles(NativeBuildDir))
+            {
+                try
+                {
+                    // 必须按字节读写，不能用 ReadAllText/WriteAllText。
+                    // 理由：这些生成物的编码不统一——
+                    //   - *.vcxproj 是 UTF-8 带 BOM（ef bb bf）
+                    //   - *.tlog   是 UTF-16 LE（ff fe）
+                    // ReadAllText 会按 UTF-8 解码，UTF-16 的文件会被读成
+                    // 乱码；WriteAllText 再写回去就变成 UTF-8，编码被破坏。
+                    // MSBuild 的 TLogReader 按 UTF-16 读 tlog，编码一坏，
+                    // 增量编译跟踪就失效（要么全量重编，要么报解析错误）。
+                    //
+                    // 字节级替换对 UTF-8 和 UTF-16 LE 都安全：路径里的
+                    // ASCII 字符在两种编码下都是单字节，直接替换字节序列
+                    // 不动任何其它字节，也不碰 BOM。
+                    var bytes = File.ReadAllBytes(staleFile);
+                    if (!ContainsAscii(bytes, oldToolPrefix))
+                    {
+                        continue;
+                    }
+                    File.WriteAllBytes(staleFile, ReplaceAscii(bytes, oldToolPrefix, newToolPrefix));
+                    patchedFiles++;
+                }
+                catch (IOException ex)
+                {
+                    // 文件正被占用（编译中、杀毒软件扫描）——跳过，但要记下来。
+                    // 不记的话，用户看到的现象是「又死锁了」，根本不知道
+                    // 哪个文件没改成功，排查要再走一遍弯路。
+                    skippedFiles.Add($"{staleFile}（{ex.Message}）");
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    skippedFiles.Add($"{staleFile}（{ex.Message}）");
+                }
+            }
+            if (patchedFiles > 0)
+            {
+                Log($"=== 修正了 {patchedFiles} 个生成文件里的旧工具链路径 ===", ConsoleColor.Yellow);
+            }
+            if (skippedFiles.Count > 0)
+            {
+                Log($"=== 有 {skippedFiles.Count} 个生成文件改不了（被占用或无权限），"
+                    + "若接下来报「找不到工具链」就是这些文件 ===", ConsoleColor.Yellow);
+                foreach (var f in skippedFiles.Take(10))
+                {
+                    Log($"    {f}", ConsoleColor.DarkGray);
+                }
+            }
         }
 
         Log("=== 配置原生构建 ===", ConsoleColor.Cyan);
@@ -1236,6 +1385,123 @@ static class Program
         return match.Groups[1].Value;
     }
 
+    /// <summary>
+    /// 枚举构建目录里由 CMake / MSBuild 生成的文本文件。
+    ///
+    /// 范围：只扫 *.cmake、*.txt、*.vcxproj、*.props、*.targets、*.filters、
+    /// *.json、*.cache、*.log、*.yaml。刻意不扫 .obj/.lib/.dll/.exe 这些
+    /// 二进制——它们是编译产物，里面的路径是字符串常量，改写没有意义
+    /// （重新编译自然就对了），硬改反而可能弄坏二进制。
+    ///
+    /// 刻意不扫 *.tlog：那是 MSBuild 的增量编译跟踪文件（UTF-16 LE），
+    /// 里面记的是每个源文件「上次编译用的命令行」。改它没有收益
+    /// （重新编译就重新生成了），但如果编码处理不当会破坏增量跟踪，
+    /// 最坏情况是全量重编或解析报错。
+    ///
+    /// 扫描范围是 buildDir 全递归，按扩展名过滤。
+    /// </summary>
+    static IEnumerable<string> EnumerateGeneratedTextFiles(string buildDir)
+    {
+        if (!Directory.Exists(buildDir))
+        {
+            yield break;
+        }
+
+        var extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".cmake", ".txt", ".vcxproj", ".props", ".targets", ".filters",
+            ".json", ".cache", ".log", ".yaml", ".yml", ".sln", ".slnx",
+        };
+
+        IEnumerable<string> candidates;
+        try
+        {
+            candidates = Directory.EnumerateFiles(buildDir, "*", SearchOption.AllDirectories);
+        }
+        catch (IOException)
+        {
+            yield break;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            yield break;
+        }
+
+        foreach (var file in candidates)
+        {
+            if (!extensions.Contains(Path.GetExtension(file)))
+            {
+                continue;
+            }
+            yield return file;
+        }
+    }
+
+    /// <summary>字节序列里是否含有 ASCII 子串（大小写不敏感）。</summary>
+    static bool ContainsAscii(byte[] haystack, string needle)
+    {
+        return IndexOfAscii(haystack, needle) >= 0;
+    }
+
+    /// <summary>找 ASCII 子串的起始下标（大小写不敏感），找不到返回 -1。</summary>
+    static int IndexOfAscii(byte[] haystack, string needle)
+    {
+        var n = needle.Length;
+        if (n == 0 || haystack.Length < n)
+        {
+            return -1;
+        }
+        for (var i = 0; i <= haystack.Length - n; i++)
+        {
+            var matched = true;
+            for (var j = 0; j < n; j++)
+            {
+                var c = haystack[i + j];
+                if (c != (byte)char.ToLowerInvariant(needle[j]) &&
+                    c != (byte)char.ToUpperInvariant(needle[j]))
+                {
+                    matched = false;
+                    break;
+                }
+            }
+            if (matched)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// 字节级替换 ASCII 子串，保持文件其余字节（包括 BOM）原样。
+    ///
+    /// 为什么不用 File.ReadAllText/WriteAllText：那会按 UTF-8 解码再编码，
+    /// 把 UTF-16 的文件（*.tlog）毁掉、把 UTF-8 BOM 的文件（*.vcxproj）
+    /// 的 BOM 丢掉。字节级替换对两种编码都安全——路径里的 ASCII 字符
+    /// 在 UTF-8 和 UTF-16 LE 下都是单字节连续排列。
+    /// </summary>
+    static byte[] ReplaceAscii(byte[] data, string oldValue, string newValue)
+    {
+        var oldBytes = System.Text.Encoding.ASCII.GetBytes(oldValue);
+        var newBytes = System.Text.Encoding.ASCII.GetBytes(newValue);
+        using var output = new MemoryStream(data.Length + 64);
+        var index = 0;
+        while (index < data.Length)
+        {
+            var tail = data.AsSpan(index).ToArray();
+            var pos = IndexOfAscii(tail, oldValue);
+            if (pos < 0)
+            {
+                output.Write(tail, 0, tail.Length);
+                break;
+            }
+            output.Write(tail, 0, pos);
+            output.Write(newBytes, 0, newBytes.Length);
+            index += pos + oldBytes.Length;
+        }
+        return output.ToArray();
+    }
+
     /// <summary>从 CMakeCache.txt 读一个 PATH 类型的 cache 项。</summary>
     static string? ReadCacheEntry(string cacheFile, string key)
     {
@@ -1284,6 +1550,10 @@ sealed class BuildEnvironment : IDisposable
     public static BuildEnvironment Apply(string root, string toolDir)
     {
         var env = new BuildEnvironment();
+        // 缓存统一落 logs\cache\<依赖名>\：依赖本体在 third_party\，
+        // 缓存（可重建的中间物）不进版本库、也不散在 tmp\ 或 third_party\ 里。
+        var cacheRoot = Path.Combine(root, "logs", "cache");
+        Directory.CreateDirectory(cacheRoot);
         var envVars = new Dictionary<string, string>
         {
             // PATH 只放仓库内工具 + MSVC 工具链（由 vcvars 提供）。
@@ -1302,12 +1572,12 @@ sealed class BuildEnvironment : IDisposable
             ["DOTNET_MULTILEVEL_LOOKUP"] = "0",
             ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
             ["DOTNET_NOLOGO"] = "1",
-            ["DOTNET_CLI_HOME"] = Path.Combine(root, "tmp", "dotnet", "cli-home"),
+            ["DOTNET_CLI_HOME"] = Path.Combine(cacheRoot, "dotnet", "cli-home"),
 
-            // NuGet 缓存全部落到 tmp
-            ["NUGET_PACKAGES"] = Path.Combine(root, "tmp", "nuget", "packages"),
-            ["NUGET_HTTP_CACHE_PATH"] = Path.Combine(root, "tmp", "nuget", "http-cache"),
-            ["NUGET_PLUGINS_CACHE_PATH"] = Path.Combine(root, "tmp", "nuget", "plugins-cache"),
+            // NuGet 缓存全部落到 logs\cache\nuget
+            ["NUGET_PACKAGES"] = Path.Combine(cacheRoot, "nuget", "packages"),
+            ["NUGET_HTTP_CACHE_PATH"] = Path.Combine(cacheRoot, "nuget", "http-cache"),
+            ["NUGET_PLUGINS_CACHE_PATH"] = Path.Combine(cacheRoot, "nuget", "plugins-cache"),
 
             // 注意：TEMP/TMP 不在这里设。dotnet run --file 会在 Main 之前
             // 把本脚本编译进 %TEMP%\dotnet\runfile\，而 -Clean 要删

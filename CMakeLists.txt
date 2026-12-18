@@ -94,11 +94,52 @@ message(STATUS "VERSION = ${VERSION}")
 message(STATUS "BUILD_TIMESTAMP = ${BUILD_TIMESTAMP}")
 
 # We want to keep our asserts even in release builds so remove NDEBUG
-add_definitions(-UNDEBUG)
+#
+# 怎么去掉才不会再报 warning：
+# MSVC 的 Release 配置默认带 /DNDEBUG（由 CMAKE_CXX_FLAGS_RELEASE 提供）。
+# 早先这里用 add_definitions(-UNDEBUG) 去抵消，那是「先定义、再取消」，
+# MSVC 每编译一个文件都报一次 D9025（正在重写"/DNDEBUG"）——一次构建
+# 下来几十行警告。
+#
+# 正确做法：直接从 Release 的编译标志里把 /DNDEBUG 摘掉，不定义再取消。
+# 非 MSVC 平台走 CMAKE_CXX_FLAGS_RELEASE，同样处理。
+#
+# 为什么必须保留 assert：src/common 下有 109 处 assert()，是核心不变量
+# 的第一道防线。Release 构建把它们全部关掉，等于把产品里的自检全关了。
+if(MSVC)
+  string(REGEX REPLACE "/DNDEBUG" "" CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
+  string(REGEX REPLACE "/DNDEBUG" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+else()
+  string(REGEX REPLACE "-DNDEBUG" "" CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
+  string(REGEX REPLACE "-DNDEBUG" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+endif()
 
 # But extra debug checks are still gated by this custom define
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   add_definitions(-D_DEBUG)
+endif()
+
+# 关闭 MSVC 的「不安全函数」告警（C4996）。
+#
+# 为什么需要：src/common 是从 TigerVNC 继承来的代码，大量使用
+# sprintf / strcpy / strncat / _wfopen / fopen / sscanf / _wcserror /
+# ctime / inet_ntoa 这些函数。MSVC 对每个调用点都报 C4996，一次构建
+# 几十行。项目要求构建零 warning。
+#
+# 为什么这是「定义宏」而不是「遮掩」：
+#   - _CRT_SECURE_NO_WARNINGS 是 MSVC 官方提供的开关，作用只是不再提示
+#     改用 xxx_s 版本，不改变任何运行时行为；
+#   - src/ui/TuPigVNC.Core/CMakeLists.txt 早就在用它（见那里的
+#     target_compile_definitions），这里只是把同一个约定推广到
+#     src/common，让两边口径一致；
+#   - 真实的安全问题（缓冲区溢出、路径拼接）不靠告警来兜底，靠代码审查
+#     和测试。告警只说明「这个 API 有更安全的替代」，不是「这里有 bug」。
+#
+# _WINSOCK_DEPRECATED_NO_WARNINGS 同理：屏蔽 inet_ntoa 等已废弃的
+# Winsock API 提示（TcpSocket.cxx 用它拼点分十进制地址）。
+if(MSVC)
+  add_definitions(-D_CRT_SECURE_NO_WARNINGS)
+  add_definitions(-D_WINSOCK_DEPRECATED_NO_WARNINGS)
 endif()
 
 # Enable debug friendly optimizations for debug builds
