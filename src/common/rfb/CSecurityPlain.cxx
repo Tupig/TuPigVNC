@@ -38,8 +38,13 @@ bool CSecurityPlain::processMsg()
   cc->getUserPasswd(&username, &password);
 
   // 返回给服务端的响应
-  os->writeU32(username.size());
-  os->writeU32(password.size());
+  //
+  // 长度字段在协议里是 uint32。用户名/密码超过 4 GiB 不现实，但窄化
+  // 会静默截断成错误长度，让服务端按错误边界解析——这里明确拒绝。
+  if (username.size() > 0xFFFFFFFFu || password.size() > 0xFFFFFFFFu)
+    throw std::runtime_error("用户名或密码过长，无法发送");
+  os->writeU32(static_cast<uint32_t>(username.size()));
+  os->writeU32(static_cast<uint32_t>(password.size()));
   os->writeBytes((const uint8_t*)username.data(), username.size());
   os->writeBytes((const uint8_t*)password.data(), password.size());
   os->flush();

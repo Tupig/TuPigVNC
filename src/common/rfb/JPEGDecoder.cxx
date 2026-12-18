@@ -25,6 +25,10 @@
 
 #include <assert.h>
 
+#include <limits>
+#include <stdexcept>
+
+#include <core/i18n.h>
 #include <core/string.h>
 
 #include <rdr/InStream.h>
@@ -240,6 +244,11 @@ void JPEGDecoder::decodeRect(const core::Rect& r, const uint8_t* buffer,
   JpegDecompressor jd;
 
   buf = pb->getBufferRW(r, &stride);
-  jd.decompress(buffer, buflen, buf, stride, r, pb->getPF());
+  // decompress 的长度参数是 int。JPEG 数据长度理论上可以很大（远端
+  // 传过来的），窄化会截断成错误的长度，导致解码出错误的图像或者
+  // 越界读——这里明确拒绝超限的情况。
+  if (buflen > static_cast<size_t>(std::numeric_limits<int>::max()))
+    throw std::runtime_error(_("JPEG 数据过大，无法解码"));
+  jd.decompress(buffer, static_cast<int>(buflen), buf, stride, r, pb->getPF());
   pb->commitBufferRW(r);
 }

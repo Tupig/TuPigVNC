@@ -24,6 +24,8 @@
 #ifndef __RFB_PIXEL_BUFFER_H__
 #define __RFB_PIXEL_BUFFER_H__
 
+#include <cstddef>
+
 #include <core/Rect.h>
 
 #include <rfb/PixelFormat.h>
@@ -184,7 +186,12 @@ namespace rfb {
 
   private:
     uint8_t* data_; // Mirrors FullFramePixelBuffer::data
-    unsigned long datasize;
+    // 缓冲区字节数。用 size_t（64 位）而不是 unsigned long——
+    // Windows 上 unsigned long 只有 32 位，而缓冲区上限是
+    // maxPixelBufferWidth * maxPixelBufferHeight * 4 = 16384²×4 = 1 GiB，
+    // 虽然装得下，但边界太近；size_t 与分配用的 new uint8_t[wanted]
+    // 里的 uint64_t wanted 类型一致，也免掉一次收窄。
+    size_t datasize;
   };
 
 };

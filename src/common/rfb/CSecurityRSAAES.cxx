@@ -218,7 +218,10 @@ bool CSecurityRSAAES::readPublicKey()
 
 void CSecurityRSAAES::verifyServer()
 {
-  rdr::MemOutStream key(4 + serverKey.size * 2);
+  // serverKey.size 是 size_t，MemOutStream 的长度参数是 int。
+  // 上游 readPublicKey 已用 MaxKeyLength(8192 位 = 1024 字节) 限死，
+  // 这里的长度必然在 int 范围内；显式转换只是让类型边界清楚。
+  rdr::MemOutStream key(static_cast<int>(4 + serverKey.size * 2));
 
   uint8_t f[SHA1_DIGEST_SIZE];
   struct sha1_ctx ctx;
@@ -269,7 +272,11 @@ void CSecurityRSAAES::writeRandom()
   std::vector<uint8_t> buffer(serverKey.size);
   nettle_mpz_get_str_256(buffer.size(), buffer.data(), x);
   mpz_clear(x);
-  os->writeU16(buffer.size());
+  // 长度字段在协议里是 uint16。serverKey.size 由 MaxKeyLength 限死
+  // （最多 1024 字节），必然在范围内；显式转换让类型边界清楚。
+  if (buffer.size() > 0xFFFFu)
+    throw std::runtime_error(_("加密数据过长，无法发送"));
+  os->writeU16(static_cast<uint16_t>(buffer.size()));
   os->writeBytes(buffer.data(), buffer.size());
   os->flush();
 }
@@ -513,7 +520,7 @@ void CSecurityRSAAES::writeCredentials()
   if (subtype == secTypeRA2UserPass) {
     if (username.size() > 255)
       throw std::length_error("Username is too long");
-    raos->writeU8(username.size());
+    raos->writeU8(static_cast<uint8_t>(username.size()));
     raos->writeBytes((const uint8_t*)username.data(), username.size());
   } else {
     raos->writeU8(0);
@@ -521,7 +528,7 @@ void CSecurityRSAAES::writeCredentials()
 
   if (password.size() > 255)
     throw std::length_error("Password is too long");
-  raos->writeU8(password.size());
+  raos->writeU8(static_cast<uint8_t>(password.size()));
   raos->writeBytes((const uint8_t*)password.data(), password.size());
   raos->flush();
 }

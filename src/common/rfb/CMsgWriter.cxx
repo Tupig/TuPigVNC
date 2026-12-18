@@ -69,7 +69,11 @@ void CMsgWriter::writeSetEncodings(const std::list<uint32_t> encodings)
 {
   startMsg(msgTypeSetEncodings);
   os->pad(1);
-  os->writeU16(encodings.size());
+  // 编码列表长度写进协议头的是 uint16。列表长度超过 65535 会被截断，
+  // 那样服务端只认得前 65535 个编码，行为静默出错——所以这里显式检查。
+  if (encodings.size() > 0xFFFF)
+    throw std::invalid_argument("Too many encodings for SetEncodings message");
+  os->writeU16(static_cast<uint16_t>(encodings.size()));
   for (uint32_t encoding : encodings)
     os->writeU32(encoding);
   endMsg();
@@ -224,7 +228,9 @@ void CMsgWriter::writePointerEvent(const core::Point& pos,
      * message.
     */
     buttonMask &= 0x7f;
-    os->writeU8(buttonMask);
+    // buttonMask 是 uint16_t，& 0x7f 之后必然落在 0..127，转 uint8_t
+    // 不会丢位。
+    os->writeU8(static_cast<uint8_t>(buttonMask));
     os->writeU16(p.x);
     os->writeU16(p.y);
   }
@@ -253,7 +259,13 @@ void CMsgWriter::writeClientCutText(const char* str)
 
   startMsg(msgTypeClientCutText);
   os->pad(3);
-  os->writeU32(payload.size());
+  // 长度字段是 uint32。剪贴板内容理论上可以很大（走的是「先协商长度、
+  // 再分块发送」的 Extended Clipboard 协议），但 ClientCutText 这条
+  // 老协议一次发完，截断会导致服务端只拿到一半内容——静默的数据损坏。
+  // 超过上限直接报错，让调用方走分块路径。
+  if (payload.size() > 0xFFFFFFFFu)
+    throw std::invalid_argument("Clipboard payload too large for ClientCutText");
+  os->writeU32(static_cast<uint32_t>(payload.size()));
   os->writeBytes((const uint8_t*)payload.data(), payload.size());
   endMsg();
 }
@@ -274,7 +286,10 @@ void CMsgWriter::writeClipboardCaps(uint32_t caps,
 
   startMsg(msgTypeClientCutText);
   os->pad(3);
-  os->writeS32(-(4 + 4 * count));
+  // Extended Clipboard 约定：负的长度表示「这是一条控制消息，不是正文」。
+  // 这里必须用有符号算，不能写 -(4 + 4 * count)——count 是 size_t，
+  // 无符号取负在 C++ 里结果仍是无符号（C4146），写进协议会是天文数字。
+  os->writeS32(-static_cast<int32_t>(4 + 4 * count));
 
   os->writeU32(caps | clipboardCaps);
 
@@ -341,7 +356,11 @@ void CMsgWriter::writeClipboardProvide(uint32_t flags,
   for (i = 0;i < 16;i++) {
     if (!(flags & (1 << i)))
       continue;
-    zos.writeU32(lengths[count]);
+    // lengths 是 size_t，协议里写的是 uint32。截断会导致服务端按错误长度
+    // 解压，数据损坏——所以先查上限。
+    if (lengths[count] > 0xFFFFFFFFu)
+      throw std::invalid_argument("Clipboard chunk too large for Provide message");
+    zos.writeU32(static_cast<uint32_t>(lengths[count]));
     zos.writeBytes(data[count], lengths[count]);
     count++;
   }
@@ -350,7 +369,8 @@ void CMsgWriter::writeClipboardProvide(uint32_t flags,
 
   startMsg(msgTypeClientCutText);
   os->pad(3);
-  os->writeS32(-(4 + mos.length()));
+  // 同上：负长度约定必须用有符号算（mos.length() 是 size_t）。
+  os->writeS32(-static_cast<int32_t>(4 + mos.length()));
   os->writeU32(flags | clipboardProvide);
   os->writeBytes(mos.data(), mos.length());
   endMsg();
