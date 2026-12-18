@@ -43,6 +43,31 @@
   </PropertyGroup>
 
   <!--
+    NuGet 配置的位置：src\build\NuGet.Config（不放在仓库根）。
+
+    为什么用 RestoreConfigFile 指定，而不是放在仓库根等 NuGet 自动发现：
+    NuGet 从**工程目录**向上逐级找 nuget.config / NuGet.Config，不会往兄弟
+    目录找。WPF 工程在 src\ui\TuPigVNC.Wpf\，向上是 src\ui\ → src\ → 根，
+    无论 NuGet.Config 放在 src\build\ 还是根，都**不在这条搜索路径上**——
+    放在根目录只是恰好命中（NuGet 会一直搜到仓库根）。
+    放在 src\build\ 时必须显式指定，否则别人 clone 后在 IDE 里打开工程，
+    restore 会走 nuget.org（要联网），而不是仓库自带的 third_party\nuget
+    离线包——违背「克隆下来直接用、不用装依赖」。
+
+    RestoreConfigFile 由 MSBuild 读取，对所有工程生效（包括 IDE 里
+    打开的工程），所以这是「配置放 src\build\ 但仍能被自动发现」的做法。
+
+    绝对路径由 MSBuildThisFileDirectory 拼出，不依赖当前工作目录。
+
+    2026-12-18 实测（干净 clone）：restore 日志显示
+      使用的 NuGet 配置文件: <clone>\src\build\NuGet.Config
+    四个运行时包全部从 <clone>\third_party\nuget 离线安装，无一走 nuget.org。
+  -->
+  <PropertyGroup>
+    <RestoreConfigFile>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)src\build\NuGet.Config'))</RestoreConfigFile>
+  </PropertyGroup>
+
+  <!--
     文件级 C# 脚本（src/build/build.cs）单独输出到 logs\cache\build-temp\。
 
     为什么必须在 Directory.Build.props 里设，不能在 build.cs 顶部用

@@ -598,7 +598,9 @@ static class Program
             "-p:Platform=x64",
             $"-p:Version={buildVersion}",
             $"-p:TupigVncBuildDir={NativeBuildDir}",
-            $"-p:RestoreConfigFile={Path.Combine(Root, "src", "build", "NuGet.Config")}",
+            // RestoreConfigFile 不在这里传：Directory.Build.props 里已经全局
+            // 指定了 src\build\NuGet.Config（这样别人 clone 后在 IDE 里打开
+            // 工程也走同一个离线源）。两处都传容易不一致。
             "--output", stage,
         ], "dotnet publish 失败");
 
