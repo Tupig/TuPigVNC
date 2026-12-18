@@ -7,6 +7,46 @@
 
 ---
 
+## [未发布]
+
+> 本段只记录 **v1.1.59 之后、尚未发布**的改动（2026-12-18 工作区，多数尚未提交）。
+
+### 新增
+
+- **安装清单自动化与旧文件清理**（#27 #29 #50~#55）：安装载荷改为清单驱动，发版前校验安装目录与清单一致；清理逻辑硬性拒绝用户数据路径。
+- **运行库分层**（#34）：发布布局重排为 `bin/` + `runtime/` + `lib/` 三层，原生运行库（coreclr、hostfxr 等）移入 `runtime/`。
+- **共享组件可选安装**（#33）：本机共享组件（TuPigVNCServer）改为可勾选任务，不装时程序明确提示缺少被控端。
+- **自动更新实测选最快线路**（#42）：下载前实测各线路延迟，自动选最快；失败回退直连。
+
+### 修复
+
+- **图片剪贴板四项修复**（#35~#38）：纯图发送与回环判据、图片发送不再无超时阻塞事件循环、只声明文本格式时也请求正文、promises 阶段按格式列表判定。
+- **更新失败留证据**（#28 #44 #56）：等待与失败判定改 fail-closed；安装日志落盘（`/LOG`）；安装包失败时保留现场不再静默清理。
+- **剪贴板发送端 64 MiB 上限**（#45）：与接收端对齐，超限明确拒绝而非无界发送。
+
+### 变更
+
+- **工具目录改名**（#32）：`tool/` → `third_party/`（25,017 文件纯改名，历史保留）。
+
+---
+
+## [1.1.17 - 1.1.59] - 2026-12-10 ~ 2026-12-18
+
+本区间共 43 个发布版本，逐版本条目**未在本文件记录**。
+变更明细见 [GitHub Releases](https://github.com/Tupig/TuPigVNC/releases)
+与 [提交历史](https://github.com/Tupig/TuPigVNC/commits/main)。
+
+本区间的主要变化（据提交历史**归纳**，非逐条记录）：
+
+- **Apple / macOS 剪贴板互通**：flavour 包修正为单层计数、真机双向文字打通（`649903703`）；图片剪贴板纯图发送与回环判据（`13961d7d0`）；只声明文本格式时也请求正文（`1fd11fd90`）；剪贴板重复写入与交替复制误拦截（`aa388fb7d`）。
+- **自动更新链路加固**：等待与失败判定 fail-closed（`dc2aac129`）；更新失败留下证据不再猜权限（`a40894938`）；提权、安装日志与日志文件名大小写修正（`e4ae8345d`）。
+- **安装与发版工程化**：安装清单自动化与旧文件清理改清单驱动（`6623c5e39`）；发版前校验安装目录与载荷清单一致（`f0f615071`）。
+- **隐私与诊断**：崩溃摘要脱敏，只本地生成不自动上传（`30520fdeb`）；剪贴板诊断记录服务器通告能力（`95ccaad43`）；帧处理三段耗时打点（`dddb72e80`）。
+- **协议与交互修复**：用户取消连接不再报成网络错误（`a326e5bc6`）等 33 项 fix。
+- **工程化与文档**：开发铁律文档化（`5e132965f`）；rfb/platform 英文技术注释翻中文（`a3e2d8428`、`171ea8cb5`）；CodeQL 改每日定时不再挡发版（`d6c01115d`）。
+
+---
+
 ## [1.1.16] - 2026-12-10
 
 ### 修复
@@ -36,15 +76,14 @@
 ### 修复
 
 - **记录页留白**：去掉分页器下方多余空白，右栏间距收紧。
-- **剪贴板**：防止断开/切换会话时误清本机剪贴板内容，加严安装发布验证。
-- **SSH 隧道**：隧道地址改用单冒号格式，修复端口大于 59635 时连不上的问题。
-- **CI 警告**：清掉全部 13 条警告，MSB3539 根因修复。
 - **快捷键配置**：修饰键存进配置后读不回来，设了等于没设。
 
 ### 变更
 
 - **测试移出产品仓库**：本仓库是正式环境，不含任何测试源码、测试接线与冒烟脚本。构建、CI、文档全部摘净测试相关内容。
 - **文档归纳**：重写构建指南、补版本日志、给历史快照加时效声明。
+
+> 注：剪贴板误清、SSH 隧道单冒号、CI 13 条警告三项修复首见于 [1.1.11]（2026-12-09），此处不再重复记录。
 
 ---
 
@@ -110,29 +149,6 @@
 
 ---
 
-## [未发布]
-
-### 修复
-
-- **CI 脚本注入**：`msvc.yml` 把提交信息直接内插进 PowerShell 脚本，提交信息中的引号会破坏脚本语法，且可被用于执行任意命令。改为通过环境变量传递。
-- **MSVC 构建失败**：阶段 1 目录重构把 `contrib/` 移到 `src/contrib/` 后，`CMakeLists.txt` 的 include 路径未同步更新，导致 `msvc_compat.h` 找不到。
-- **静态 CRT 冲突**：`cmake_minimum_required(VERSION 3.10)` 使 CMP0091 保持 OLD，`CMAKE_MSVC_RUNTIME_LIBRARY` 被静默忽略，代码按 `/MD` 编译而静态 gtest 是 `/MT`，链接报 `LNK2038`。升级到 3.21。
-- **目录重构遗留**：`shift_lock.xpm` 的 `static char *`（C++20 报 C2440）、`gesturehandler.cxx` 与 `AuthDialog.cxx` 的相对 include 路径、`vncconfig`/`winvnc`/`wm_hooks` 的 `${CMAKE_BINARY_DIR}/win` 全部指向重构前的位置。
-- **Windows 日志丢失**：`mkdir_p` 只识别 `/` 分隔符，而 winvnc 传入纯反斜杠路径，多级目录创建失败且错误被静默丢弃。Windows 分支改用 `std::filesystem`。
-- **中文乱码**：MSVC 缺少 `/utf-8` 编译选项，Inno Setup 脚本缺少 UTF-8 BOM。
-- **翻译格式符**：3 处 POSIX 位置参数（`%1$d`）、1 处多余格式符，会触发未定义行为。
-- **CodeQL**：Action 从 v3 升级到 v4（v3 将于 2026 年 12 月停止服务）。
-
-### 变更
-
-- **消除重复代码**：`PlatformWin32.cxx` 与 `UpdateCheckerWin32.cxx` 各自的 UTF-8 与 UTF-16 转换函数、可执行路径获取合并为 `core::widen` / `core::narrow` 与 `getPlatform().executablePath()`。
-- **注册表路径常量**：`parameters.cxx` 中 4 处硬编码的 `Software\TuPigVNC\vncviewer` 提取为具名常量。
-- **vcpkg 缓存键**：改用显式 `VCPKG_CACHE_VERSION`，避免每次调整工作流都重装依赖。
-- **代码风格**：新增 `.clang-format`，新增文件统一为 2 空格缩进、指针靠类型。
-- **社区配置**：新增 PR 模板。
-
----
-
 ## [0.0.1] - 2026-11-25
 
 首个正式版本。基于 TigerVNC 1.16 代码库进行品牌化与现代化改造。
@@ -175,7 +191,12 @@
 
 ---
 
-[unreleased]: https://github.com/TuPig/TuPigVNC/compare/v1.1.11...HEAD
+[unreleased]: https://github.com/TuPig/TuPigVNC/compare/v1.1.59...HEAD
+[1.1.17 - 1.1.59]: https://github.com/TuPig/TuPigVNC/releases
+[1.1.16]: https://github.com/TuPig/TuPigVNC/releases/tag/v1.1.16
+[1.1.15]: https://github.com/TuPig/TuPigVNC/releases/tag/v1.1.15
+[1.1.14]: https://github.com/TuPig/TuPigVNC/releases/tag/v1.1.14
+[1.1.13]: https://github.com/TuPig/TuPigVNC/releases/tag/v1.1.13
 [1.1.11]: https://github.com/TuPig/TuPigVNC/releases/tag/v1.1.11
 [1.1.10]: https://github.com/TuPig/TuPigVNC/releases/tag/v1.1.10
 [1.1.5]: https://github.com/TuPig/TuPigVNC/releases/tag/v1.1.5
