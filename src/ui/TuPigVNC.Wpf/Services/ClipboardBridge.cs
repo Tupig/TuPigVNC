@@ -70,8 +70,12 @@ internal sealed class ClipboardBridge : IDisposable
     /// <summary>
     /// 剪贴板同步状态报告（活 2，UI 状态栏消费）。
     /// 措辞纪律：只陈述观察（「未收到」「已发出」），不说「不支持」。
+    ///
+    /// 2026-12-18 删除：这里原来是个 event Action&lt;string&gt; ClipboardStatusReport，
+    /// 但全项目没有任何订阅者、也没有任何触发点——实际的状态报告走的是
+    /// UnsupportedLocalContent 委托（见 ReportUnsupportedLocalContent）。
+    /// 留着它只会让编译器报 CS0067（事件从未使用）。
     /// </summary>
-    internal event Action<string>? ClipboardStatusReport;
     // Dispose 在 UI 线程写，OnRemoteAnnounce/OnRemoteRequest 在网络线程读。
     // volatile 保证读到最新值，省得最坏情况下多投递一次 BeginInvoke
     // （lambda 里还会再查一次，不会出错，但严格说是 data race）。

@@ -96,7 +96,11 @@ public partial class SftpDialog : Window
     private async Task<bool> ShowTrustAsync(string fingerprint, CancellationToken token)
     {
         var response = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Dispatcher.InvokeAsync(() =>
+        // _ = 明确表达「投递到 UI 线程就不管了」的意图。
+        // 这里本来就该 fire-and-forget：等的是 response.Task（用户点确认），
+        // 不是等 UI 线程执行完这段 lambda。写成 await 反而会多一次无谓的
+        // 状态机跳转，也不该因为 lambda 抛异常而影响等待流程。
+        _ = Dispatcher.InvokeAsync(() =>
         {
             if (token.IsCancellationRequested) { response.TrySetResult(false); return; }
             _trust?.TrySetResult(false);
@@ -121,7 +125,8 @@ public partial class SftpDialog : Window
             // 无论怎么结束（用户点了继续/取消、还是外面取消了 token），
             // 都要把确认区收掉并摘掉等待——否则取消后面板还挂在界面上，
             // 用户会看到一个已经失效的「继续」按钮（审查发现）。
-            Dispatcher.InvokeAsync(() =>
+            // 收尾投递到 UI 线程，同样 fire-and-forget（见上面说明）。
+            _ = Dispatcher.InvokeAsync(() =>
             {
                 TrustPanel.Visibility = Visibility.Collapsed;
                 if (ReferenceEquals(_trust, response)) _trust = null;
