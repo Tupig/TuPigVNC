@@ -1147,19 +1147,38 @@ void CConnection::handleAudioData(const uint8_t* /*data*/,
 
 void CConnection::requestClipboard()
 {
+  /* 不变量（#45，可判定）：请求剪贴板内容时，**必须真的去取**，不能拿旧缓存顶替。
+
+     改前的顺序是「缓存命中 → 直接返回」，于是 Mac 主动报告剪贴板变了以后，
+     我们反复把**上一次**的内容回给界面，永远拿不到新的。真机日志证据
+     （logs/mac-probe/core-log.txt）：
+       [30] Apple 对端报告剪贴板变更，请求格式列表
+       [100] requestClipboard: 用已缓存的远端内容     ← 拿旧缓存顶替
+     Mac 明明发来了 1229163 / 524651 字节的新内容，我们却没取。
+
+     正确顺序：
+       ① Apple 对端 → 走私有 pasteboard 通道取正文（buildFetchPasteboard）
+       ② 传统服务器且已缓存 → 用缓存（传统 RFB 只有 ServerCutText 主动发，
+          没有「请求」消息，缓存是唯一来源）
+       ③ 传统服务器未缓存 → 按服务器通告的能力发请求 */
+  if (isExtensionClipboardSuppressed()) {
+    /* Apple 对端：禁止一切扩展消息（实测断连），但私有通道可用。
+       通道未激活时不能发私有消息——此时无路可走，只能等对端再通知。 */
+    ++diagAppleGuardBlockedCount;
+    if (appleChannel_.maySendAppleMessage()) {
+      vlog.debug("requestClipboard: Apple 通道取正文");
+      writer()->writeAppleMessage(applePasteboard::buildFetchPasteboard(false));
+    } else {
+      vlog.debug("requestClipboard: Apple 通道未激活，等对端再次通知");
+    }
+    return;
+  }
+
   /* 排查剪贴板不同步时看这条：flags=0 表示服务器没通告任何扩展
      剪贴板能力，此时不会发请求，只能等服务端主动发传统 CutText。 */
   if (hasRemoteClipboard) {
     vlog.debug("requestClipboard: 用已缓存的远端内容");
     handleClipboardData(serverClipboard.c_str());
-    return;
-  }
-
-  /* Apple 对端禁止一切扩展消息（实测断连，见 isExtensionClipboardSuppressed）。
-     等待标准 ServerCutText 即可——不声称 Mac 一定支持，只是不发断连消息。 */
-  if (isExtensionClipboardSuppressed()) {
-    ++diagAppleGuardBlockedCount;
-    vlog.debug("requestClipboard: Apple 对端不发扩展 ClipboardRequest，等标准 ServerCutText");
     return;
   }
 
