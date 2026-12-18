@@ -294,9 +294,26 @@ jobs:
           if (-not $install.WaitForExit(120000) -or $install.ExitCode -ne 0) {
             throw '候选安装包未能在限定时间内成功安装'
           }
-          foreach ($name in 'TuPigVNC.exe', 'DirectWriteForwarder.dll', 'TuPigVNCCore.dll') {
-            if (-not (Test-Path -LiteralPath (Join-Path $target "bin/$name") -PathType Leaf)) {
-              throw "安装后缺少 bin/$name"
+          # 安装后的关键文件必须就位。路径要与实际布局一致：
+          #   - TuPigVNC.exe / TuPigVNCCore.dll → bin\ 根下（产品文件）
+          #   - DirectWriteForwarder.dll        → bin\runtime\（原生运行库）
+          #
+          # 2026-12-18 修正：这里原来检查 bin\DirectWriteForwarder.dll，
+          # 但 5d6283b2c「运行库分层到 runtime」已经把原生库挪进 runtime\，
+          # Inno 脚本也相应装到 {app}\bin\runtime\，只有这条检查没跟着改，
+          # 于是 CI 从那次提交起必然失败（报「安装后缺少
+          # bin/DirectWriteForwarder.dll」）。
+          #
+          # 判断依据：deps.json 里它的键是 runtime/DirectWriteForwarder.dll，
+          # 基准是 exe 同级目录 → 实际路径就是 bin\runtime\。
+          $required = @(
+            'bin/TuPigVNC.exe',
+            'bin/TuPigVNCCore.dll',
+            'bin/runtime/DirectWriteForwarder.dll'
+          )
+          foreach ($rel in $required) {
+            if (-not (Test-Path -LiteralPath (Join-Path $target $rel) -PathType Leaf)) {
+              throw "安装后缺少 $rel"
             }
           }
           # 安装目录不变量：装完的产品文件必须与安装载荷清单逐项一致——
