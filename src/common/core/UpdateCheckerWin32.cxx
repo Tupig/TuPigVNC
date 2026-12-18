@@ -771,6 +771,21 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
      下载与 SHA-256 校验逻辑不变。 */
   std::string batchPath = tempDir + "\\TuPigVNC-update.cmd";
   DWORD selfPid = GetCurrentProcessId();
+
+  /* 安装日志目录：安装根目录下的 logs\（和运行日志同处）。
+     exePath 形如 <app>\bin\TuPigVNC.exe，取两级父目录即安装根。 */
+  std::string appLogDir;
+  {
+    const size_t binPos = exePath.find_last_of("\\/");
+    if (binPos != std::string::npos) {
+      const std::string binDir = exePath.substr(0, binPos);
+      const size_t appPos = binDir.find_last_of("\\/");
+      if (appPos != std::string::npos)
+        appLogDir = binDir.substr(0, appPos) + "\\logs";
+    }
+    if (appLogDir.empty())
+      appLogDir = tempDir;   /* 兜底：至少别让命令行参数变成空串 */
+  }
   std::string script;
   script += "@echo off\r\n";
   /* 脚本以 UTF-8 写入，先切到 65001 代码页，中文路径才不会被 cmd 打乱 */
@@ -794,9 +809,21 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   script += "if not errorlevel 0 goto cleanup\r\n";
   /* 确认退出后的短暂缓冲，再移交安装器。 */
   script += "ping 127.0.0.1 -n 2 >nul\r\n";
-  /* 静默安装。 */
+  /* 日志目录可能还不存在（全新安装时 logs 由安装器创建），先建出来，
+     否则 /LOG 写不进去，等于白加。失败不影响安装。 */
+  script += "if not exist \"" + appLogDir + "\" mkdir \"" + appLogDir + "\" 2>nul\r\n";
+  /* 静默安装。
+
+     /CLOSEAPPLICATIONS：安装器自动关掉占用文件的旧程序（脚本已经等本进程
+     退出了，但被控端 TuPigVNCServer.exe 可能还在跑）。不带这个参数时，
+     文件被占用会让静默安装失败，而用户看不到任何提示。
+
+     /LOG：把安装过程写进安装目录的 logs\install.log。**这条必须带**——
+     1.1.49 及更早版本的注释里写着「/LOG 记安装日志」，实际命令行并没有，
+     结果用户升级失败时我们手上一条证据都没有，只能靠猜（#56）。 */
   script += "\"" + installer +
-            "\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-\r\n";
+            "\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS "
+            "/LOG=\"" + appLogDir + "\\\\install.log\" /SP-\r\n";
   /* #28：安装器退出码精确为 0 才继续（动态两行，拦正非零与负数，
      不读 %errorlevel%）；再确认原入口真在磁盘上，才 start
      （正常退出码且入口存在才走原入口）。 */
@@ -829,19 +856,44 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   std::wstring wbatch = widen(batchPath);
   SHELLEXECUTEINFOW sei = {};
   sei.cbSize = sizeof(sei);
-  sei.fMask = SEE_MASK_NOASYNC;
-  sei.lpVerb = L"open";
+  sei.fMask = SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS;
+  /* 不变量（#56，可判定）：更新脚本必须以管理员权限启动，否则静默安装
+     必然失败，且用户完全看不出发生了什么。
+
+     实测故障（2026-12-18 猪哥在 1.1.49 上点更新）：版本始终升不上去，
+     重开还是旧版。根因有三层：
+     ① 安装器要装到 Program Files，需要管理员权限；
+     ② 这里原来用 lpVerb="open"，以当前（非提权）身份启动脚本，
+        脚本里的安装器一运行就卡在 UAC 上；
+     ③ 窗口是 SW_HIDE，UAC 被拒或等待时用户完全看不见任何反应。
+
+     改成 lpVerb="runas"：由系统弹一次标准 UAC 授权，用户同意后脚本
+     以管理员身份运行，静默安装才可能成功。用户拒绝授权时
+     ShellExecuteExW 返回 FALSE 且 GetLastError()==ERROR_CANCELLED，
+     这条单独按「用户取消」处理，不当成程序错误。 */
+  sei.lpVerb = L"runas";
   sei.lpFile = wbatch.c_str();
+  /* 仍然隐藏脚本自身的控制台窗口；UAC 授权框由系统显示，不受此影响。 */
   sei.nShow = SW_HIDE;
   if (!ShellExecuteExW(&sei))
   {
+    const DWORD shellError = GetLastError();
+    /* 用户拒绝 UAC 授权：这是有意义的选择，不是故障。 */
+    const bool userDeclined = (shellError == ERROR_CANCELLED);
     /* 更新脚本没启动，安装包和脚本都是垃圾，一起清掉。 */
     DeleteFileW(widen(installer).c_str());
     DeleteFileW(wbatch.c_str());
     if (error)
-      *error = "无法启动更新程序";
+    {
+      *error = userDeclined
+                   ? "UPDATES_CANCELLED"
+                   : "无法启动更新程序（提权失败）";
+    }
     return false;
   }
+  /* 释放句柄：我们不需要等脚本结束（脚本自己会等本进程退出）。 */
+  if (sei.hProcess != nullptr)
+    CloseHandle(sei.hProcess);
   return true;
 }
 

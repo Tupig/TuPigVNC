@@ -3153,8 +3153,12 @@ public partial class MainWindow : Window
             uiTimer.Stop();
             ShowUpdateCancelled();
         }
-        catch (Exception ex) when (ex is UpdateException && ex.Message == "CANCELLED")
+        catch (Exception ex) when (ex is UpdateException &&
+                                   (ex.Message == "CANCELLED" ||
+                                    ex.Message == "UPDATES_CANCELLED"))
         {
+            // 用户在 UAC 授权框上点了「否」——这是他自己的选择，不是故障。
+            // 和不点更新的效果一样：没有任何文件被改动。
             uiTimer.Stop();
             ShowUpdateCancelled();
         }

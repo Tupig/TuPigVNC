@@ -94,13 +94,25 @@ internal static class RunLog
         try
         {
             var cutoff = DateTime.Now.Date.AddDays(-RetainDays);
-            foreach (string file in System.IO.Directory.EnumerateFiles(dir, "tuPigVNC-*.log"))
+            // 2026-12-18 之前文件名是「tuPigVNC-」（首字母小写），产品名却是
+            // TuPigVNC。两代名字都要扫：只认新名的话，老机器上的旧日志
+            // 永远匹配不到清理规则，会一直堆在磁盘上。
+            foreach (string file in System.IO.Directory.EnumerateFiles(dir, "*.log"))
             {
                 // 从文件名解析日期，不用 LastWriteTime——日志文件可能被
                 // 备份工具改过时间戳，但文件名里的日期是写入时的真实日期。
                 string name = Path.GetFileNameWithoutExtension(file);
-                if (name.Length < "tuPigVNC-yyyyMMdd".Length) continue;
-                string stamp = name["tuPigVNC-".Length..];
+                const string newPrefix = "TuPigVNC-";
+                const string oldPrefix = "tuPigVNC-";
+                string prefix;
+                if (name.StartsWith(newPrefix, StringComparison.Ordinal))
+                    prefix = newPrefix;
+                else if (name.StartsWith(oldPrefix, StringComparison.Ordinal))
+                    prefix = oldPrefix;
+                else
+                    continue;   // crash-*.log 等其它日志不在这里处理
+                if (name.Length < prefix.Length + 8) continue;
+                string stamp = name[prefix.Length..];
                 if (!DateTime.TryParseExact(stamp, "yyyyMMdd",
                         System.Globalization.CultureInfo.InvariantCulture,
                         System.Globalization.DateTimeStyles.None, out var date))
@@ -128,7 +140,7 @@ internal static class RunLog
 
     /// <summary>当前日志文件路径（按天切）。</summary>
     public static string LogFilePath =>
-        Path.Combine(Directory, $"tuPigVNC-{DateTime.Now:yyyyMMdd}.log");
+        Path.Combine(Directory, $"TuPigVNC-{DateTime.Now:yyyyMMdd}.log");
 
     /// <summary>写一条日志。level 如 INFO/WARN/ERROR。写入失败静默。</summary>
     public static void Write(string level, string message)
@@ -140,7 +152,7 @@ internal static class RunLog
                 string dir = Directory;
                 PruneOldLogs(dir);
                 string line = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{level}] {message}{Environment.NewLine}";
-                File.AppendAllText(Path.Combine(dir, $"tuPigVNC-{DateTime.Now:yyyyMMdd}.log"),
+                File.AppendAllText(Path.Combine(dir, $"TuPigVNC-{DateTime.Now:yyyyMMdd}.log"),
                     line, Encoding.UTF8);
             }
         }
