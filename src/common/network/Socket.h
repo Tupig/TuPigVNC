@@ -24,6 +24,7 @@
 #include <list>
 
 #include <limits.h>
+#include <stdint.h>
 
 namespace rdr {
   class FdInStream;
@@ -35,6 +36,24 @@ namespace network {
   void initSockets();
 
   bool isSocketListening(int sock);
+
+  /// 把平台套接字句柄转成 Socket 层用的 int。
+  ///
+  /// 为什么需要这个函数：Windows 上 SOCKET 是 UINT_PTR（64 位进程里是
+  /// 8 字节），而本项目的 Socket 层沿用 TigerVNC 的设计，一律用 int
+  /// 存 fd。直接赋值会触发 C4244 收窄告警；更重要的是，句柄值一旦
+  /// 超出 int 范围就会被**静默截断**，后续所有操作都作用在错误的句柄上
+  /// （可能是别的套接字），这类错误极难排查。
+  ///
+  /// 契约：对所有能表示成 int 的句柄，返回值必须等于原句柄的值；
+  /// 对超出 int 范围的句柄，必须抛异常，绝不返回被截断的值。
+  ///
+  /// 不变量（可判定）：若返回值 fd2 非负，则把 fd2 转回平台句柄后
+  /// 必须与传入的句柄完全相等；若抛出异常，则句柄值本就超出 int 范围。
+  ///
+  /// 参数用 uintptr_t 而不是 SOCKET：Socket.h 不直接依赖 winsock2.h，
+  /// 免得每个包含它的文件都被迫拉进 Windows 头。
+  int socketHandleToInt(uintptr_t handle);
 
   class Socket {
   public:

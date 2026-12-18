@@ -41,6 +41,7 @@
 #include <core/Exception.h>
 #include <core/LogWriter.h>
 #include <core/i18n.h>
+#include <core/string.h>
 
 #include <rdr/FdInStream.h>
 #include <rdr/FdOutStream.h>
@@ -76,6 +77,31 @@ bool network::isSocketListening(int sock)
                  (char *)&listening, &listening_size) < 0)
     return false;
   return listening != 0;
+}
+
+// 把平台套接字句柄转成 Socket 层用的 int。
+//
+// 不变量（可判定）：对任何能表示成 int 的句柄，返回值转回平台句柄后
+// 与原句柄完全相等；超出 int 范围时抛异常，绝不返回被截断的值。
+//
+// 为什么必须检查而不是直接 static_cast：Windows 上 SOCKET 是 64 位
+// UINT_PTR，句柄值超出 int 范围时静默截断会让后续所有 socket 操作
+// 作用在**别的**句柄上（可能是别的套接字），这类 bug 极难排查。
+// 宁可明确失败，也不能拿着错句柄继续跑。
+int network::socketHandleToInt(uintptr_t handle)
+{
+  // 上界：int 是 32 位有符号，最大 2^31-1。
+  // 下界：-1 是 socket() 失败时的约定返回值（INVALID_SOCKET 在这里
+  // 映射成 -1），负数一律视为非法。
+  constexpr uintptr_t kMaxInt = static_cast<uintptr_t>(INT_MAX);
+
+  if (handle > kMaxInt)
+    throw core::socket_error(
+      core::format(_("套接字句柄超出 int 范围，无法安全保存：%llu"),
+                   static_cast<unsigned long long>(handle)),
+      errorNumber);
+
+  return static_cast<int>(handle);
 }
 
 Socket::Socket(int fd)
@@ -203,12 +229,21 @@ void SocketListener::shutdown()
 }
 
 Socket* SocketListener::accept() {
-  int new_sock = -1;
-
-  // 接受一个进来的连接
-  if ((new_sock = ::accept(fd, nullptr, nullptr)) < 0)
+  // Windows 上 accept 返回 SOCKET（64 位 UINT_PTR），失败值是
+  // INVALID_SOCKET 而不是负数；POSIX 上返回 int，失败值是 -1。
+  // 两种都要先判失败，再做窄化转换。
+#ifdef WIN32
+  SOCKET raw_sock = ::accept(fd, nullptr, nullptr);
+  if (raw_sock == INVALID_SOCKET)
     throw core::socket_error(_("接受新连接失败"),
                              errorNumber);
+  int new_sock = socketHandleToInt(reinterpret_cast<uintptr_t>(raw_sock));
+#else
+  int new_sock = ::accept(fd, nullptr, nullptr);
+  if (new_sock < 0)
+    throw core::socket_error(_("接受新连接失败"),
+                             errorNumber);
+#endif
 
   // 创建 socket 对象，并检查这个连接是否被允许
   Socket* s = createSocket(new_sock);

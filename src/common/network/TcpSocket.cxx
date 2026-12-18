@@ -40,6 +40,7 @@
 
 #include <assert.h>
 #include <ctype.h>
+#include <limits>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -77,6 +78,25 @@ using namespace network;
 
 static core::LogWriter vlog("TcpSocket");
 
+/// 把 getaddrinfo 返回的 size_t 长度转成 socklen_t。
+///
+/// 不变量（可判定）：返回值必须等于入参的值；入参超出 socklen_t 范围
+/// 时抛异常，绝不返回被截断的长度。
+///
+/// 为什么需要检查：ai_addrlen 是 size_t（64 位），而 getnameinfo 等
+/// 函数的参数是 socklen_t（32 位）。地址结构的长度最多几百字节，实际
+/// 永远够得下，但直接窄化会让编译器报 C4267，也掩盖了「万一有别处
+/// 传了垃圾长度」的可能。显式转换 + 上限检查更诚实。
+static socklen_t toSockLen(size_t len)
+{
+  if (len > static_cast<size_t>(std::numeric_limits<socklen_t>::max()))
+    throw core::socket_error(
+      core::format(_("地址长度超出 socklen_t 范围：%llu"),
+                   static_cast<unsigned long long>(len)),
+      errorNumber);
+  return static_cast<socklen_t>(len);
+}
+
 static core::BoolParameter
   UseIPv4("UseIPv4",
           _("传入和传出连接使用 IPv4"), true);
@@ -93,8 +113,18 @@ int network::findFreeTcpPort (void)
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = INADDR_ANY;
 
-  if ((sock = socket (AF_INET, SOCK_STREAM, 0)) < 0)
+  // 同上：Windows 返回 SOCKET 且失败值是 INVALID_SOCKET，
+  // 必须先判失败再窄化。
+#ifdef WIN32
+  SOCKET raw_sock = socket(AF_INET, SOCK_STREAM, 0);
+  if (raw_sock == INVALID_SOCKET)
     throw core::socket_error(_("创建套接字失败"), errorNumber);
+  sock = socketHandleToInt(reinterpret_cast<uintptr_t>(raw_sock));
+#else
+  sock = socket (AF_INET, SOCK_STREAM, 0);
+  if (sock < 0)
+    throw core::socket_error(_("创建套接字失败"), errorNumber);
+#endif
 
   addr.sin_port = 0;
   if (bind (sock, (struct sockaddr *)&addr, sizeof (addr)) < 0) {
@@ -418,7 +448,7 @@ TcpSocket::TcpSocket(const char *host, int port,
       continue;
     }
 
-    salen = current->ai_addrlen;
+    salen = toSockLen(current->ai_addrlen);
     memcpy(&sa, current->ai_addr, salen);
 
     if (family == AF_INET)
@@ -429,12 +459,26 @@ TcpSocket::TcpSocket(const char *host, int port,
     getnameinfo(&sa.u.sa, salen, ntop, sizeof(ntop), nullptr, 0, NI_NUMERICHOST);
     vlog.debug("Connecting to %s [%s] port %d", host, ntop, port);
 
+    // socket() 在 Windows 上返回 SOCKET（64 位 UINT_PTR），失败值是
+    // INVALID_SOCKET（不是负数）；POSIX 上返回 int，失败值是 -1。
+    // 两种平台都要先判失败、再做窄化转换，不能靠「INVALID_SOCKET 转成
+    // int 恰好是 -1」这种实现细节。
+#ifdef WIN32
+    SOCKET raw_sock = socket(family, SOCK_STREAM, 0);
+    if (raw_sock == INVALID_SOCKET) {
+      err = errorNumber;
+      freeaddrinfo(ai);
+      throw core::socket_error(_("创建套接字失败"), err);
+    }
+    sock = socketHandleToInt(reinterpret_cast<uintptr_t>(raw_sock));
+#else
     sock = socket (family, SOCK_STREAM, 0);
     if (sock == -1) {
       err = errorNumber;
       freeaddrinfo(ai);
       throw core::socket_error(_("创建套接字失败"), err);
     }
+#endif
 
   /* 尝试连接远端主机 */
     result = connectInterruptible(sock, &sa.u.sa, salen, stopFlag);
@@ -585,8 +629,18 @@ TcpListener::TcpListener(const struct sockaddr *listenaddr,
   vnc_sockaddr_t sa;
   int sock;
 
-  if ((sock = socket (listenaddr->sa_family, SOCK_STREAM, 0)) < 0)
+  // 同上：Windows 返回 SOCKET 且失败值是 INVALID_SOCKET，
+  // 必须先判失败再窄化。
+#ifdef WIN32
+  SOCKET raw_sock = socket(listenaddr->sa_family, SOCK_STREAM, 0);
+  if (raw_sock == INVALID_SOCKET)
     throw core::socket_error(_("创建套接字失败"), errorNumber);
+  sock = socketHandleToInt(reinterpret_cast<uintptr_t>(raw_sock));
+#else
+  sock = socket (listenaddr->sa_family, SOCK_STREAM, 0);
+  if (sock < 0)
+    throw core::socket_error(_("创建套接字失败"), errorNumber);
+#endif
 
   memcpy (&sa, listenaddr, listenaddrlen);
 #ifdef IPV6_V6ONLY
@@ -663,7 +717,7 @@ std::list<std::string> TcpListener::getMyAddresses() {
       continue;
     }
 
-    getnameinfo(current->ai_addr, current->ai_addrlen, addr, INET6_ADDRSTRLEN,
+    getnameinfo(current->ai_addr, toSockLen(current->ai_addrlen), addr, INET6_ADDRSTRLEN,
                 nullptr, 0, NI_NUMERICHOST);
 
     result.push_back(addr);
@@ -769,7 +823,7 @@ void network::createTcpListeners(std::list<SocketListener*> *listeners,
 
     try {
       new_listeners.push_back(new TcpListener(current->ai_addr,
-                                              current->ai_addrlen));
+                                              toSockLen(current->ai_addrlen)));
     } catch (core::socket_error& e) {
       // 如果是因为接口或系统不支持这个地址族，就忽略
       //
@@ -924,7 +978,7 @@ TcpFilter::Pattern TcpFilter::parsePattern(const char* p) {
         _("获取主机名地址失败"), result);
     }
 
-    memcpy (&pattern.address.u.sa, ai->ai_addr, ai->ai_addrlen);
+    memcpy (&pattern.address.u.sa, ai->ai_addr, toSockLen(ai->ai_addrlen));
     freeaddrinfo (ai);
 
     family = pattern.address.u.sa.sa_family;
@@ -953,7 +1007,9 @@ TcpFilter::Pattern TcpFilter::parsePattern(const char* p) {
 
   family = pattern.address.u.sa.sa_family;
 
-  if (pattern.prefixlen > (family == AF_INET ? 32: 128))
+  // prefixlen 是 unsigned int，比较右边的常量也要是 unsigned，
+  // 否则 MSVC 报 C4018（有符号/无符号不匹配）。
+  if (pattern.prefixlen > static_cast<unsigned int>(family == AF_INET ? 32 : 128))
     throw std::runtime_error(
       core::format(_("过滤器的前缀长度无效：%u"),
                    pattern.prefixlen));
