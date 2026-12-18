@@ -821,21 +821,43 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
      /LOG：把安装过程写进安装目录的 logs\install.log。**这条必须带**——
      1.1.49 及更早版本的注释里写着「/LOG 记安装日志」，实际命令行并没有，
      结果用户升级失败时我们手上一条证据都没有，只能靠猜（#56）。 */
-  script += "\"" + installer +
+  /* 不变量（#56，可判定）：**安装失败必须留下可查的证据**。
+     1.1.49 的脚本无论安装成功还是失败都无条件 start 原入口，然后删掉
+     安装包和脚本——失败时用户看到的是「程序重启了但版本没变」，
+     而现场被删得干干净净，我们和用户都无从判断卡在哪一步。
+
+     现在把安装器退出码写进安装目录的 logs\update-result.txt，
+     成功和失败都写；脚本自身被删不影响这个文件。
+
+     ⚠️ 必须用 `call` 包装 + `set "_rc=%errorlevel%"` 捕获：
+     批处理里的 %errorlevel% 是**整行解析时预展开**的，直接
+     `"安装器.exe" ...` 后面接 `%errorlevel%` 拿到的是 echo 自己的
+     退出码（实测恒为 216），不是安装器的。call 之后 errorlevel 才是
+     被调用者的真实退出码（实测 0/1/7/9 全部正确）。 */
+  script += "call \"" + installer +
             "\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS "
             "/LOG=\"" + appLogDir + "\\\\install.log\" /SP-\r\n";
-  /* #28：安装器退出码精确为 0 才继续（动态两行，拦正非零与负数，
-     不读 %errorlevel%）；再确认原入口真在磁盘上，才 start
-     （正常退出码且入口存在才走原入口）。 */
-  script += "if errorlevel 1 goto cleanup\r\n";
-  script += "if not errorlevel 0 goto cleanup\r\n";
+  script += "set \"_rc=%errorlevel%\"\r\n";
+  script += "> \"" + appLogDir +
+            "\\\\update-result.txt\" echo INSTALL_EXIT=%_rc%\r\n";
+  script += ">> \"" + appLogDir +
+            "\\\\update-result.txt\" echo INSTALL_TIME=%DATE% %TIME%\r\n";
+  /* #28：安装器退出码精确为 0 才继续。用 %_rc% 而不是再读 %errorlevel%——
+     后者已经被上面的 echo/set 改写了。 */
+  /* 所有终态（启动成功、安装失败、入口缺失、等待超时/异常）汇合到此。
+     成功才删安装包；失败时**保留**它——留着才能重试，也留着当证据。
+     （1.1.49 无条件删，失败时现场全没，用户既不能重试我们也没法查。）
+
+     用一个显式变量记录结果，不能靠 goto 之后的 errorlevel——中间任何
+     命令都可能改写它（这正是之前负退出码漏判的同类坑）。 */
+  script += "set \"_tupig_ok=0\"\r\n";
+  script += "if %_rc% neq 0 goto cleanup\r\n";
   script += "if not exist \"" + exePath + "\" goto cleanup\r\n";
+  script += "set \"_tupig_ok=1\"\r\n";
   script += "start \"\" \"" + exePath + "\"\r\n";
-  /* 所有终态（启动成功、安装失败、入口缺失、等待超时/异常）汇合到此，
-     清理范围与改动前一致：删安装包 + 删脚本自身，不新增删除动作。 */
   script += ":cleanup\r\n";
   script += "timeout /t 2 /nobreak >nul\r\n";
-  script += "del /f /q \"" + installer + "\" 2>nul\r\n";
+  script += "if \"%_tupig_ok%\"==\"1\" del /f /q \"" + installer + "\" 2>nul\r\n";
   script += "del /f /q \"%~f0\" 2>nul\r\n";
 
   FILE* file = _wfopen(widen(batchPath).c_str(), L"wb");
@@ -857,38 +879,37 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   SHELLEXECUTEINFOW sei = {};
   sei.cbSize = sizeof(sei);
   sei.fMask = SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS;
-  /* 不变量（#56，可判定）：更新脚本必须以管理员权限启动，否则静默安装
-     必然失败，且用户完全看不出发生了什么。
 
-     实测故障（2026-12-18 猪哥在 1.1.49 上点更新）：版本始终升不上去，
-     重开还是旧版。根因有三层：
-     ① 安装器要装到 Program Files，需要管理员权限；
-     ② 这里原来用 lpVerb="open"，以当前（非提权）身份启动脚本，
-        脚本里的安装器一运行就卡在 UAC 上；
-     ③ 窗口是 SW_HIDE，UAC 被拒或等待时用户完全看不见任何反应。
+  /* 不变量（#56，可判定）：**不预先提升脚本权限**。
 
-     改成 lpVerb="runas"：由系统弹一次标准 UAC 授权，用户同意后脚本
-     以管理员身份运行，静默安装才可能成功。用户拒绝授权时
-     ShellExecuteExW 返回 FALSE 且 GetLastError()==ERROR_CANCELLED，
-     这条单独按「用户取消」处理，不当成程序错误。 */
-  sei.lpVerb = L"runas";
+     为什么不直接用 lpVerb="runas"（2026-12-18 审计推翻的方案）：
+     ① Inno 安装包 manifest 固定 asInvoker，Setup 在需要管理员权限时
+        **会自行请求**（tool/innosetup/whatsnew.htm:122-124 明确写了
+        「If Setup didn't have to request administrative privileges…」），
+        外层再提权是多余的一层；
+     ② runas 提权的是整个脚本，脚本里最后 `start` 启动的**主程序
+        会继承管理员权限**——普通客户端长期以管理员身份运行，权限暴露
+        面反而变大，这是拿安全问题换功能问题；
+     ③ 安装包和脚本都在普通用户可写的临时目录，提权后从该路径执行
+        存在替换窗口（哈希只在提权前校验过）。
+
+     真正的修复是让失败**可见、可查**，而不是猜权限：
+     - 安装命令加 /LOG，失败时安装器自己写下过程；
+     - 脚本把安装器退出码写进同目录的 update-result.txt；
+     - 提权由安装器自己按需申请，用户会看到系统授权框。
+
+     这里保持 lpVerb="open"（与 1.1.49 相同），把判断责任交回给
+     安装器——它比我们更清楚当前权限够不够。 */
+  sei.lpVerb = L"open";
   sei.lpFile = wbatch.c_str();
-  /* 仍然隐藏脚本自身的控制台窗口；UAC 授权框由系统显示，不受此影响。 */
   sei.nShow = SW_HIDE;
   if (!ShellExecuteExW(&sei))
   {
-    const DWORD shellError = GetLastError();
-    /* 用户拒绝 UAC 授权：这是有意义的选择，不是故障。 */
-    const bool userDeclined = (shellError == ERROR_CANCELLED);
     /* 更新脚本没启动，安装包和脚本都是垃圾，一起清掉。 */
     DeleteFileW(widen(installer).c_str());
     DeleteFileW(wbatch.c_str());
     if (error)
-    {
-      *error = userDeclined
-                   ? "UPDATES_CANCELLED"
-                   : "无法启动更新程序（提权失败）";
-    }
+      *error = "无法启动更新程序";
     return false;
   }
   /* 释放句柄：我们不需要等脚本结束（脚本自己会等本进程退出）。 */
