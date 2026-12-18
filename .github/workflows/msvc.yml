@@ -361,12 +361,22 @@ jobs:
             do {
               $app.Refresh()
               if ($app.HasExited) { throw "安装后启动失败（退出码 $($app.ExitCode)）" }
-              if ($app.MainWindowHandle -ne [IntPtr]::Zero -and $app.MainWindowTitle -ceq 'TuPigVNC') { break }
+              # 判据：主窗口句柄非零 = 窗口已创建。
+              #
+              # ⚠️ 不要用窗口标题判断（2026-12-18 修正）：
+              # 主窗口是 WindowStyle="None" + WindowChrome 的自定义窗口，
+              # 这种窗口没有原生标题栏，Win32 报告的窗口标题是**可执行文件
+              # 名**（TuPigVNC.exe），不是 XAML 里设的 Title（TuPigVNC）。
+              # 实测装完启动，句柄非零、标题是 'TuPigVNC.exe'。
+              # 旧判据 `$app.MainWindowTitle -ceq 'TuPigVNC'` 从 ce33f50f5
+              # （2026-12-09）加进来起就没成立过，只是那时冒烟步骤还没跑到。
+              if ($app.MainWindowHandle -ne [IntPtr]::Zero) { break }
               Start-Sleep -Milliseconds 250
             } while ($clock.ElapsedMilliseconds -lt 15000)
-            if ($app.MainWindowHandle -eq [IntPtr]::Zero -or $app.MainWindowTitle -cne 'TuPigVNC') {
+            if ($app.MainWindowHandle -eq [IntPtr]::Zero) {
               throw '安装后未出现 TuPigVNC 主窗口'
             }
+            Write-Host "安装后启动通过：主窗口句柄 $($app.MainWindowHandle)，标题 '$($app.MainWindowTitle)'"
           }
           finally {
             if (-not $app.HasExited) {
