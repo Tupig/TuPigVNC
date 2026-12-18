@@ -87,7 +87,7 @@ inline T RREDecoder::readPixel(rdr::InStream* is)
   if (sizeof(T) == 1)
     return is->readOpaque8();
   if (sizeof(T) == 2)
-    return is->readOpaque16();
+    return static_cast<T>(is->readOpaque16());
   if (sizeof(T) == 4)
     return is->readOpaque32();
 }

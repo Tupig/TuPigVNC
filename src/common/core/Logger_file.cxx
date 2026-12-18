@@ -162,22 +162,25 @@ void Logger_File::write(int /*level*/, const char *logname, const char *message)
   }
 
   fprintf(m_file," %s:", logname);
-  int column = strlen(logname) + 2;
-  if (column < indent) {
-    fprintf(m_file,"%*s",indent-column,"");
-    column = indent;
+  // column / wordLen 都是「打印出来的字符数」，用 size_t 更贴合
+  // strlen 的返回值类型，也避免 size_t→int 的收窄告警（C4267/C4244）。
+  // indent/width 是 int，比较时统一转成 size_t。
+  size_t column = strlen(logname) + 2;
+  if (column < static_cast<size_t>(indent)) {
+    fprintf(m_file,"%*s",indent-static_cast<int>(column),"");
+    column = static_cast<size_t>(indent);
   }
   while (true) {
     const char* s = strchr(message, ' ');
-    int wordLen;
+    size_t wordLen;
     if (s) wordLen = s-message;
     else wordLen = strlen(message);
 
-    if (column + wordLen + 1 > width) {
+    if (column + wordLen + 1 > static_cast<size_t>(width)) {
       fprintf(m_file,"\n%*s",indent,"");
-      column = indent;
+      column = static_cast<size_t>(indent);
     }
-    fprintf(m_file," %.*s",wordLen,message);
+    fprintf(m_file," %.*s",static_cast<int>(wordLen),message);
     column += wordLen + 1;
     message += wordLen + 1;
     if (!s) break;

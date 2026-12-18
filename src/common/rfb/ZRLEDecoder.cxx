@@ -60,7 +60,7 @@ static inline T readPixel(rdr::ZlibInStream* zis)
   if (sizeof(T) == 1)
     return zis->readOpaque8();
   if (sizeof(T) == 2)
-    return zis->readOpaque16();
+    return static_cast<T>(zis->readOpaque16());
   if (sizeof(T) == 4)
     return zis->readOpaque32();
 }

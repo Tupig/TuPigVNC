@@ -70,7 +70,9 @@ namespace rfb {
     inline iterator end(void) { return screens.end(); };
     inline const_iterator end(void) const { return screens.end(); };
 
-    inline int num_screens(void) const { return screens.size(); };
+    // 屏幕数量：列表长度天然远小于 INT_MAX（每个屏幕至少占几十字节），
+    // 显式转换避免 size_t→int 的收窄告警（C4267）。
+    inline int num_screens(void) const { return static_cast<int>(screens.size()); };
 
     void add_screen(const Screen screen);
     void remove_screen(uint32_t id);

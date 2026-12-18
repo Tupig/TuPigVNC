@@ -199,7 +199,7 @@ void DecodeManager::flush()
 
 void DecodeManager::logStats()
 {
-  size_t i;
+  int i;
 
   unsigned rects;
   unsigned long long pixels, bytes, equivalent;
@@ -209,7 +209,7 @@ void DecodeManager::logStats()
   rects = 0;
   pixels = bytes = equivalent = 0;
 
-  for (i = 0;i < (sizeof(stats)/sizeof(stats[0]));i++) {
+  for (i = 0;i <= encodingMax;i++) {
     // 这个类到底干活了吗？
     if (stats[i].rects == 0)
       continue;
@@ -332,7 +332,7 @@ void DecodeManager::DecodeThread::worker()
       entry->decoder->decodeRect(entry->rect, entry->bufferStream->data(),
                                  entry->bufferStream->length(),
                                  *entry->server, entry->pb);
-    } catch (std::exception& e) {
+    } catch (std::exception&) {
       manager->setThreadException();
     } catch(...) {
       assert(false);

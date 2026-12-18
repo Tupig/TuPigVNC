@@ -82,7 +82,9 @@ namespace core {
     std::list<Parameter*>::iterator end() { return params.end(); }
 
     // - 返回参数个数
-    int size() { return params.size(); }
+    //   参数数量是配置项个数，天然远小于 INT_MAX；显式转换避免
+    //   size_t→int 的收窄告警（C4267）。
+    int size() { return static_cast<int>(params.size()); }
 
     // - 取全局 Configuration 对象
     //   注意：这个调用不给 Configuration 系统加锁。

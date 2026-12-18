@@ -683,7 +683,7 @@ namespace core {
     double newValue;
     size_t prefix;
 
-    newValue = value;
+    newValue = static_cast<double>(value);
     prefix = 0;
     while (newValue >= divisor) {
       if (prefix >= prefixCount)

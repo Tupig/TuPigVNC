@@ -95,14 +95,17 @@ void Configuration::list(int width, int nameWidth) {
                         def_str.c_str());
     const char* desc = desc_str.c_str();
     fprintf(stderr,"  %-*s -", nameWidth, current->getName());
-    int column = strlen(current->getName());
-    if (column < nameWidth) column = nameWidth;
+    // 这里的 column / wordLen 都是「打印出来的字符数」，用 size_t 更贴合
+    // strlen/strcspn 的返回值类型，也避免 size_t→int 的收窄告警（C4267）。
+    // nameWidth/width 是 int，比较时统一转成 size_t。
+    size_t column = strlen(current->getName());
+    if (column < static_cast<size_t>(nameWidth)) column = static_cast<size_t>(nameWidth);
     column += 4;
     while (true) {
       if (desc[0] == '\0')
         break;
 
-      int wordLen = strcspn(desc, " \f\n\r\t\v,");
+      size_t wordLen = strcspn(desc, " \f\n\r\t\v,");
       if (wordLen == 0) {
         desc++;
         continue;
@@ -111,14 +114,14 @@ void Configuration::list(int width, int nameWidth) {
       if (desc[wordLen] == ',')
         wordLen++;
 
-      if (column + wordLen + 1 > width) {
+      if (column + wordLen + 1 > static_cast<size_t>(width)) {
         fprintf(stderr,"\n%*s",nameWidth+4,"");
-        column = nameWidth+4;
+        column = static_cast<size_t>(nameWidth)+4;
       }
       fprintf(stderr, " ");
       column++;
 
-      fprintf(stderr, "%.*s", wordLen, desc);
+      fprintf(stderr, "%.*s", static_cast<int>(wordLen), desc);
       column += wordLen;
       desc += wordLen;
     }

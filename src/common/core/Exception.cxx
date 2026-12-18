@@ -125,7 +125,7 @@ std::string win32_error::strerror(unsigned err_) noexcept
   WideCharToMultiByte(CP_UTF8, 0, wstr, -1, str,
                       sizeof(str), nullptr, nullptr);
 
-  int l = strlen(str);
+  size_t l = strlen(str);
   if ((l >= 2) && (str[l-2] == '\r') && (str[l-1] == '\n'))
       str[l-2] = 0;
 
