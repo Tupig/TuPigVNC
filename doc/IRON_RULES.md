@@ -22,7 +22,7 @@
 --------------
 
 6. **改了源码必须重编对应产物**：`src/common/` → rfb/core/rdr；
-   `src/ui/TuPigVNC.Core/` → TuPigVNC.Core target（dotnet build 不编它）；
+   `src/ui/TuPigVNCCore/` → TuPigVNCCore target（dotnet build 不编它）；
    WPF → build.cmd。**每次核对产物时间戳 > 源码时间戳**（K-13、K-40、K-79）。
 7. **统一构建入口**：日常只用 `build.cmd`；产物先入 stage 校验
    （SHA-256 + 导出接口 + 旧名残留）再切换，失败回滚。

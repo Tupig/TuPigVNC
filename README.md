@@ -167,7 +167,7 @@ cmake --build logs/cache/build/native --config Release
 cmake --build logs/cache/build/native --config Release --target installer
 ```
 
-生成的安装包位于 `tmp\build\native\release\` 目录，文件名为 `TuPigVNC_x64.exe`。
+生成的安装包位于 `logs\cache\build\native\release\` 目录，文件名为 `TuPigVNC_x64.exe`。
 
 > 更详细的各平台构建说明见 [`doc/build/BUILDING.txt`](doc/build/BUILDING.txt)。
 

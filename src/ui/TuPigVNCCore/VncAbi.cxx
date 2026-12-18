@@ -780,7 +780,7 @@ VNC_API const char* vnc_version(void)
 {
   /* 静态字符串，调用方只读，不涉及所有权。
      版本号来自 CMake 注入的 TUPIGVNC_VERSION_STRING，不在源码里硬编码。 */
-  return "TuPigVNC.Core " TUPIGVNC_VERSION_STRING " (stage 1)";
+  return "TuPigVNCCore " TUPIGVNC_VERSION_STRING " (stage 1)";
 }
 
 //////////////////////////// 自动更新 ////////////////////////////

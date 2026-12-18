@@ -129,7 +129,7 @@ endif()
 # 为什么这是「定义宏」而不是「遮掩」：
 #   - _CRT_SECURE_NO_WARNINGS 是 MSVC 官方提供的开关，作用只是不再提示
 #     改用 xxx_s 版本，不改变任何运行时行为；
-#   - src/ui/TuPigVNC.Core/CMakeLists.txt 早就在用它（见那里的
+#   - src/ui/TuPigVNCCore/CMakeLists.txt 早就在用它（见那里的
 #     target_compile_definitions），这里只是把同一个约定推广到
 #     src/common，让两边口径一致；
 #   - 真实的安全问题（缓冲区溢出、路径拼接）不靠告警来兜底，靠代码审查

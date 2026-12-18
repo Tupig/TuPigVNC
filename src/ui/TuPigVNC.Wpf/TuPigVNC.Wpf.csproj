@@ -47,19 +47,21 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <!-- 原生核心构建产物默认留在项目内；CI 可显式覆盖。 -->
-    <TupigVncBuildDir Condition="'$(TupigVncBuildDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\tmp\build\native</TupigVncBuildDir>
+    <!-- 原生核心构建产物默认留在项目内；CI 可显式覆盖。
+         2026-12-18：构建树从 tmp\build\native 迁到 logs\cache\build\native。 -->
+    <TupigVncBuildDir Condition="'$(TupigVncBuildDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\logs\cache\build\native</TupigVncBuildDir>
   </PropertyGroup>
 
   <!--
     原生核心 DLL 的路径随生成器不同：
-      - Visual Studio / MSBuild 多配置生成器：<dir>\ui\TuPigVNC.Core\Release\TuPigVNCCore.dll
-      - Ninja / Makefile 单配置生成器：       <dir>\ui\TuPigVNC.Core\TuPigVNCCore.dll
+      - Visual Studio / MSBuild 多配置生成器：<dir>\ui\TuPigVNCCore\Release\TuPigVNCCore.dll
+      - Ninja / Makefile 单配置生成器：       <dir>\ui\TuPigVNCCore\TuPigVNCCore.dll
     两种都要支持，否则 build.cmd 用 Ninja 构建后就找不到 DLL。
+    2026-12-18：核心工程目录从 TuPigVNC.Core 改名为 TuPigVNCCore，路径要跟着改。
   -->
   <PropertyGroup>
-    <_CoreDllMultiConfig>$(TupigVncBuildDir)\ui\TuPigVNC.Core\Release\TuPigVNCCore.dll</_CoreDllMultiConfig>
-    <_CoreDllSingleConfig>$(TupigVncBuildDir)\ui\TuPigVNC.Core\TuPigVNCCore.dll</_CoreDllSingleConfig>
+    <_CoreDllMultiConfig>$(TupigVncBuildDir)\ui\TuPigVNCCore\Release\TuPigVNCCore.dll</_CoreDllMultiConfig>
+    <_CoreDllSingleConfig>$(TupigVncBuildDir)\ui\TuPigVNCCore\TuPigVNCCore.dll</_CoreDllSingleConfig>
     <_CoreDllPath Condition="Exists('$(_CoreDllMultiConfig)')">$(_CoreDllMultiConfig)</_CoreDllPath>
     <_CoreDllPath Condition="'$(_CoreDllPath)' == '' and Exists('$(_CoreDllSingleConfig)')">$(_CoreDllSingleConfig)</_CoreDllPath>
   </PropertyGroup>
