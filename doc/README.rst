@@ -56,8 +56,8 @@ Windows 用户可以直接从 `GitHub Releases <https://github.com/TuPig/TuPigVN
 Windows x64 构建使用 MSVC（Visual Studio 2022 或更高版本）和 vcpkg，依赖以
 静态三元组 ``x64-windows-static`` 安装。
 
-**完整的工具链和依赖都已入库**（``tool/cmake``、``tool/dotnet``、
-``tool/vcpkg``、``tool/innosetup``、``tool/nuget``），clone 下来**零配置**即可
+**完整的工具链和依赖都已入库**（``third_party/cmake``、``third_party/dotnet``、
+``third_party/vcpkg``、``third_party/innosetup``、``third_party/nuget``），clone 下来**零配置**即可
 构建，不需要单独安装 CMake、.NET SDK 或 vcpkg：
 
 .. code-block:: bat

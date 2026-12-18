@@ -75,7 +75,7 @@ add_custom_target(installer
           "-DFINGERPRINTS=${CMAKE_CURRENT_SOURCE_DIR}/LegacyFingerprints.json"
           "-DWPF_MANIFEST=${TUPIGVNC_PUBLISH_DIR}/WpfManifest.json"
           "-DISCC_SCRIPT=${CMAKE_CURRENT_BINARY_DIR}/tigervnc.iss"
-          "-DISCC_EXE=${CMAKE_SOURCE_DIR}/tool/innosetup/ISCC.exe"
+          "-DISCC_EXE=${CMAKE_SOURCE_DIR}/third_party/innosetup/ISCC.exe"
           "-DSERVER_EXE=${TUPIGVNC_SERVER_EXE}"
           "-DHOOKS_DLL=${TUPIGVNC_WM_HOOKS_DLL}"
           "-DINSTALLER_NAME=${CMAKE_PROJECT_NAME}${INST_SUFFIX}"

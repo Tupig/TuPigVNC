@@ -27,6 +27,7 @@ compile_commands.json
 
 # ---------- 托管构建产物 ----------
 bin/
+!third_party/**/bin/
 obj/
 .vs/
 *.user
@@ -40,28 +41,29 @@ obj/
 project.lock.json
 
 # ---------- 构建树与缓存 ----------
-# 根目录旧构建产物；不能误屏蔽 tool/build 构建入口
+# 根目录旧构建产物；不能误屏蔽 third_party/build 构建入口
 /build/
 # 全部可重建的中间产物、日志、验证输出
 /tmp/
-# 依赖缓存（离线包已经在 tool/nuget 入库，这里是解包后的副本）
+# 依赖缓存（离线包已经在 third_party/nuget 入库，这里是解包后的副本）
 /tmp/nuget/
 
 # ---------- 工具链缓存 ----------
-# 目录已扁平化：tool/cmake、tool/dotnet、tool/innosetup、tool/nuget、tool/vcpkg
+# 目录已扁平化：third_party/cmake、third_party/dotnet、third_party/innosetup、
+# third_party/nuget、third_party/vcpkg
 # 这些是仓库自带的离线工具链，整目录入库（零配置构建），只排除可重建的缓存。
 # vcpkg 的编译中间物、下载缓存可在任何机器上重建
-/tool/vcpkg/buildtrees/
-/tool/vcpkg/downloads/
-/tool/vcpkg/packages/
-/tool/vcpkg/vcpkg-installed/
-# 注意：/tool/vcpkg/installed/ 不整体忽略——里面有构建必需的静态库和头文件。
+/third_party/vcpkg/buildtrees/
+/third_party/vcpkg/downloads/
+/third_party/vcpkg/packages/
+/third_party/vcpkg/vcpkg-installed/
+# 注意：/third_party/vcpkg/installed/ 不整体忽略——里面有构建必需的静态库和头文件。
 # vcpkg 自身的构建产物
-/tool/vcpkg/**/CMakeFiles/
-/tool/vcpkg/**/CMakeCache.txt
-/tool/vcpkg/**/build.ninja
-/tool/vcpkg/**/.ninja_deps
-/tool/vcpkg/**/.ninja_log
+/third_party/vcpkg/**/CMakeFiles/
+/third_party/vcpkg/**/CMakeCache.txt
+/third_party/vcpkg/**/build.ninja
+/third_party/vcpkg/**/.ninja_deps
+/third_party/vcpkg/**/.ninja_log
 
 # ---------- 系统垃圾 ----------
 .DS_Store
@@ -101,22 +103,22 @@ desktop.ini
 # ============================================================
 # 强制入库的例外（上面的规则不能吃掉这些）
 # ============================================================
-# 离线工具链采用扁平结构：tool/<工具名>/，整目录入库。
+# 离线工具链采用扁平结构：third_party/<工具名>/，整目录入库。
 
 # CMake：可执行文件和模块
-!/tool/cmake/**/*
+!/third_party/cmake/**/*
 # .NET SDK：可执行文件、程序集、清单
-!/tool/dotnet/**/*.exe
-!/tool/dotnet/**/*.dll
-!/tool/dotnet/**/*.json
+!/third_party/dotnet/**/*.exe
+!/third_party/dotnet/**/*.dll
+!/third_party/dotnet/**/*.json
 # NuGet 离线包
-!/tool/nuget/**/*.nupkg
+!/third_party/nuget/**/*.nupkg
 # Inno Setup：安装器和解压产物都要入库（零配置构建）。
-# build.cmd 直接用 tool/innosetup/ISCC.exe，只放行安装器会导致
+# build.cmd 直接用 third_party/innosetup/ISCC.exe，只放行安装器会导致
 # 干净 clone 后构建安装包失败。
-# 注意：tool/innosetup/Examples 只是官方示例，可删。
+# 注意：third_party/innosetup/Examples 只是官方示例，可删。
 # vcpkg 已安装的依赖（静态库 + 头文件 + pkgconfig + cmake 描述）全部入库。
 # 已实测：.pc 用 ${pcfiledir} 相对路径、vcpkg-cmake-wrapper.cmake 也没有
 # 写死本机绝对路径，跨机器可用。零配置构建的前提就是这些全在仓库里。
 # 唯一排除的是 Debug 版库：本项目只构建 Release。
-/tool/vcpkg/installed/**/debug/
+/third_party/vcpkg/installed/**/debug/

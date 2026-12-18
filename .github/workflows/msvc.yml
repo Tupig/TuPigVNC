@@ -52,8 +52,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # 依赖完整性：工具链已扁平化（tool/cmake、tool/dotnet、tool/nuget 等），
-      # SHA-256 清单（tool/manifests/dependencies.json + Verify-Dependencies.cmd）
+      # 依赖完整性：工具链已扁平化（third_party/cmake、third_party/dotnet、third_party/nuget 等），
+      # SHA-256 清单（third_party/manifests/dependencies.json + Verify-Dependencies.cmd）
       # 随旧结构一起删除。构建本身会暴露缺失的库（链接失败），
       # 不需要额外一道校验步骤。
 
@@ -249,7 +249,7 @@ jobs:
       # 产品构建 + 安装包冒烟 + CodeQL 通过。
 
       # ---------------- 打包（main 发布候选；手动运行可验安装，不发布） ----------------
-      # Inno Setup 7.1.1 x64 安装包已入库（tool/innosetup），
+      # Inno Setup 7.1.1 x64 安装包已入库（third_party/innosetup），
       # 避免 CI 每次联网下载；SHA-256 校验防止文件被篡改。
       # 注意：Chocolatey 上的 innosetup 包只到 6.3.x，而
       # SetupArchitecture=x64（生成 64 位 PE 安装器）是 Inno Setup 7 才有的指令。

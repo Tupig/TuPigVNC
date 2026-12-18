@@ -4,7 +4,7 @@
 #
 # 用仓库自带的 dotnet（零配置）；找不到就静默跳过，不影响 Git。
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DOTNET="$REPO_ROOT/tool/dotnet/dotnet.exe"
+DOTNET="$REPO_ROOT/third_party/dotnet/dotnet.exe"
 if [ -x "$DOTNET" ]; then
     "$DOTNET" run --file "$REPO_ROOT/.githooks/hide-dotfiles.cs" "$REPO_ROOT" >/dev/null 2>&1 || true
 fi

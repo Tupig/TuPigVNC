@@ -19,9 +19,9 @@ Windows x64 版本由两部分组成：
 
 前置条件（如实说明）：必须预装 Visual Studio 2022/2026（含「C++ 桌面开发」
 工作负载：MSVC x64 编译器 + Windows SDK）。MSVC 编译器和 Windows SDK **不在**
-仓库内，也不随 tool/ 分发；没有它们无法构建。
+仓库内，也不随 third_party/ 分发；没有它们无法构建。
 
-随仓库分发的部分（tool/）：CMake、.NET SDK、Ninja、zlib / libjpeg-turbo /
+随仓库分发的部分（third_party/）：CMake、.NET SDK、Ninja、zlib / libjpeg-turbo /
 pixman 等静态库、Inno Setup、离线 NuGet 包。工具链入库 ≠ 全部依赖内置。
 
 -- 一键构建 --
@@ -47,19 +47,19 @@ pixman 等静态库、Inno Setup、离线 NuGet 包。工具链入库 ≠ 全部
 
 说明：
   - 干净 clone 后首次 -Installer 会自动静默解压 Inno Setup 运行时
-    （tool/innosetup/），无需手动操作。
+    （third_party/innosetup/），无需手动操作。
   - 构建脚本实际逻辑在 src/build/build.cs（.NET 文件级 C# 脚本），
     build.cmd 只是参数解析壳。
   - 工具链和 CI 完全一致：MSVC（Visual Studio 2022/2026）+ vcpkg 静态库，
     不再使用 MinGW。仓库自带 CMake、.NET SDK、Inno Setup、离线 NuGet 包
-    和 vcpkg 依赖（tool/cmake、tool/dotnet、tool/innosetup、tool/nuget、
-    tool/vcpkg），除了上一段说的 MSVC 与 Windows SDK，不需要再装别的。
-  - NuGet 源首选仓库内 tool/nuget 离线包；NuGet.Config 同时配置了
+    和 vcpkg 依赖（third_party/cmake、third_party/dotnet、third_party/innosetup、third_party/nuget、
+    third_party/vcpkg），除了上一段说的 MSVC 与 Windows SDK，不需要再装别的。
+  - NuGet 源首选仓库内 third_party/nuget 离线包；NuGet.Config 同时配置了
     nuget.org 在线源，还原缺失包时会访问网络——「完全离线构建」
     需单独验证，未验证前不承诺。
   - 构建脚本会自动探测 vcvars64.bat（MSVC 环境）；未装 VS 时
     TestToolchain 阶段直接报缺工具。
-  - 连 macOS 屏幕共享需要 DH(30) 认证，由 tool/vcpkg 里的 nettle 提供
+  - 连 macOS 屏幕共享需要 DH(30) 认证，由 third_party/vcpkg 里的 nettle 提供
     （构建时 -DENABLE_NETTLE=ON）。
 
 
@@ -121,7 +121,7 @@ tmp/build/ci-native。构建目录内的 release 等原生子布局不变，
   cmake --build tmp/build/native --config Release
 
 源码位于 src/（包含 ui、assets、i18n），构建模块与打包脚本分别位于
-src/build/cmake、src/build/release。根目录另外保留 doc/、tool/、tmp/；
+src/build/cmake、src/build/release。根目录另外保留 doc/、third_party/、tmp/；
 完整文档分类见 doc/README.md。树内构建不推荐。
 
 -- 调试构建 --
