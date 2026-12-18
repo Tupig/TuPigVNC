@@ -775,16 +775,33 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   /* 安装日志目录：安装根目录下的 logs\（和运行日志同处）。
      exePath 形如 <app>\bin\TuPigVNC.exe，取两级父目录即安装根。 */
   std::string appLogDir;
+  /* 安装根目录：exePath 取两级父目录。
+     ⚠️ 必须显式传给安装器（/DIR），不能依赖注册表。
+     原因（#56 真实故障，2026-12-19）：Inno Setup 在**升级**时优先读注册表
+     里同一 AppId 的 InstallLocation，而不是脚本里的 DefaultDirName。
+     而我们的安装包没有显式 AppId，用的是 Inno 默认值 TuPigVNC_is1——
+     所有版本共用一个注册项。于是任何一次「装到别的目录」的安装
+     （CI 的冒烟测试装到 $RUNNER_TEMP、本地装到临时目录做验证）
+     都会把注册表的 InstallLocation 改写到那个目录；
+     之后真实用户点更新，安装器就跟着注册表装到那个目录去了——
+     安装「成功」（退出码 0），但用户的原安装目录纹丝不动。
+     显式传 /DIR 后，升级永远装到「程序自己所在目录」，
+     注册表被谁污染都不影响。 */
+  std::string appRootDir;
   {
     const size_t binPos = exePath.find_last_of("\\/");
     if (binPos != std::string::npos) {
       const std::string binDir = exePath.substr(0, binPos);
       const size_t appPos = binDir.find_last_of("\\/");
-      if (appPos != std::string::npos)
-        appLogDir = binDir.substr(0, appPos) + "\\logs";
+      if (appPos != std::string::npos) {
+        appRootDir = binDir.substr(0, appPos);
+        appLogDir = appRootDir + "\\logs";
+      }
     }
     if (appLogDir.empty())
       appLogDir = tempDir;   /* 兜底：至少别让命令行参数变成空串 */
+    if (appRootDir.empty())
+      appRootDir = tempDir;  /* 兜底：同理，/DIR 不能是空串 */
   }
   std::string script;
   script += "@echo off\r\n";
@@ -852,6 +869,7 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
         分行 call、set    → 拿到 7（对） */
   script += "call \"" + installer +
             "\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS "
+            "/DIR=\"" + appRootDir + "\" "
             "/LOG=\"" + appLogDir + "\\\\install.log\" /SP-\r\n";
   script += "set \"_rc=%errorlevel%\"\r\n";
   script += "> \"" + appLogDir +
