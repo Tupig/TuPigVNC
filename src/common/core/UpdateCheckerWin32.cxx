@@ -884,7 +884,7 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
 
      为什么不直接用 lpVerb="runas"（2026-12-18 审计推翻的方案）：
      ① Inno 安装包 manifest 固定 asInvoker，Setup 在需要管理员权限时
-        **会自行请求**（tool/innosetup/whatsnew.htm:122-124 明确写了
+        **会自行请求**（third_party/innosetup/whatsnew.htm:122-124 明确写了
         「If Setup didn't have to request administrative privileges…」），
         外层再提权是多余的一层；
      ② runas 提权的是整个脚本，脚本里最后 `start` 启动的**主程序
