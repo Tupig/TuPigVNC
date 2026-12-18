@@ -23,6 +23,8 @@
 
 #include <stdio.h>
 
+#include <limits>
+
 #include <core/LogWriter.h>
 #include <core/i18n.h>
 
@@ -95,7 +97,12 @@ bool ZlibOutStream::flushBuffer()
   checkCompressionLevel();
 
   zs->next_in = sentUpTo;
-  zs->avail_in = ptr - sentUpTo;
+  // avail_in 是 uInt（32 位无符号），窄化前先查上限——超了会让 zlib
+  // 只处理前半段数据，输出与输入不一致。
+  size_t pending = static_cast<size_t>(ptr - sentUpTo);
+  if (pending > static_cast<size_t>(std::numeric_limits<uInt>::max()))
+    throw std::runtime_error(_("待压缩数据过大"));
+  zs->avail_in = static_cast<uInt>(pending);
 
 #ifdef ZLIBOUT_DEBUG
   vlog.debug("Flush: avail_in %d",zs->avail_in);
@@ -120,9 +127,14 @@ void ZlibOutStream::deflate(int flush)
     return;
 
   do {
-    size_t chunk;
+    // chunk 与 zs->avail_out 同为 uInt，用来算这次实际写出的字节数
+    // （chunk - zs->avail_out）。类型必须一致，否则减法会有隐式转换。
+    uInt chunk;
     zs->next_out = underlying->getptr(1);
-    zs->avail_out = chunk = underlying->avail();
+    // avail_out 是 uInt（32 位无符号），窄化前先查上限。
+    if (underlying->avail() > static_cast<size_t>(std::numeric_limits<uInt>::max()))
+      throw std::runtime_error(_("压缩输出缓冲区过大"));
+    zs->avail_out = chunk = static_cast<uInt>(underlying->avail());
 
 #ifdef ZLIBOUT_DEBUG
     vlog.debug("Calling deflate, avail_in %d, avail_out %d",

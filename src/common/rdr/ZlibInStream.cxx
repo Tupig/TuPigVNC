@@ -22,6 +22,8 @@
 
 #include <assert.h>
 
+#include <limits>
+
 #include <core/i18n.h>
 
 #include <rdr/ZlibInStream.h>
@@ -97,7 +99,11 @@ bool ZlibInStream::fillBuffer()
     throw std::logic_error("ZlibInStream overrun: No underlying stream");
 
   zs->next_out = (uint8_t*)end;
-  zs->avail_out = availSpace();
+  // zlib 的 avail_out 是 uInt（32 位无符号）。缓冲区超过 UINT_MAX 时
+  // 直接窄化会让 zlib 以为空间更小、写出越界——这里明确拒绝。
+  if (availSpace() > static_cast<size_t>(std::numeric_limits<uInt>::max()))
+    throw std::runtime_error(_("解压缓冲区过大"));
+  zs->avail_out = static_cast<uInt>(availSpace());
 
   if (!underlying->hasData(1))
     return false;
@@ -105,7 +111,10 @@ bool ZlibInStream::fillBuffer()
   if (length > bytesIn)
     length = bytesIn;
   zs->next_in = (uint8_t*)underlying->getptr(length);
-  zs->avail_in = length;
+  // 同上：avail_in 也是 uInt。
+  if (length > static_cast<size_t>(std::numeric_limits<uInt>::max()))
+    throw std::runtime_error(_("压缩输入数据过大"));
+  zs->avail_in = static_cast<uInt>(length);
 
   int rc = inflate(zs, Z_SYNC_FLUSH);
   if (rc < 0) {

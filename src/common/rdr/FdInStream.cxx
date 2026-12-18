@@ -41,6 +41,7 @@
 #endif
 
 #include <core/Exception.h>
+#include <limits>
 
 #include <rdr/FdInStream.h>
 
@@ -97,7 +98,11 @@ size_t FdInStream::readFd(uint8_t* buf, size_t len)
     return 0;
 
   do {
-    n = ::recv(fd, (char*)buf, len, 0);
+    // recv 的长度参数在 Windows 上是 int。缓冲区超过 INT_MAX 时直接
+    // 截断会读进错误的范围——这里明确拒绝，而不是让内核截。
+    if (len > static_cast<size_t>(std::numeric_limits<int>::max()))
+      throw core::socket_error("read buffer too large", errorNumber);
+    n = ::recv(fd, (char*)buf, static_cast<int>(len), 0);
   } while (n < 0 && errorNumber == EINTR);
 
   if (n < 0)

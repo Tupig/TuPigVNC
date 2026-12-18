@@ -24,6 +24,8 @@
 #include <core/LogWriter.h>
 #include <core/i18n.h>
 
+#include <limits>
+
 #include <rdr/RandomStream.h>
 
 #include <time.h>
@@ -89,7 +91,11 @@ RandomStream::~RandomStream() {
 bool RandomStream::fillBuffer() {
 #ifdef RFB_HAVE_WINCRYPT
   if (provider) {
-    if (!CryptGenRandom(provider, availSpace(), (uint8_t*)end))
+    // CryptGenRandom 的长度参数是 DWORD（32 位无符号）。缓冲区超过
+    // DWORD_MAX 时窄化会让它只填一部分，随机数序列不完整——这里拒绝。
+    if (availSpace() > static_cast<size_t>(std::numeric_limits<DWORD>::max()))
+      throw core::win32_error(_("随机数缓冲区过大"), GetLastError());
+    if (!CryptGenRandom(provider, static_cast<DWORD>(availSpace()), (uint8_t*)end))
       throw core::win32_error(_("生成随机数据失败"), GetLastError());
     end += availSpace();
   } else {

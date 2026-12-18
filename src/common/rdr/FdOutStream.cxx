@@ -47,6 +47,8 @@
 #include <core/Exception.h>
 #include <core/time.h>
 
+#include <limits>
+
 #include <rdr/FdOutStream.h>
 
 using namespace rdr;
@@ -126,10 +128,16 @@ size_t FdOutStream::writeFd(const uint8_t* data, size_t length)
     // select 只保证你写 SO_SNDLOWAT 个字节不会阻塞，
     // 这个值通常是 1。所以尽量用 MSG_DONTWAIT
     // 来避免阻塞。
+    //
+    // send 的长度参数在 Windows 上是 int；超过 INT_MAX 直接截断会
+    // 只发一部分数据，调用方却以为全发出去了——这里明确拒绝。
+    if (length > static_cast<size_t>(std::numeric_limits<int>::max()))
+      throw core::socket_error("write buffer too large", errorNumber);
+    int sendLen = static_cast<int>(length);
 #ifndef MSG_DONTWAIT
-    n = ::send(fd, (const char*)data, length, 0);
+    n = ::send(fd, (const char*)data, sendLen, 0);
 #else
-    n = ::send(fd, (const char*)data, length, MSG_DONTWAIT);
+    n = ::send(fd, (const char*)data, sendLen, MSG_DONTWAIT);
 #endif
   } while (n < 0 && (errorNumber == EINTR));
 
