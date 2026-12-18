@@ -65,6 +65,7 @@ Name: "{app}\logs"; Permissions: users-modify; Flags: uninsneveruninstall
 ; 不递归打包，避免把历史语言、调试符号和本机数据带入安装包。
 Source: "@TUPIGVNC_PUBLISH_DIR@\bin\*"; Excludes: "*.pdb,TuPigVNCServer.exe,wm_hooks.dll"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "@TUPIGVNC_PUBLISH_DIR@\bin\zh-Hans\*.resources.dll"; DestDir: "{app}\bin\zh-Hans"; Flags: ignoreversion
+Source: "@TUPIGVNC_PUBLISH_DIR@\runtime\*"; DestDir: "{app}\bin\runtime"; Flags: ignoreversion
 Source: "@TUPIGVNC_PUBLISH_DIR@\lib\*.dll"; DestDir: "{app}\lib"; Flags: ignoreversion
 
 ; ---- 被控端（本机共享）----

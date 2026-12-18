@@ -51,7 +51,11 @@ static class Program
     static readonly string Root = (Environment.GetEnvironmentVariable("BUILD_ROOT") ?? "")
         .TrimEnd('\\', '/');
 
-    static readonly string ToolDir = Path.Combine(Root, "tool");
+    // 工具目录名（2026-12-18 从 tool 迁到 third_party，与 .gitignore、
+    // .gitattributes 的规则一致）。改了这里必须同步改：
+    //   .githooks/post-checkout、.githooks/post-merge（钩子里也找 dotnet.exe）
+    //   .github/workflows/msvc.yml、NuGet.Config、src/build/release/CMakeLists.txt
+    static readonly string ToolDir = Path.Combine(Root, "third_party");
     static readonly string BuildRoot = Path.Combine(Root, "tmp", "build");
     static readonly string CmakeExe = Path.Combine(ToolDir, "cmake", "bin", "cmake.exe");
     static readonly string DotnetExe = Path.Combine(ToolDir, "dotnet", "dotnet.exe");
@@ -253,7 +257,7 @@ static class Program
         }
 
         throw new BuildException(
-            "找不到 vcpkg。仓库内应有 tool/vcpkg（零配置构建）；\n" +
+            "找不到 vcpkg。仓库内应有 third_party/vcpkg（零配置构建）；\n" +
             "若已删除，请重新 clone 或用 bootstrap-vcpkg.bat 初始化。\n" +
             "也可设置环境变量 VCPKG_ROOT 指向外部 vcpkg（x64-windows-static 三元组）。");
     }
@@ -426,15 +430,25 @@ static class Program
         }
 
         var dir = Path.GetFullPath(publishDir);
+        // 不变量（#34，2026-12-18 真机验证）：bin\ 只放**产品自身**的文件，
+        // 运行依赖按「原生 / 托管」分到 runtime\ 和 lib\。
+        //
+        //   bin\       TuPigVNC.exe / TuPigVNC.dll / TuPigVNCCore.dll
+        //               deps.json / runtimeconfig.json / 被控端 / zh-Hans\
+        //   runtime\   原生运行库（coreclr、hostfxr、hostpolicy、WPF 渲染库…）
+        //   lib\       托管程序集
+        //
+        // 依据（真实安装副本 + 真机 macOS 屏幕共享实测，logs/dll-layout-test/）：
+        // 把全部原生库挪进 runtime\ 并同步改写 deps.json 的 native 路径后，
+        // 程序正常启动、主窗口出现、连真机收到 88 帧画面、剪贴板 300 KiB
+        // 双向一致、无崩溃日志。
+        //
+        // 历史上这些 DLL 被强制留在 bin\（8d051da48 的注释说 WPF 原生加载器
+        // 只认 exe 同目录），实测证明那条限制对**托管发布产物**不成立——
+        // 真正的原因是当时的重排脚本只改了 deps.json 的 runtime 段，
+        // 没改 native 段。现在两段都改。
         var keepInBin = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "clretwrc.dll", "clrgc.dll", "clrgcexp.dll", "clrjit.dll", "coreclr.dll",
-            "hostfxr.dll", "hostpolicy.dll", "msquic.dll",
-            "System.Private.CoreLib.dll", "System.IO.Compression.Native.dll",
-            "Microsoft.DiaSymReader.Native.amd64.dll", "mscordaccore.dll",
-            "mscordbi.dll", "createdump.exe",
-            "D3DCompiler_47_cor3.dll", "PenImc_cor3.dll", "PresentationNative_cor3.dll",
-            "vcruntime140_cor3.dll", "wpfgfx_cor3.dll", "ijwhost.dll", "DirectWriteForwarder.dll",
             "TuPigVNC.exe", "TuPigVNC.dll", "TuPigVNCCore.dll",
             "TuPigVNC.deps.json", "TuPigVNC.runtimeconfig.json",
             /* 不含 TuPigVNC.pdb：发布目录不带调试符号（崩溃排查走文本
@@ -442,51 +456,95 @@ static class Program
         };
         var keepPatterns = new[] { new System.Text.RegularExpressions.Regex(@"^mscordaccore_amd64_amd64_.*\.dll$") };
 
-        bool Keep(string name) =>
-            keepInBin.Contains(name) || keepPatterns.Any(p => p.IsMatch(name));
+        // 必须留在 bin\ 的：产品程序集、以及**非 DLL 的**其它文件。
+        bool KeepInBin(string name) => keepInBin.Contains(name);
+
+        // 进 runtime\ 的：原生运行库（deps.json 的 native 段）。
+        // 进 lib\ 的：托管程序集（deps.json 的 runtime 段）。
 
         var binDir = Path.Combine(dir, "bin");
         var libDir = Path.Combine(dir, "lib");
+        var runtimeDir = Path.Combine(dir, "runtime");
 
         var rootDlls = Directory.GetFiles(dir, "*.dll");
         if (rootDlls.Length == 0
             && File.Exists(Path.Combine(binDir, "TuPigVNC.exe"))
-            && Directory.Exists(libDir))
+            && Directory.Exists(libDir)
+            && Directory.Exists(runtimeDir)
+            && Directory.Exists(Path.Combine(binDir, "zh-Hans")))
         {
-            Log("  已是 bin\\ + lib\\ 结构，跳过重排。", ConsoleColor.DarkGray);
+            Log("  已是 bin\\ + lib\\ + runtime\\ 结构，跳过重排。", ConsoleColor.DarkGray);
             return;
         }
 
-        if (Directory.Exists(binDir) || Directory.Exists(libDir) ||
+        if (Directory.Exists(binDir) || Directory.Exists(libDir) || Directory.Exists(runtimeDir) ||
             Directory.GetDirectories(dir).Any(d => !Path.GetFileName(d).Equals("zh-Hans", StringComparison.OrdinalIgnoreCase)))
             throw new BuildException("平铺发布目录含非预期子目录，请使用全新暂存目录。");
         Directory.CreateDirectory(binDir);
         Directory.CreateDirectory(libDir);
+        Directory.CreateDirectory(runtimeDir);
 
-        var moved = 0;
+        // 先从 deps.json 读出「哪些是原生、哪些是托管」——分类依据是
+        // .NET 自己的清单，不是我们猜的文件名。
+        var flatDepsPath = Path.Combine(dir, "TuPigVNC.deps.json");
+        if (!File.Exists(flatDepsPath))
+            throw new BuildException($"找不到 deps.json：{flatDepsPath}");
+        var flatDeps = JsonNode.Parse(File.ReadAllText(flatDepsPath))!;
+        var flatTargets = flatDeps["targets"]!.AsObject();
+        var flatWin = flatTargets.FirstOrDefault(kv =>
+            kv.Key.Contains("win-x64", StringComparison.OrdinalIgnoreCase)).Value;
+        if (flatWin == null)
+            throw new BuildException("deps.json 里找不到 win-x64 目标");
+
+        // 原生库名单：来自 deps.json 的 native 段，**再加上**被 .NET 放进
+        // runtime 段的特例（DirectWriteForwarder.dll 就是这样——SDK 把它
+        // 声明成 runtime，但它是被原生加载器加载的 .dll）。
+        //
+        // 为什么不按段分类：按段分会把 DirectWriteForwarder 放进 lib\，
+        // 而 WPF 的原生加载器按「exe 同目录 / deps 路径」找它，放错地方
+        // 就是安装完一启动就崩。
+        var nativeNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (_, pkg) in flatWin.AsObject())
+        {
+            if (pkg?["native"] is JsonObject natives)
+                foreach (var (key, _) in natives)
+                    nativeNames.Add(Path.GetFileName(key));
+        }
+        foreach (var special in new[] { "DirectWriteForwarder.dll" })
+            nativeNames.Add(special);
+
+        var movedLib = 0;
+        var movedRuntime = 0;
         foreach (var file in Directory.GetFiles(dir))
         {
             var name = Path.GetFileName(file);
-            if (Keep(name))
+            if (KeepInBin(name))
             {
                 File.Move(file, Path.Combine(binDir, name), overwrite: true);
             }
+            else if (nativeNames.Contains(name))
+            {
+                // 原生运行库 → runtime\
+                File.Move(file, Path.Combine(runtimeDir, name), overwrite: true);
+                movedRuntime++;
+            }
             else if (Path.GetExtension(name).Equals(".dll", StringComparison.OrdinalIgnoreCase))
             {
+                // 托管程序集 → lib\
                 File.Move(file, Path.Combine(libDir, name), overwrite: true);
-                moved++;
+                movedLib++;
             }
             else
             {
                 File.Move(file, Path.Combine(binDir, name), overwrite: true);
             }
         }
-        Log($"  移入 lib\\: {moved} 个托管 DLL", ConsoleColor.Green);
+        Log($"  移入 lib\\: {movedLib} 个托管程序集，runtime\\: {movedRuntime} 个原生库", ConsoleColor.Green);
 
         foreach (var cultureDir in Directory.GetDirectories(dir))
         {
             var name = Path.GetFileName(cultureDir);
-            if (name is "bin" or "lib") continue;
+            if (name is "bin" or "lib" or "runtime") continue;
             Directory.Move(cultureDir, Path.Combine(binDir, name));
         }
 
@@ -509,37 +567,67 @@ static class Program
             throw new BuildException("deps.json 里找不到 win-x64 目标");
         }
 
+        // 不变量：资源（resources）路径和元数据原样保留；runtime 段指向
+        // ../lib/（托管程序集在 lib\，相对 bin\ 是上一级）；native 段指向
+        // runtime/（原生库就在 bin\runtime\）。
+        //
+        // 关键：native 段**以前从不改写**，原生 DLL 全部留在 bin\。
+        // 现在原生库搬进 runtime\，就必须同步改 native 段的路径，
+        // 否则运行时按旧路径找、找不到就启动失败。
         var rewritten = 0;
+        var rewrittenNative = 0;
         foreach (var (_, pkg) in winTarget.AsObject())
         {
-            // 不变量：资源路径和元数据原样保留；只有 runtime 路径可重排。
-            foreach (var section in new[] { "runtime" })
+            // 托管程序集：bin\ → lib\，路径写成 ../lib/xxx.dll
+            // 但原生特例（DirectWriteForwarder）要写 runtime/xxx.dll。
+            if (pkg?["runtime"] is JsonObject runtimeEntries)
             {
-                if (pkg?[section] is not JsonObject entries) continue;
-                var newEntries = new JsonObject();
-                foreach (var (propName, propValue) in entries)
+                var newRuntime = new JsonObject();
+                foreach (var (propName, propValue) in runtimeEntries)
                 {
-                    // 只要这个 DLL 留在 bin\（keepInBin），deps 就必须写扁平名。
-                    // 写成 ../lib/xxx.dll 的话：文件在 bin\，deps 却指向 lib\，
-                    // 除了少数 host 有回退能蒙混过关，WPF 原生加载器（如
-                    // DirectWriteForwarder）会直接 FileNotFoundException——
-                    // 安装完一启动就崩，而构建脚本还报成功。
                     var flatName = Path.GetFileName(propName);
                     if (propName.StartsWith("../lib/", StringComparison.Ordinal))
                     {
-                        newEntries[propName] = propValue?.DeepClone();
+                        newRuntime[propName] = propValue?.DeepClone();
                     }
-                    else if (Keep(flatName))
+                    else if (KeepInBin(flatName))
                     {
-                        newEntries[flatName] = propValue?.DeepClone();
+                        // 产品程序集留在 bin\，路径保持扁平名
+                        newRuntime[flatName] = propValue?.DeepClone();
+                    }
+                    else if (nativeNames.Contains(flatName))
+                    {
+                        // 原生特例：即使声明在 runtime 段，也要指到 runtime\
+                        newRuntime[$"runtime/{flatName}"] = propValue?.DeepClone();
+                        rewritten++;
                     }
                     else
                     {
-                        newEntries[$"../lib/{propName}"] = propValue?.DeepClone();
+                        newRuntime[$"../lib/{flatName}"] = propValue?.DeepClone();
                         rewritten++;
                     }
                 }
-                pkg[section] = newEntries;
+                pkg["runtime"] = newRuntime;
+            }
+
+            // 原生库：bin\ → runtime\，路径写成 runtime/xxx.dll
+            if (pkg?["native"] is JsonObject nativeEntries)
+            {
+                var newNative = new JsonObject();
+                foreach (var (propName, propValue) in nativeEntries)
+                {
+                    var flatName = Path.GetFileName(propName);
+                    if (propName.StartsWith("runtime/", StringComparison.Ordinal))
+                    {
+                        newNative[propName] = propValue?.DeepClone();
+                    }
+                    else
+                    {
+                        newNative[$"runtime/{flatName}"] = propValue?.DeepClone();
+                        rewrittenNative++;
+                    }
+                }
+                pkg["native"] = newNative;
             }
         }
         File.WriteAllText(depsPath, deps.ToJsonString(new JsonSerializerOptions
@@ -547,15 +635,31 @@ static class Program
             WriteIndented = false,
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         }), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        Log($"  deps.json 重写: {rewritten} 条 runtime 路径 → ../lib/", ConsoleColor.Green);
+        Log($"  deps.json 重写: runtime {rewritten} 条 → ../lib/，native {rewrittenNative} 条 → runtime/", ConsoleColor.Green);
 
+        // 残留检查：bin\ 只允许产品程序集，运行库必须已分到 runtime\ / lib\。
         var leftover = Directory.GetFiles(binDir, "*.dll")
             .Select(Path.GetFileName)
-            .Where(n => !Keep(n!))
+            .Where(n => !KeepInBin(n!))
             .ToList();
         if (leftover.Count > 0)
         {
             throw new BuildException($"bin\\ 仍残留未重排的 DLL：{string.Join(", ", leftover)}");
+        }
+
+        // runtime\ 里的每个原生库都必须在 deps.json 的 native 段里声明为
+        // runtime/xxx.dll——对不上就是启动时找不到文件。
+        foreach (var (_, pkg) in winTarget.AsObject())
+        {
+            if (pkg?["native"] is not JsonObject natives) continue;
+            foreach (var (key, _) in natives)
+            {
+                if (!key.StartsWith("runtime/", StringComparison.Ordinal))
+                    throw new BuildException($"deps.json native 路径未指向 runtime\\：{key}");
+                var file = Path.Combine(runtimeDir, Path.GetFileName(key));
+                if (!File.Exists(file))
+                    throw new BuildException($"runtime\\ 缺少原生库：{Path.GetFileName(key)}");
+            }
         }
 
         var libCount = Directory.GetFiles(libDir, "*.dll").Length;
@@ -649,7 +753,8 @@ static class Program
         // 本地与 CI 一致：不允许发布符号、旧核心或额外资源目录；发现混入时拒绝打包，不递归删除。
         var bin = Path.Combine(publishDir, "bin");
         var zh = Path.Combine(bin, "zh-Hans");
-        foreach (var dir in new[] { bin, Path.Combine(publishDir, "lib"), zh })
+        var runtime = Path.Combine(publishDir, "runtime");
+        foreach (var dir in new[] { bin, Path.Combine(publishDir, "lib"), zh, runtime })
         {
             if (File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint))
                 throw new BuildException($"发布目录不能是链接：{dir}");
@@ -839,7 +944,8 @@ static class Program
 
         var binDir = Path.Combine(root, "bin");
         var libDir = Path.Combine(root, "lib");
-        foreach (var dir in new[] { binDir, libDir })
+        var runtimeDir = Path.Combine(root, "runtime");
+        foreach (var dir in new[] { binDir, libDir, runtimeDir })
         {
             if (!Directory.Exists(dir))
                 throw new BuildException($"清单拒绝：缺少产品目录 {dir}");
@@ -847,13 +953,13 @@ static class Program
                 throw new BuildException($"清单拒绝：产品目录是链接 {dir}");
         }
 
-        // stage 根只允许 bin、lib 和本清单——其他条目按非产品数据拒绝。
+        // stage 根只允许 bin、lib、runtime 和本清单——其他条目按非产品数据拒绝。
         foreach (var entry in Directory.EnumerateFileSystemEntries(root))
         {
             var name = Path.GetFileName(entry);
             if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
                 throw new BuildException($"清单拒绝：stage 根含链接 {entry}");
-            if (name is "bin" or "lib" ||
+            if (name is "bin" or "lib" or "runtime" ||
                 string.Equals(name, manifestName, StringComparison.OrdinalIgnoreCase))
                 continue;
             throw new BuildException($"清单拒绝：stage 根含非产品数据 {entry}");
@@ -862,6 +968,13 @@ static class Program
         // ---- 期望集合：deps.json 路径 + 明确名单 + 简中 12 项 ----
         var expectBin = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var expectLib = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var expectRuntime = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 被控端和 wm_hooks 由安装器单独提供（[Files] 里有独立 Source 行），
+        // 不属于 WPF 发布内容，不该出现在 WPF 清单里。
+        var installedSeparately = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "TuPigVNCServer.exe", "wm_hooks.dll"
+        };
 
         // 明确的主程序/核心/配置：不依赖 deps.json 的自有文件。
         foreach (var name in new[] { "TuPigVNC.exe", "TuPigVNC.dll", "TuPigVNCCore.dll",
@@ -883,7 +996,10 @@ static class Program
             "clretwrc.dll", "clrgc.dll", "clrgcexp.dll", "clrjit.dll", "coreclr.dll",
             "createdump.exe", "hostfxr.dll", "hostpolicy.dll", "mscordaccore.dll",
             "mscordbi.dll", "msquic.dll", "D3DCompiler_47_cor3.dll", "PenImc_cor3.dll",
-            "PresentationNative_cor3.dll", "ijwhost.dll", "vcruntime140_cor3.dll", "wpfgfx_cor3.dll"
+            "PresentationNative_cor3.dll", "ijwhost.dll", "vcruntime140_cor3.dll", "wpfgfx_cor3.dll",
+            // .NET 把这个原生库声明在 runtime 段，但它是原生加载器加载的，
+            // 实际文件在 runtime\，不算托管程序集。
+            "DirectWriteForwarder.dll"
         };
 
         var depsPath = Path.Combine(binDir, "TuPigVNC.deps.json");
@@ -909,15 +1025,22 @@ static class Program
                             throw new BuildException($"清单拒绝：deps.json resources 非预期资源 {propName}");
                         continue;
                     }
-                    if (section == "native" && !nativeNames.Contains(propName) &&
-                        !System.Text.RegularExpressions.Regex.IsMatch(propName,
+                    // native 段的路径统一是 runtime/xxx.dll（原生库在 runtime\）。
+                    // 比对时取文件名，白名单也按文件名写。
+                    var nativeFileName = propName.StartsWith("runtime/", StringComparison.Ordinal)
+                        ? propName["runtime/".Length..] : propName;
+                    if (section == "native" && !nativeNames.Contains(nativeFileName) &&
+                        !System.Text.RegularExpressions.Regex.IsMatch(nativeFileName,
                             @"\Amscordaccore_amd64_amd64_\d+\.\d+\.\d+\.\d+\.dll\z",
                             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant))
                         throw new BuildException($"清单拒绝：deps.json native 非预期文件 {propName}");
                     if (section == "runtime" && !propName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                         throw new BuildException($"清单拒绝：deps.json runtime 非程序集 DLL {propName}");
 
-                    // ../lib/ 只允许单层文件名；native 只允许 bin 内的扁平名。
+                    // 路径规则（与重排逻辑一致）：
+                    //   ../lib/xxx.dll   → 托管程序集在 lib\
+                    //   runtime/xxx.dll  → 原生库在 runtime\
+                    //   xxx.dll          → 产品程序集在 bin\
                     if (propName.StartsWith("../lib/", StringComparison.Ordinal))
                     {
                         var libName = propName["../lib/".Length..];
@@ -926,6 +1049,22 @@ static class Program
                             libName.Contains("..", StringComparison.Ordinal))
                             throw new BuildException($"清单拒绝：deps.json {section} 路径越界 {propName}");
                         expectLib.Add(libName);
+                    }
+                    else if (propName.StartsWith("runtime/", StringComparison.Ordinal))
+                    {
+                        var rtName = propName["runtime/".Length..];
+                        // runtime/ 前缀出现在 native 段（原生库）和 runtime 段
+                        // （DirectWriteForwarder 这类特例）——两种都指向 runtime\。
+                        if (rtName.Length == 0 ||
+                            rtName.Contains('/') || rtName.Contains('\\') ||
+                            rtName.Contains("..", StringComparison.Ordinal))
+                            throw new BuildException($"清单拒绝：deps.json {section} 路径越界 {propName}");
+                        expectRuntime.Add(rtName);
+                    }
+                    else if (section == "runtime" && nativeNames.Contains(propName))
+                    {
+                        // 原生特例被声明在 runtime 段，实际文件在 runtime\
+                        expectRuntime.Add(propName);
                     }
                     else
                     {
@@ -939,7 +1078,8 @@ static class Program
         }
 
         // ---- 实际集合（链接、子目录规则在此把关）----
-        static HashSet<string> CollectFiles(string dir, bool allowZhHans)
+        static HashSet<string> CollectFiles(string dir, bool allowZhHans,
+            HashSet<string> installedSeparately)
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in Directory.EnumerateFileSystemEntries(dir, "*", SearchOption.AllDirectories))
@@ -953,12 +1093,17 @@ static class Program
                         continue;
                     throw new BuildException($"清单拒绝：产品目录含非预期子目录 {entry}");
                 }
-                set.Add(Path.GetRelativePath(dir, entry).Replace('\\', '/'));
+                var rel = Path.GetRelativePath(dir, entry).Replace('\\', '/');
+                // 被控端和 wm_hooks 由安装器单独提供，不属于 WPF 发布内容。
+                if (installedSeparately.Contains(Path.GetFileName(rel)))
+                    continue;
+                set.Add(rel);
             }
             return set;
         }
-        var actualBin = CollectFiles(binDir, allowZhHans: true);
-        var actualLib = CollectFiles(libDir, allowZhHans: false);
+        var actualBin = CollectFiles(binDir, allowZhHans: true, installedSeparately);
+        var actualLib = CollectFiles(libDir, allowZhHans: false, installedSeparately);
+        var actualRuntime = CollectFiles(runtimeDir, allowZhHans: false, installedSeparately);
 
         // ---- 精确集合比对：额外 / 缺失都拒绝，只报错不删文件 ----
         static void Compare(string label, HashSet<string> actual, HashSet<string> expected)
@@ -974,6 +1119,7 @@ static class Program
         }
         Compare("bin", actualBin, expectBin);
         Compare("lib", actualLib, expectLib);
+        Compare("runtime", actualRuntime, expectRuntime);
 
         // 版本以 EXE 实际字节为准，并与源码 VERSION 核对——只读源码不算数。
         var exeVersion = FileVersionInfo.GetVersionInfo(Path.Combine(binDir, "TuPigVNC.exe")).FileVersion;
@@ -985,7 +1131,8 @@ static class Program
         // ---- 全部校验通过，才组装并写清单 ----
         var files = new List<(string Rel, long Size, string Sha256)>();
         foreach (var (dir, prefix, set) in new[]
-                 { (binDir, "bin", actualBin), (libDir, "lib", actualLib) })
+                 { (binDir, "bin", actualBin), (libDir, "lib", actualLib),
+                   (runtimeDir, "runtime", actualRuntime) })
         {
             foreach (var rel in set)
             {
@@ -1006,7 +1153,7 @@ static class Program
             ["schemaVersion"] = 1,
             ["layoutVersion"] = 1,
             ["scope"] = "wpf-only",
-            ["note"] = "仅覆盖 WPF 发布 stage（bin+lib），不是完整安装清单；" +
+            ["note"] = "仅覆盖 WPF 发布 stage（bin+runtime+lib），不是完整安装清单；" +
                        "安装器额外文件（被控端、文档、locale）不在其中。",
             ["appVersion"] = exeVersion,
             ["fileCount"] = ordered.Length,
@@ -1014,6 +1161,7 @@ static class Program
             {
                 ["bin"] = binTop,
                 ["satellites"] = satelliteCount,
+                ["runtime"] = actualRuntime.Count,
                 ["lib"] = actualLib.Count,
             },
             ["files"] = new JsonArray(ordered.Select(f => (JsonNode)new JsonObject
