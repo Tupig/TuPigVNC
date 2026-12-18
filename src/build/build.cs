@@ -55,7 +55,7 @@ static class Program
     // 工具目录名（2026-12-18 从 tool 迁到 third_party，与 .gitignore、
     // .gitattributes 的规则一致）。改了这里必须同步改：
     //   .githooks/post-checkout、.githooks/post-merge（钩子里也找 dotnet.exe）
-    //   .github/workflows/msvc.yml、NuGet.Config、src/build/release/CMakeLists.txt
+    //   .github/workflows/msvc.yml、src/build/NuGet.Config、src/build/release/CMakeLists.txt
     static readonly string ToolDir = Path.Combine(Root, "third_party");
     // 构建产物目录：2026-12-18 从 tmp/build 迁到 logs/cache/build。
     // 理由：缓存统一在 logs/cache/<依赖名>/（见
@@ -69,7 +69,7 @@ static class Program
     // 用 Visual Studio 生成器（和 CI 一致），产物在 Release\ 子目录下。
     static readonly string NativeBuildDir = Path.Combine(BuildRoot, "native");
     static readonly string CoreDllPath = Path.Combine(
-        NativeBuildDir, "ui", "TuPigVNC.Core", "Release", "TuPigVNCCore.dll");
+        NativeBuildDir, "ui", "TuPigVNCCore", "Release", "TuPigVNCCore.dll");
     static readonly string PublishDir = Path.Combine(BuildRoot, "publish");
 
     // ============================================================
@@ -558,11 +558,11 @@ static class Program
     {
         Log("=== 编译原生核心 DLL ===", ConsoleColor.Cyan);
 
-        // 产品构建只编 TuPigVNC.Core，不含任何测试目标。
+        // 产品构建只编 TuPigVNCCore，不含任何测试目标。
         // Visual Studio 生成器是多配置的，必须显式 --config Release
         // （Ninja 生成器靠 CMAKE_BUILD_TYPE，VS 生成器不认那个变量）。
         RunProcess(CmakeExe,
-            ["--build", NativeBuildDir, "--config", "Release", "--target", "TuPigVNC.Core", "--parallel"],
+            ["--build", NativeBuildDir, "--config", "Release", "--target", "TuPigVNCCore", "--parallel"],
             "原生核心编译失败");
 
         if (!File.Exists(CoreDllPath))
@@ -598,7 +598,7 @@ static class Program
             "-p:Platform=x64",
             $"-p:Version={buildVersion}",
             $"-p:TupigVncBuildDir={NativeBuildDir}",
-            $"-p:RestoreConfigFile={Path.Combine(Root, "NuGet.Config")}",
+            $"-p:RestoreConfigFile={Path.Combine(Root, "src", "build", "NuGet.Config")}",
             "--output", stage,
         ], "dotnet publish 失败");
 

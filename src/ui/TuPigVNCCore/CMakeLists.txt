@@ -4,7 +4,7 @@
 # rfb::CConnection），GUI 无关，只依赖 src/common 下的 core/rdr/
 # network/rfb/rfbclient 静态库。
 
-add_library(TuPigVNC.Core SHARED
+add_library(TuPigVNCCore SHARED
   VncAbi.cxx
   VncSession.cxx
 )
@@ -13,28 +13,28 @@ add_library(TuPigVNC.Core SHARED
 # 工厂和 Win32 实现都不依赖 FLTK，直接编进 Core。
 # 它们放在 src/vncviewer 下但只依赖 src/common，故显式列出源文件。
 if(WIN32)
-  target_sources(TuPigVNC.Core PRIVATE
+  target_sources(TuPigVNCCore PRIVATE
     ${CMAKE_SOURCE_DIR}/src/vncviewer/AudioOutput.cxx
     ${CMAKE_SOURCE_DIR}/src/vncviewer/AudioOutputWin32.cxx
   )
 elseif(HAVE_AUDIO)
-  target_sources(TuPigVNC.Core PRIVATE
+  target_sources(TuPigVNCCore PRIVATE
     ${CMAKE_SOURCE_DIR}/src/vncviewer/AudioOutput.cxx
     ${CMAKE_SOURCE_DIR}/src/vncviewer/AudioOutputPulse.cxx
   )
 endif()
 
-target_include_directories(TuPigVNC.Core PUBLIC
+target_include_directories(TuPigVNCCore PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}
   ${CMAKE_SOURCE_DIR}/src/common
 )
 
-target_include_directories(TuPigVNC.Core PRIVATE
+target_include_directories(TuPigVNCCore PRIVATE
   ${CMAKE_SOURCE_DIR}/src/vncviewer
 )
 
 # 导出宏：只有构建 DLL 时定义
-target_compile_definitions(TuPigVNC.Core PRIVATE
+target_compile_definitions(TuPigVNCCore PRIVATE
   TUPIGVNC_CORE_EXPORTS
   _CRT_SECURE_NO_WARNINGS
   # 版本号唯一来源是根 CMakeLists.txt 的 set(VERSION ...)，
@@ -43,7 +43,7 @@ target_compile_definitions(TuPigVNC.Core PRIVATE
 )
 
 # 静态 CRT 与主工程保持一致（/MT），避免 C# 侧 self-contained 时 CRT 冲突
-set_target_properties(TuPigVNC.Core PROPERTIES
+set_target_properties(TuPigVNCCore PROPERTIES
   MSVC_RUNTIME_LIBRARY "MultiThreaded"
   OUTPUT_NAME "TuPigVNCCore"
 )
@@ -52,14 +52,14 @@ set_target_properties(TuPigVNC.Core PROPERTIES
 # 而 C# 的 P/Invoke 和 WPF 工程都按 TuPigVNCCore.dll 查找。
 # 去掉前缀，让两套编译器产出同样的文件名。
 if(MINGW)
-  set_target_properties(TuPigVNC.Core PROPERTIES PREFIX "")
+  set_target_properties(TuPigVNCCore PROPERTIES PREFIX "")
 endif()
 
 # MinGW 构建必须把 libstdc++ / libgcc / libwinpthread 静态链进来，
 # 否则 DLL 依赖 MinGW 安装目录下的三个运行时 DLL——用户机器上不一定有，
 # 出现「找不到指定的模块 (0x8007007E)」。静态链接后 DLL 自包含。
 if(MINGW)
-  target_link_options(TuPigVNC.Core PRIVATE
+  target_link_options(TuPigVNCCore PRIVATE
     -static
     -static-libgcc
     -static-libstdc++
@@ -68,7 +68,7 @@ endif()
 
 # 复用 src/common 已有的静态库；rfbclient 依赖 rfb/rdr/network/core，
 # 这里全部显式列出，保证链接顺序与依赖解析。
-target_link_libraries(TuPigVNC.Core PRIVATE
+target_link_libraries(TuPigVNCCore PRIVATE
   rfbclient
   rfb
   network
@@ -77,26 +77,26 @@ target_link_libraries(TuPigVNC.Core PRIVATE
 )
 
 # 第三方运行库（来自 vcpkg 静态三元组）
-target_link_libraries(TuPigVNC.Core PRIVATE
+target_link_libraries(TuPigVNCCore PRIVATE
   ${JPEG_LIBRARIES}
   ${ZLIB_LIBRARIES}
   ${PIXMAN_LIBRARIES}
 )
 
 if(NETTLE_FOUND)
-  target_link_libraries(TuPigVNC.Core PRIVATE
+  target_link_libraries(TuPigVNCCore PRIVATE
     ${HOGWEED_LIBRARIES}
     ${NETTLE_LIBRARIES}
   )
 endif()
 
 if(WIN32)
-  target_link_libraries(TuPigVNC.Core PRIVATE
+  target_link_libraries(TuPigVNCCore PRIVATE
     ws2_32 winhttp bcrypt
     ole32 mfplat mfuuid wmcodecdspuuid
     # waveOut 音频播放（AudioOutputWin32）
     winmm
   )
 else()
-  target_link_libraries(TuPigVNC.Core PRIVATE pthread)
+  target_link_libraries(TuPigVNCCore PRIVATE pthread)
 endif()

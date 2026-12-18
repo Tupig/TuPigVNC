@@ -519,7 +519,7 @@ endif()
 # Linux 打包有意义，Windows 产品构建不需要，随 viewer 一起移除。
 
 # WinUI 3 前端用的原生核心 DLL（C ABI，供 C# P/Invoke 调用）。
-add_subdirectory(src/ui/TuPigVNC.Core ui/TuPigVNC.Core)
+add_subdirectory(src/ui/TuPigVNCCore ui/TuPigVNCCore)
 
 # 安装包（Inno Setup 脚本)走主产品路径：WPF 客户端 + 被控端，
 # 和 FLTK 查看器（BUILD_VIEWER）无关。之前挂在 BUILD_VIEWER 下，
