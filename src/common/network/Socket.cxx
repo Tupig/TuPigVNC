@@ -84,6 +84,14 @@ bool network::isSocketListening(int sock)
 // 不变量（可判定）：对任何能表示成 int 的句柄，返回值转回平台句柄后
 // 与原句柄完全相等；超出 int 范围时抛异常，绝不返回被截断的值。
 //
+// 调用契约：本函数**不是**平台失败判定入口。调用方必须先按平台约定
+// 判掉失败值（Windows 的 ::socket/::accept 返回 INVALID_SOCKET、POSIX
+// 返回 -1），只有成功值才进来转换。四个调用点（Socket.cxx::accept、
+// TcpSocket 构造、TcpListener 构造、findFreeTcpPort）都遵守这个顺序。
+// 若失败值仍被传进来（例如调用方漏判），全 1 的 INVALID_SOCKET 或任何
+// > INT_MAX 的值都会被下面的上界检查捕获抛 socket_error——这是最后
+// 防线，不是常规路径。
+//
 // 为什么必须检查而不是直接 static_cast：Windows 上 SOCKET 是 64 位
 // UINT_PTR，句柄值超出 int 范围时静默截断会让后续所有 socket 操作
 // 作用在**别的**句柄上（可能是别的套接字），这类 bug 极难排查。
@@ -91,8 +99,9 @@ bool network::isSocketListening(int sock)
 int network::socketHandleToInt(uintptr_t handle)
 {
   // 上界：int 是 32 位有符号，最大 2^31-1。
-  // 下界：-1 是 socket() 失败时的约定返回值（INVALID_SOCKET 在这里
-  // 映射成 -1），负数一律视为非法。
+  // uintptr_t 没有负数——不要在这里写「负数非法」，那是类型上不存在的
+  // 分支；失败值 INVALID_SOCKET 是全 1（0xFFFF...F），与任何 > INT_MAX
+  // 的值走同一条上界检查抛异常。
   constexpr uintptr_t kMaxInt = static_cast<uintptr_t>(INT_MAX);
 
   if (handle > kMaxInt)
