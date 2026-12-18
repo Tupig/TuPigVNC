@@ -3,7 +3,7 @@
 *******************************************************************************
 
 本文分三部分：
-  第一章  Windows x64 发布包 —— 零配置一键构建（推荐，所有工具链已入库）
+  第一章  Windows x64 发布包 —— 一键构建（推荐，工具链随仓库分发）
   第二章  从源码全量构建 —— vcpkg + Visual Studio（上游 CMake 路径）
   附录    上游 Unix 构建配方 —— Xvnc / TLS / 交叉编译（遗留参考，未纳入 CI 验证）
 
@@ -138,11 +138,22 @@ Windows 发布包不走此开关，而是用 dotnet publish 的自包含模式�
 
 -- 发布布局 --
 
-WPF 前端按 lib/ 与 bin/ 平级重排：
+WPF 前端按 bin/ 、runtime/ 、lib/ 三层重排：
   bin/TuPigVNC.exe            主程序（自包含，不依赖系统 .NET）
+  bin/TuPigVNC.dll           托管主程序集
   bin/TuPigVNCCore.dll       原生核心（P/Invoke 依赖，必须与 exe 同目录）
+  bin/TuPigVNC.deps.json     依赖清单（记录各文件实际位置）
+  bin/TuPigVNC.runtimeconfig.json
+  bin/zh-Hans\                简体中文界面资源
+  runtime\                    21 个原生运行库（coreclr、hostfxr、
+                              hostpolicy、WPF 渲染库等）
+  lib\                        230 个托管程序集
   User\、logs\                运行时自动创建（用户数据与日志，
                               不在源码仓库中）
+
+注：运行时目录名由 .NET 的依赖清单决定，改动 bin/runtime/lib 的相对
+位置必须同步改写 deps.json 的 runtime 与 native 两段，否则程序启动
+时会找不到库。构建脚本的目录重排步骤已同时改写这两段。
 
 
 =================================
