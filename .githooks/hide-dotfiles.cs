@@ -60,6 +60,31 @@ static class Program
                 }
             }
 
+            // 3) 未跟踪但没被 ignore 的点开头条目。
+            //    「没被 ignore」很重要：--exclude-standard 会跳过被忽略的
+            //    路径，所以 .claude\ 这类本地目录不会被列进来（它们由
+            //    第 1 步的顶层枚举覆盖）。
+            //
+            //    为什么加这一步：开发者新写一个 .env / .editorconfig.local
+            //    之类，提交前不会触发 checkout/merge，钩子也就不会跑——
+            //    这些文件会明晃晃躺在资源管理器里。列出来后由调用方
+            //    （手动跑或 pre-commit 钩子）设置隐藏。
+            var untracked = RunGit(root, "ls-files", "-z --others --exclude-standard");
+            if (!string.IsNullOrEmpty(untracked))
+            {
+                foreach (var rel in untracked.Split('\0'))
+                {
+                    if (string.IsNullOrWhiteSpace(rel)) continue;
+                    var leaf = Path.GetFileName(rel);
+                    if (!leaf.StartsWith('.')) continue;
+                    var full = Path.Combine(root, rel.Replace('/', '\\'));
+                    if (File.Exists(full) || Directory.Exists(full))
+                    {
+                        targets.Add(full);
+                    }
+                }
+            }
+
             // 逐条设置。只加 Hidden 位，不动其它属性（ReadOnly 等照旧）。
             foreach (var path in targets.Order(StringComparer.OrdinalIgnoreCase))
             {

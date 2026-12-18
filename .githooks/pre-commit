@@ -1,0 +1,16 @@
+#!/bin/sh
+# 提交前把点开头的文件/目录设成 Windows 隐藏属性。
+#
+# 为什么 post-checkout 不够：开发者新写一个 .env、.editorconfig.local 之类，
+# 提交前不会触发 checkout/merge，钩子也就不会跑——这些文件会明晃晃躺在
+# 资源管理器里。提交前补一次，覆盖这条路径。
+#
+# 任何失败都必须吞掉——钩子报错会挡住 Git 操作，违反「不得影响提交推送」。
+#
+# 用仓库自带的 dotnet（零配置）；找不到就静默跳过，不影响 Git。
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DOTNET="$REPO_ROOT/third_party/dotnet/dotnet.exe"
+if [ -x "$DOTNET" ]; then
+    "$DOTNET" run --file "$REPO_ROOT/.githooks/hide-dotfiles.cs" "$REPO_ROOT" >/dev/null 2>&1 || true
+fi
+exit 0
