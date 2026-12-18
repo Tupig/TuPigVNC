@@ -177,10 +177,10 @@ jobs:
             -DENABLE_AUDIO=ON `
             -DENABLE_GNUTLS=OFF `
             -DENABLE_NETTLE=ON `
-            -S . -B tmp/build/ci-native
+            -S . -B logs/cache/build/ci-native
 
       - name: Build
-        run: cmake --build tmp/build/ci-native --config Release
+        run: cmake --build logs/cache/build/ci-native --config Release
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
@@ -198,15 +198,15 @@ jobs:
           dotnet publish src/ui/TuPigVNC.Wpf/TuPigVNC.Wpf.csproj `
             -c Release -p:Platform=x64 --self-contained true `
             "-p:Version=$version" `
-            "-p:TupigVncBuildDir=$env:GITHUB_WORKSPACE/tmp/build/ci-native" `
-            -o tmp/build/ci-native/publish
+            "-p:TupigVncBuildDir=$env:GITHUB_WORKSPACE/logs/cache/build/ci-native" `
+            -o logs/cache/build/ci-native/publish
           if ($LASTEXITCODE -ne 0) { throw "WPF publish failed" }
           # 平铺的发布目录重排成 bin\ + lib\（和本地 build.cmd 走同一份 C# 逻辑）。
-          dotnet run --file src/build/build.cs -- --restructure tmp/build/ci-native/publish tmp/build/ci-native/ui/TuPigVNC.Core/Release/TuPigVNCCore.dll
+          dotnet run --file src/build/build.cs -- --restructure logs/cache/build/ci-native/publish logs/cache/build/ci-native/ui/TuPigVNC.Core/Release/TuPigVNCCore.dll
           if ($LASTEXITCODE -ne 0) { throw "Restructure publish layout failed" }
           # 重排后主程序在 publish\bin\ 下。
           foreach ($name in @('TuPigVNC.exe', 'TuPigVNC.dll', 'TuPigVNCCore.dll')) {
-            if (-not (Test-Path "tmp/build/ci-native/publish/bin/$name")) { throw "Missing artifact: bin/$name" }
+            if (-not (Test-Path "logs/cache/build/ci-native/publish/bin/$name")) { throw "Missing artifact: bin/$name" }
           }
           # 版本号必须与 CMakeLists 一致——本地 build.cmd 有这个校验，
           # CI 也必须拦住，否则「检查更新」会一直误判有新版本。
@@ -224,7 +224,7 @@ jobs:
           #
           # 这里只验「进程能活着启动」：GUI 没有控制台时会弹 MessageBox
           # 等人点，所以用 Start-Process + 限时存活判断，不依赖退出码。
-          $exe = Join-Path $env:GITHUB_WORKSPACE 'tmp/build/ci-native/publish/bin/TuPigVNC.exe'
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'logs/cache/build/ci-native/publish/bin/TuPigVNC.exe'
           if (-not (Test-Path $exe)) { throw "启动冒烟：找不到 $exe" }
           # 崩溃会立刻退出；存活 8 秒即视为启动成功。
           $proc = Start-Process -FilePath $exe -PassThru
@@ -240,7 +240,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: TuPigVNC-wpf-verification-x64
-          path: tmp/build/ci-native/publish/
+          path: logs/cache/build/ci-native/publish/
           if-no-files-found: error
 
       # 测试步骤已于 2026-12-10 整体移出：产品仓库 = 正式环境，不含任何
@@ -278,7 +278,7 @@ jobs:
           $env:PATH = "C:\Program Files\Inno Setup 7;C:\Program Files (x86)\Inno Setup 7;$env:PATH"
           $vcpkg = $env:VCPKG_INSTALLATION_ROOT
           $env:PATH = "$vcpkg\installed\x64-windows-static\bin;$env:PATH"
-          cmake --build tmp/build/ci-native --config Release --target installer
+          cmake --build logs/cache/build/ci-native --config Release --target installer
 
       - name: Smoke test installed viewer
         if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer)
@@ -286,7 +286,7 @@ jobs:
         run: |
           # 只在 GitHub 临时运行器安装；不用默认安装目录，不创建额外快捷方式。
           $target = Join-Path $env:RUNNER_TEMP ('TuPigVNC-install-' + [guid]::NewGuid())
-          $setup = Join-Path $env:GITHUB_WORKSPACE 'tmp/build/ci-native/release/TuPigVNC_x64.exe'
+          $setup = Join-Path $env:GITHUB_WORKSPACE 'logs/cache/build/ci-native/release/TuPigVNC_x64.exe'
           $install = Start-Process -FilePath $setup -PassThru -ArgumentList @(
             '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOCLOSEAPPLICATIONS',
             '/NORESTARTAPPLICATIONS', '/NOICONS', '/TASKS=', "/DIR=`"$target`""
@@ -302,7 +302,7 @@ jobs:
           # 安装目录不变量：装完的产品文件必须与安装载荷清单逐项一致——
           # 不多不少、路径和内容都对得上。清单由同一次构建生成，装出来对不上
           # 说明打包漏项或混入了非产品文件，直接失败，不发版。
-          $manifestPath = 'tmp/build/ci-native/release/InstallerManifest.json'
+          $manifestPath = 'logs/cache/build/ci-native/release/InstallerManifest.json'
           if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
             throw "缺少安装载荷清单 $manifestPath"
           }
@@ -361,7 +361,7 @@ jobs:
         if: steps.version.outputs.release == 'true'
         shell: pwsh
         run: |
-          $dir = 'tmp/build/ci-native/release'
+          $dir = 'logs/cache/build/ci-native/release'
           $file = Get-Item -LiteralPath "$dir/TuPigVNC_x64.exe"
           $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($file.Name)" | Set-Content -Encoding ASCII -NoNewline "$($file.FullName).sha256"
@@ -375,9 +375,9 @@ jobs:
         with:
           name: release-candidate-${{ github.run_attempt }}
           path: |
-            tmp/build/ci-native/release/TuPigVNC_x64.exe
-            tmp/build/ci-native/release/TuPigVNC_x64.exe.sha256
-            tmp/build/ci-native/release/version.patch
+            logs/cache/build/ci-native/release/TuPigVNC_x64.exe
+            logs/cache/build/ci-native/release/TuPigVNC_x64.exe.sha256
+            logs/cache/build/ci-native/release/version.patch
           if-no-files-found: error
 
   release-windows-msvc:
@@ -409,13 +409,13 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ needs.build-windows-msvc.outputs.candidate-id }}
-          path: tmp/release-candidate
+          path: logs/cache/release-candidate
           merge-multiple: true
 
       - name: Validate release candidate
         shell: pwsh
         run: |
-          $dir = 'tmp/release-candidate'
+          $dir = 'logs/cache/release-candidate'
           $exe = Join-Path $dir 'TuPigVNC_x64.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           $expected = Get-Content -LiteralPath "$exe.sha256" -Raw
@@ -531,8 +531,8 @@ jobs:
           name: TuPigVNC v${{ needs.build-windows-msvc.outputs.next }}
           body_path: release-notes.md
           files: |
-            tmp/release-candidate/TuPigVNC_x64.exe
-            tmp/release-candidate/TuPigVNC_x64.exe.sha256
+            logs/cache/release-candidate/TuPigVNC_x64.exe
+            logs/cache/release-candidate/TuPigVNC_x64.exe.sha256
           fail_on_unmatched_files: true
           draft: false
           prerelease: false
@@ -604,10 +604,10 @@ jobs:
             -DENABLE_AUDIO=ON `
             -DENABLE_GNUTLS=OFF `
             -DENABLE_NETTLE=ON `
-            -S . -B tmp/build/ci-native
+            -S . -B logs/cache/build/ci-native
 
       - name: Build
-        run: cmake --build tmp/build/ci-native --config Release
+        run: cmake --build logs/cache/build/ci-native --config Release
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4

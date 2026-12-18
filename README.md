@@ -116,7 +116,7 @@
 
 ## 从源码构建
 
-以下命令在仓库根目录执行，原生构建产物建议放在 `tmp/build/native`；[CI 配置](.github/workflows/msvc.yml) 使用 `tmp/build/ci-native`。构建目录内的 `release` 等原生子布局不变。
+以下命令在仓库根目录执行，原生构建产物建议放在 `logs/cache/build/native`；[CI 配置](.github/workflows/msvc.yml) 使用 `logs/cache/build/ci-native`。构建目录内的 `release` 等原生子布局不变。
 
 ### 环境要求
 
@@ -152,9 +152,9 @@ cmake ^
   -DENABLE_GNUTLS=OFF ^
   -DENABLE_NETTLE=ON ^
   -DBUILD_VIEWER=ON ^
-  -S . -B tmp/build/native
+  -S . -B logs/cache/build/native
 
-cmake --build tmp/build/native --config Release
+cmake --build logs/cache/build/native --config Release
 ```
 
 > `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` 表示静态 CRT。务必搭配 CMake ≥ 3.21，否则 `CMP0091` 仍为 `OLD`，该变量会被忽略并导致 `LNK2038` 链接错误。
@@ -164,7 +164,7 @@ cmake --build tmp/build/native --config Release
 先安装 [Inno Setup 7](https://jrsoftware.org/isinfo.php)（x64 版），然后：
 
 ```bat
-cmake --build tmp/build/native --config Release --target installer
+cmake --build logs/cache/build/native --config Release --target installer
 ```
 
 生成的安装包位于 `tmp\build\native\release\` 目录，文件名为 `TuPigVNC_x64.exe`。
@@ -187,10 +187,10 @@ TuPigVNC/
 │   └── build/         # 构建配置：CMake 模块、config.h.in、打包脚本
 ├── doc/               # 文档索引、构建指南、历史记录与分类报告
 ├── third_party/              # 纳入版本控制的离线依赖与工具（零配置构建）
-└── tmp/               # 不入库的分类缓存与构建产物
+└── logs/              # 不入库：日志与可重建缓存（logs/cache/<依赖名>/）
 ```
 
-> 根目录的四个可见目录是 `src/`、`doc/`、`third_party/`、`tmp/`；文档分类见 [文档索引](doc/README.md)。贡献与安全说明放在 `.github/`。旧 `log/`、`TODO.md` 已本地归档，不再作为仓库入口。
+> 根目录的四个可见目录是 `src/`、`doc/`、`third_party/`、`logs/`；文档分类见 [文档索引](doc/README.md)。贡献与安全说明放在 `.github/`。旧 `log/`、`TODO.md` 已本地归档，不再作为仓库入口。
 >
 > `User/` 与 `logs/` 是程序**运行时在安装目录下自动创建**的，源码仓库里没有它们。
 

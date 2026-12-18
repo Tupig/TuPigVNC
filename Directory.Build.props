@@ -1,16 +1,16 @@
 <!--
   TuPigVNC · .NET 项目统一配置
 
-  - 构建产物（obj/bin）全部落到 tmp\build\managed\，不污染源码目录
+  - 构建产物（obj/bin）全部落到 logs\cache\build\managed\，不污染源码目录
   - 版本号从 CMakeLists.txt 的 set(VERSION x.y.z) 读取（后续 CI 脚本同步）
   - 统一 TFM / RID / 平台
 
-  tmp\ 不入库（见 .gitignore）。
+  logs\cache\ 不入库（见 .gitignore）。
 -->
 <Project>
   <PropertyGroup>
     <!--
-      中间产物与输出目录：全部隔离到 tmp。
+      中间产物与输出目录：全部隔离到 logs\cache\build\managed\。
 
       BaseIntermediateOutputPath 必须用 GetFullPath 规范化成绝对路径。
       原因：MSBuild 的 MSB3539 判据是字符串比较
@@ -23,9 +23,12 @@
       为什么不用设置 MSBuildProjectExtensionsPath：它在 Microsoft.Common.props
       里已经根据 BaseIntermediateOutputPath 定好了，这里再设反而会被
       MSBuild 当成「使用后修改」。
+
+      2026-12-18：从 tmp\build\managed\ 迁到 logs\cache\build\managed\，
+      与缓存统一到 logs\cache\<依赖名>\ 的规则一致。
     -->
-    <BaseIntermediateOutputPath>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)tmp\build\managed\obj\$(MSBuildProjectName)\'))</BaseIntermediateOutputPath>
-    <BaseOutputPath>$(MSBuildThisFileDirectory)tmp\build\managed\bin\$(MSBuildProjectName)\</BaseOutputPath>
+    <BaseIntermediateOutputPath>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)logs\cache\build\managed\obj\$(MSBuildProjectName)\'))</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)logs\cache\build\managed\bin\$(MSBuildProjectName)\</BaseOutputPath>
 
     <!-- 使用正式稳定版 .NET 11；最低平台声明不代替具体 Windows 版本验收。 -->
     <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
@@ -55,10 +58,10 @@
     为什么用 MSBuildProjectName 区分：文件级 C# 生成的项目名是
     "build.cs"（build.cs.csproj），WPF 工程名是 "TuPigVNC.Wpf"。
 
-    为什么单独隔离：build.cmd -Clean 会删整个 tmp\build\。脚本自己的
-    build.dll 若在 tmp\build\managed\ 下，删的时候正在运行的 dll 被锁死，
-    报「Access to the path 'build.dll' is denied」。挪到 logs\cache\ 后
-    与 -Clean 完全解耦，也不写死任何本机绝对路径。
+    为什么单独隔离：build.cmd -Clean 会删整个 logs\cache\build\。脚本自己的
+    build.dll 若在 logs\cache\build\managed\ 下，删的时候正在运行的 dll
+    被锁死，报「Access to the path 'build.dll' is denied」。挪到
+    logs\cache\build-temp\ 后与 -Clean 完全解耦，也不写死任何本机绝对路径。
   -->
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'build.cs'">
     <BaseIntermediateOutputPath>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)logs\cache\build-temp\obj\build.cs\'))</BaseIntermediateOutputPath>

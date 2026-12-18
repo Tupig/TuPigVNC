@@ -13,7 +13,7 @@ rem natively, which the deps.json rewrite needs.
 rem
 rem   build.cmd                 build native core + WPF frontend
 rem   build.cmd -Installer      also build the Inno Setup installer
-rem   build.cmd -Clean          wipe tmp\build\ first
+rem   build.cmd -Clean          wipe logs\cache\build\ first
 rem
 rem This repo is the production environment: no test wiring of any kind.
 rem ============================================================================
@@ -63,9 +63,9 @@ if not exist "%DOTNET_EXE%" (
 )
 
 rem dotnet run --file compiles build.cs into %TEMP%\dotnet\runfile\ BEFORE it
-rem runs. -Clean deletes tmp\build\, so TEMP must NOT live under tmp\build\ --
+rem runs. -Clean deletes logs\cache\build\, so TEMP must NOT live under it --
 rem otherwise the running build.dll is locked and the delete fails with
-rem "Access to the path 'build.dll' is denied". Keep it under logs\cache.
+rem "Access to the path 'build.dll' is denied". Keep it under logs\cache\build-temp.
 if not exist "%BUILD_ROOT%\logs\cache\build-temp" mkdir "%BUILD_ROOT%\logs\cache\build-temp"
 set "TEMP=%BUILD_ROOT%\logs\cache\build-temp"
 set "TMP=%BUILD_ROOT%\logs\cache\build-temp"

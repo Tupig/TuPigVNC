@@ -1,6 +1,6 @@
-// 本脚本自己的编译产物（build.dll）不落在 tmp\build\ 里。
+// 本脚本自己的编译产物（build.dll）不落在 logs\cache\build\ 里。
 //
-// 为什么：build.cmd -Clean 要删整个 tmp\build\，删的时候正在运行的
+// 为什么：build.cmd -Clean 要删整个 logs\cache\build\，删的时候正在运行的
 // build.dll 被锁死，报「Access to the path 'build.dll' is denied」。
 //
 // 为什么不在这里用 `#:property BaseOutputPath=...` 覆盖：那属于
@@ -23,7 +23,7 @@
 // 用法（由 build.cmd 调用，参数经环境变量传入）：
 //   build.cmd                 构建原生核心 + WPF 前端
 //   build.cmd -Installer      额外打 Inno Setup 安装包
-//   build.cmd -Clean          先清空 tmp\build\
+//   build.cmd -Clean          先清空 logs\cache\build\
 //
 // 本仓库是正式环境：不含任何测试接线。
 
@@ -57,7 +57,10 @@ static class Program
     //   .githooks/post-checkout、.githooks/post-merge（钩子里也找 dotnet.exe）
     //   .github/workflows/msvc.yml、NuGet.Config、src/build/release/CMakeLists.txt
     static readonly string ToolDir = Path.Combine(Root, "third_party");
-    static readonly string BuildRoot = Path.Combine(Root, "tmp", "build");
+    // 构建产物目录：2026-12-18 从 tmp/build 迁到 logs/cache/build。
+    // 理由：缓存统一在 logs/cache/<依赖名>/（见
+    // .claude/rules/dependency-cache-layout.md），仓库根不该再有 tmp/。
+    static readonly string BuildRoot = Path.Combine(Root, "logs", "cache", "build");
     static readonly string CmakeExe = Path.Combine(ToolDir, "cmake", "bin", "cmake.exe");
     static readonly string DotnetExe = Path.Combine(ToolDir, "dotnet", "dotnet.exe");
     static readonly string IsccExe = Path.Combine(ToolDir, "innosetup", "ISCC.exe");
@@ -341,8 +344,8 @@ static class Program
             // 「手动指定但项目没用的变量」会报 unused-cli warning，
             // 而构建要求零 warning。
             // 发布目录必须和 WpfPublish 的 --output 一致（PublishDir =
-            // tmp/build/publish）。CMake 的默认值是 ${CMAKE_BINARY_DIR}/publish，
-            // 即 tmp/build/native/publish——和实际发布位置差一个 native 层级。
+            // logs/cache/build/publish）。CMake 的默认值是 ${CMAKE_BINARY_DIR}/publish，
+            // 即 logs/cache/build/native/publish——和实际发布位置差一个 native 层级。
             // 不显式传的话：CMakeCache 一旦被首次配置写死成错误值就永不再看
             // 默认，干净 clone / -Clean / 新机器构建安装包时 iscc 找不到
             // publish\bin\*，安装包打不出来。CI 用 ci-native 目录天然一致，所以
@@ -1687,7 +1690,7 @@ sealed class BuildEnvironment : IDisposable
     {
         var env = new BuildEnvironment();
         // 缓存统一落 logs\cache\<依赖名>\：依赖本体在 third_party\，
-        // 缓存（可重建的中间物）不进版本库、也不散在 tmp\ 或 third_party\ 里。
+        // 缓存（可重建的中间物）不进版本库、也不散在仓库根或 third_party\ 里。
         var cacheRoot = Path.Combine(root, "logs", "cache");
         Directory.CreateDirectory(cacheRoot);
         var envVars = new Dictionary<string, string>
@@ -1717,7 +1720,7 @@ sealed class BuildEnvironment : IDisposable
 
             // 注意：TEMP/TMP 不在这里设。dotnet run --file 会在 Main 之前
             // 把本脚本编译进 %TEMP%\dotnet\runfile\，而 -Clean 要删
-            // tmp\build\——若 TEMP 落在 tmp\build\ 里，正在运行的 build.dll
+            // logs\cache\build\——若 TEMP 落在那里，正在运行的 build.dll
             // 被锁住删不掉。build.cmd 在调 dotnet 之前就把 TEMP 指到
             // logs\build-temp，两者完全解耦。
         };

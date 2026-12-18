@@ -49,8 +49,8 @@
 
 ### 构建（Windows x64）
 
-以下命令在仓库根目录执行。原生构建产物建议放在 `tmp/build/native`，CI 使用
-`tmp/build/ci-native`；构建目录内的 `release` 等子布局不变。
+以下命令在仓库根目录执行。原生构建产物建议放在 `logs/cache/build/native`，CI 使用
+`logs/cache/build/ci-native`；构建目录内的 `release` 等子布局不变。
 完整说明见[构建指南](../doc/build/BUILDING.txt)。
 
 ```bash
@@ -58,8 +58,8 @@ cmake -A x64 \
   -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%/scripts/buildsystems/vcpkg.cmake \
   -DVCPKG_TARGET_TRIPLET=x64-windows-static \
   -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
-  -S . -B tmp/build/native
-cmake --build tmp/build/native --config Release
+  -S . -B logs/cache/build/native
+cmake --build logs/cache/build/native --config Release
 ```
 
 ## 代码规范
@@ -173,7 +173,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>
 
 ```bash
 # 构建
-cmake --build tmp/build/native --config Release
+cmake --build logs/cache/build/native --config Release
 
 # 静态分析（CI 自动运行 CodeQL）
 ```

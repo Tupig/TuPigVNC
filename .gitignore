@@ -43,16 +43,15 @@ project.lock.json
 # ---------- 构建树与缓存 ----------
 # 根目录旧构建产物；不能误屏蔽 third_party/build 构建入口
 /build/
-# 全部可重建的中间产物、日志、验证输出
-/tmp/
 # ---------- 缓存目录（猪哥 2026-12-18 定的规则） ----------
 # 依赖本体在 third_party/<依赖名>/（入库，版本固定）；
 # 缓存（可重建的中间物：包解包副本、编译产物、下载物）统一在
-# logs/cache/<依赖名>/，不入版本库、也不散在 tmp/ 或 third_party/ 里。
+# logs/cache/<依赖名>/，不入版本库、也不散在仓库根或 third_party/ 里。
 # logs/ 整体已被忽略，这里写清楚是为了让规则自解释：
 /logs/cache/
-# 旧的 NuGet 解包副本位置（改用 logs/cache/nuget/ 之前的遗留）
-/tmp/nuget/
+# 旧的 tmp/ 位置（2026-12-18 迁到 logs/cache/ 之前的遗留）。
+# 新构建不再写入 tmp/；这里保留规则是为了万一有历史残留也不会误入库。
+/tmp/
 
 # ---------- 工具链缓存 ----------
 # 目录已扁平化：third_party/cmake、third_party/dotnet、third_party/innosetup、
