@@ -168,6 +168,11 @@ namespace rfb {
     /// 单条 Pasteboard 解压后允许的最大字节数（与头解析的上限一致）。
     constexpr uint32_t kMaxPasteboardBytes = 64u * 1024 * 1024;
 
+    /// flavour 包的固定开销（名字长度字段 + 名字 + 保留字段 + tag 计数
+    /// + 数据长度字段 + 压缩头）。用来算纯文本的实际可用上限——
+    /// 64 MiB 是**整个包**的上限，纯文本要比它小一点。
+    constexpr uint32_t kFlavourOverheadBytes = 64;
+
     /// 从解压后的 flavour 包里取 utf8-plain-text 的文本内容。
     /// 解析失败返回 false。
     bool extractUtf8Text(const std::vector<uint8_t>& flavourData,

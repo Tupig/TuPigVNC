@@ -151,10 +151,25 @@ static std::vector<uint8_t> buildFlavourPayload(const char* flavourName,
 
 std::vector<uint8_t> rfb::applePasteboard::buildPasteboardText(const char* utf8Text)
 {
+  /* 不变量（可判定）：发送出去的包大小**不超过接收端能解的上限**。
+     接收端 decompressPasteboard 在 ApplePasteboard.cxx:250 用
+     kMaxPasteboardBytes（64 MiB）做硬上限，超了直接失败。发送端原来
+     没有对应检查——本机发一个超大文本，对端解不开，表现为「粘不过去」
+     且没有任何提示。收发必须对称。
+
+     这里留一点余量：flavour 包本身有固定开销（名字、tag、长度字段），
+     纯文本上限比 64 MiB 略小，用 kMaxPasteboardBytes 减去固定开销
+     作为文本上限更准确。 */
+  if (utf8Text == nullptr)
+    return {};
+  const size_t textLen = strlen(utf8Text);
+  if (textLen > kMaxPasteboardBytes - kFlavourOverheadBytes)
+    return {};
+
   const std::vector<uint8_t> raw =
     buildFlavourPayload("public.utf8-plain-text",
                         (const uint8_t*)utf8Text,
-                        (uint32_t)strlen(utf8Text));
+                        (uint32_t)textLen);
 
   return compressPasteboard(raw);
 }
