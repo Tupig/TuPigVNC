@@ -829,11 +829,27 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
      现在把安装器退出码写进安装目录的 logs\update-result.txt，
      成功和失败都写；脚本自身被删不影响这个文件。
 
-     ⚠️ 必须用 `call` 包装 + `set "_rc=%errorlevel%"` 捕获：
-     批处理里的 %errorlevel% 是**整行解析时预展开**的，直接
-     `"安装器.exe" ...` 后面接 `%errorlevel%` 拿到的是 echo 自己的
-     退出码（实测恒为 216），不是安装器的。call 之后 errorlevel 才是
-     被调用者的真实退出码（实测 0/1/7/9 全部正确）。 */
+     ⚠️ 必须 **call + 另起一行 set** 才能拿到安装器的真实退出码。
+     这两条各有各的用处，别只做一半：
+
+     ① **必须分行**（这是关键）：批处理里的 %errorlevel% 在**整行解析时
+        就被展开**了。如果把 call 和 set 写在同一行：
+            call "安装器.exe" ... & set "_rc=%errorlevel%"
+        %errorlevel% 展开的是**这一行开始时**的值（实测恒为 0），
+        不是安装器的退出码。写成两行：
+            call "安装器.exe" ...
+            set "_rc=%errorlevel%"
+        第二行单独解析，此时 errorlevel 已经是安装器的真实退出码
+        （实测 0/1/5/7 全部正确）。
+
+     ② **加 call**：让 cmd 在调用后把控制权交回当前批处理，
+        否则同一个批处理里的 exe 调用结束后不会继续往下走。
+
+     ⚠️ 之前的注释写的是「不加 call 会拿到 echo 的 216」，那个结论来自
+     错误的夹具（把文本文件当 exe 跑）。2026-12-18 用真 exe
+     （cmd.exe /c exit 7）重新做了对照实验，真相是上面 ①：
+        同一行 call+set  → 拿到 0（错）
+        分行 call、set    → 拿到 7（对） */
   script += "call \"" + installer +
             "\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS "
             "/LOG=\"" + appLogDir + "\\\\install.log\" /SP-\r\n";
