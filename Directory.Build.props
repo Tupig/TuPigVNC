@@ -47,7 +47,7 @@
 
     为什么用 RestoreConfigFile 指定，而不是放在仓库根等 NuGet 自动发现：
     NuGet 从**工程目录**向上逐级找 nuget.config / NuGet.Config，不会往兄弟
-    目录找。WPF 工程在 src\ui\TuPigVNC.Wpf\，向上是 src\ui\ → src\ → 根，
+    目录找。WPF 工程在 src\ui\TuPigVNCWpf\，向上是 src\ui\ → src\ → 根，
     无论 NuGet.Config 放在 src\build\ 还是根，都**不在这条搜索路径上**——
     放在根目录只是恰好命中（NuGet 会一直搜到仓库根）。
     放在 src\build\ 时必须显式指定，否则别人 clone 后在 IDE 里打开工程，
@@ -81,7 +81,7 @@
     被导入，是官方文档指定的唯一合法设置位置。
 
     为什么用 MSBuildProjectName 区分：文件级 C# 生成的项目名是
-    "build.cs"（build.cs.csproj），WPF 工程名是 "TuPigVNC.Wpf"。
+    "build.cs"（build.cs.csproj），WPF 工程名是 "TuPigVNCWpf"。
 
     为什么单独隔离：build.cmd -Clean 会删整个 logs\cache\build\。脚本自己的
     build.dll 若在 logs\cache\build\managed\ 下，删的时候正在运行的 dll

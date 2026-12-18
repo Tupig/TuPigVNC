@@ -15,7 +15,7 @@ endif()
 
 # WPF 发布目录（dotnet publish -o 的输出）。
 set(TUPIGVNC_PUBLISH_DIR "${CMAKE_BINARY_DIR}/publish" CACHE PATH
-    "TuPigVNC.Wpf 的 dotnet publish 输出目录")
+    "TuPigVNCWpf 的 dotnet publish 输出目录")
 
 # 被控端产物路径。Ninja 是单配置生成器，产物直接落在目标目录
 # （.../winvnc/TuPigVNCServer.exe）；MSVC 是多配置生成器，多一层

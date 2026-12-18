@@ -13,7 +13,7 @@
 | `src/common/rfb/` | RFB 协议编解码、CConnection、各类消息读写器、Apple 私有剪贴板编解码 | 162 |
 | `src/common/core/` | 基础设施：Logger、Rect、Platform 抽象、更新检查器 | 37 |
 | `src/ui/TuPigVNCCore/` | 原生核心封装：`VncSession.{h,cxx}`（会话生命周期、事件循环、帧同步）、`VncAbi.{h,cxx}`（纯 C ABI + 异常边界） | 6 |
-| `src/ui/TuPigVNC.Wpf/` | WPF 前端：主窗口、会话窗口、Services（剪贴板、凭据、重连、更新、隧道） | 10（顶层） |
+| `src/ui/TuPigVNCWpf/` | WPF 前端：主窗口、会话窗口、Services（剪贴板、凭据、重连、更新、隧道） | 10（顶层） |
 | `src/build/` | 构建脚本 `build.cs` 与发布打包配置 `release/` | 2（顶层） |
 
 **为什么核心用 C ABI**：`VncAbi.h` 定义纯 C 接口（`vnc_create` / `vnc_connect` /

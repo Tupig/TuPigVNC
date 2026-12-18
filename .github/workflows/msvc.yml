@@ -195,7 +195,7 @@ jobs:
         # CI 绿」的反向漏洞）。
         run: |
           $version = '${{ steps.version.outputs.next }}'
-          dotnet publish src/ui/TuPigVNC.Wpf/TuPigVNC.Wpf.csproj `
+          dotnet publish src/ui/TuPigVNCWpf/TuPigVNCWpf.csproj `
             -c Release -p:Platform=x64 --self-contained true `
             "-p:Version=$version" `
             "-p:TupigVncBuildDir=$env:GITHUB_WORKSPACE/logs/cache/build/ci-native" `

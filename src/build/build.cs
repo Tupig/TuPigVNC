@@ -580,7 +580,7 @@ static class Program
     {
         Log("=== 发布 WPF 前端 ===", ConsoleColor.Cyan);
 
-        var csproj = Path.Combine(Root, "src", "ui", "TuPigVNC.Wpf", "TuPigVNC.Wpf.csproj");
+        var csproj = Path.Combine(Root, "src", "ui", "TuPigVNCWpf", "TuPigVNCWpf.csproj");
 
         // 版本号的唯一事实来源是 CMakeLists.txt 的 set(VERSION x.y.z)；
         // Directory.Build.props 里的 fallback 只是给 IDE 单独打开 csproj 时
