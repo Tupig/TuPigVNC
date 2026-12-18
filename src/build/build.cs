@@ -308,17 +308,21 @@ static class Program
             $"-DVCPKG_INSTALLED_DIR={ToCMakePath(Path.Combine(vcpkgRoot, "installed"))}",
             "-UZ_VCPKG_ROOT_DIR",
             $"-DZ_VCPKG_ROOT_DIR={ToCMakePath(vcpkgRoot)}",
-            // 工具链路径同样要 -U 先清。
+            // 注意：这里**不能**加 -UCMAKE_TOOLCHAIN_FILE。
             //
-            // 为什么必须配：-U 在命令行解析期生效（先于工具链文件加载），
-            // 所以是安全的。而 CMAKE_TOOLCHAIN_FILE 一旦在 cache 里写死
-            // 旧路径（比如仓库整体从 G: 移到 D:），configure 就会去
-            // include 已不存在的工具链文件 → FATAL_ERROR，而且因为
-            // 生成 CMakeSystem.cmake 的 configure_file 排在它之后，
-            // 报错时永远到不了那一步 → 死锁（详见 K-93）。
-            // 路径前缀自愈只认「tool → third_party」这一种改名，
-            // 换盘符不在它的覆盖范围内，必须靠 -U 清掉重设。
-            "-UCMAKE_TOOLCHAIN_FILE",
+            // 加了会出 unused-cli 警告（构建要求零 warning）：CMake 的
+            // unused-cli 判据是「本次 configure 有没有真正用到这个命令行
+            // 变量」。首次配置时 -U 清掉 cache 里的旧值、-D 重设，CMake
+            // 认为用过了；但**已有 cache 的目录**上再 configure，cache 里
+            // 已经有该变量，-U 把它清掉之后没有任何代码路径再读它 ——
+            // 于是判为「手动指定但项目没用」，报 unused-cli。
+            //
+            // 而且 -U 在 -D 之后的话会把 CMAKE_TOOLCHAIN_FILE 从 cache 里
+            // 彻底删掉（实测），工具链路径丢失。
+            //
+            // 换盘符（G: → D:）导致工具链路径漂移的问题，改由下面的
+            // 「工具链路径漂移自愈」兜底——它比对的是 CMakeSystem.cmake 里
+            // 实际写着的路径与本次要用的路径，不依赖前缀。
             $"-DCMAKE_TOOLCHAIN_FILE={ToCMakePath(Path.Combine(vcpkgRoot, "scripts", "buildsystems", "vcpkg.cmake"))}",
             "-DVCPKG_TARGET_TRIPLET=x64-windows-static",
             "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
@@ -440,10 +444,42 @@ static class Program
         // 路径线索，且 13 个变量名分散在多个 Find 模块里，枚举维护成本高、
         // 易漏。前缀替换一次到位，改完后路径依然指向真实存在的目录，
         // 语义完全正确。
-        var oldToolPrefix = ToCMakePath(Path.Combine(Root, "tool"));
-        var newToolPrefix = ToCMakePath(ToolDir);
-        if (!string.Equals(oldToolPrefix, newToolPrefix, StringComparison.OrdinalIgnoreCase))
+        // 用「旧仓库根目录 → 新仓库根目录」做整体替换。
+        //
+        // 为什么这样更通用：仓库可能整体搬家（换盘符、换目录名、
+        // tool → third_party）。生成物里写死的是「旧根目录 + 相对路径」，
+        // 只按某个固定前缀替换覆盖不全——旧根目录变了前缀也对不上。
+        // DetectOldRepoRoot 从 CMakeSystem.cmake 里反推出旧根目录，
+        // 再把整个旧根目录前缀换成新的，覆盖所有派生路径。
+        var expectedToolchain = ToCMakePath(
+            Path.Combine(vcpkgRoot, "scripts", "buildsystems", "vcpkg.cmake"));
+        var oldRepoRoot = DetectOldRepoRoot(NativeBuildDir, expectedToolchain);
+        var newRepoRoot = ToCMakePath(Root);
+
+        // 两种漂移形态，要分开处理：
+        //
+        // ① 仓库整体搬家（换盘符、换目录名）：旧根 ≠ 新根。
+        //    把「旧根目录」整个前缀换成「新根目录」，覆盖所有派生路径。
+        //
+        // ② 仓库内的依赖目录改名（tool → third_party）：根目录没变，
+        //    变的是根下的子目录名。DetectOldRepoRoot 推不出旧根（后缀不
+        //    匹配 /third_party/vcpkg/...），这种情况单独按 tool 前缀替换。
+        var replacements = new List<(string Old, string New)>();
+        if (oldRepoRoot is not null &&
+            !string.Equals(oldRepoRoot, newRepoRoot, StringComparison.OrdinalIgnoreCase))
         {
+            replacements.Add((oldRepoRoot, newRepoRoot));
+        }
+        var legacyToolPrefix = ToCMakePath(Path.Combine(Root, "tool"));
+        if (!string.Equals(legacyToolPrefix, ToCMakePath(ToolDir), StringComparison.OrdinalIgnoreCase))
+        {
+            replacements.Add((legacyToolPrefix, ToCMakePath(ToolDir)));
+        }
+
+        if (replacements.Count > 0)
+        {
+            Log($"=== 修正生成物里的旧工具链路径（{replacements.Count} 组替换）===",
+                ConsoleColor.Yellow);
             var patchedFiles = 0;
             var skippedFiles = new List<string>();
             foreach (var staleFile in EnumerateGeneratedTextFiles(NativeBuildDir))
@@ -463,11 +499,22 @@ static class Program
                     // ASCII 字符在两种编码下都是单字节，直接替换字节序列
                     // 不动任何其它字节，也不碰 BOM。
                     var bytes = File.ReadAllBytes(staleFile);
-                    if (!ContainsAscii(bytes, oldToolPrefix))
+                    var patched = bytes;
+                    var hit = false;
+                    foreach (var (oldPart, newPart) in replacements)
+                    {
+                        if (!ContainsAscii(patched, oldPart))
+                        {
+                            continue;
+                        }
+                        patched = ReplaceAscii(patched, oldPart, newPart);
+                        hit = true;
+                    }
+                    if (!hit)
                     {
                         continue;
                     }
-                    File.WriteAllBytes(staleFile, ReplaceAscii(bytes, oldToolPrefix, newToolPrefix));
+                    File.WriteAllBytes(staleFile, patched);
                     patchedFiles++;
                 }
                 catch (IOException ex)
@@ -1435,6 +1482,95 @@ static class Program
             }
             yield return file;
         }
+    }
+
+    /// <summary>
+    /// 从生成物里找出「旧的仓库根目录」，用于路径漂移的整体替换。
+    ///
+    /// 为什么需要：仓库可能整体搬家（换盘符、换目录名、tool → third_party）。
+    /// 生成物里写死的是**旧根目录 + 相对路径**，只按某个固定前缀替换
+    /// 覆盖不全——旧根目录变了，前缀也对不上。
+    ///
+    /// 判据：CMakeSystem.cmake 里 include 的工具链路径形如
+    ///   include("&lt;旧根&gt;/third_party/vcpkg/scripts/buildsystems/vcpkg.cmake")
+    /// 只要它不等于当前期望的路径，就说明旧根目录 = 该路径去掉
+    /// "/third_party/vcpkg/scripts/buildsystems/vcpkg.cmake" 后缀的部分。
+    ///
+    /// 返回 null 表示没找到旧路径（不需要修正）。
+    /// </summary>
+    static string? DetectOldRepoRoot(string buildDir, string expectedToolchainPath)
+    {
+        var platformInfoDir = Path.Combine(buildDir, "CMakeFiles");
+        if (!Directory.Exists(platformInfoDir))
+        {
+            return null;
+        }
+
+        string? systemFile = null;
+        try
+        {
+            systemFile = Directory.EnumerateFiles(platformInfoDir, "CMakeSystem.cmake",
+                SearchOption.AllDirectories).FirstOrDefault();
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+        if (systemFile is null)
+        {
+            return null;
+        }
+
+        string text;
+        try
+        {
+            text = File.ReadAllText(systemFile);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        // 找出 include("...") 里指向 vcpkg.cmake 的那一行，取出路径。
+        var match = System.Text.RegularExpressions.Regex.Match(
+            text, @"include\(""([^""]*vcpkg[/\\]scripts[/\\]buildsystems[/\\]vcpkg\.cmake)""\)");
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var currentToolchain = match.Groups[1].Value;
+        if (string.Equals(currentToolchain, expectedToolchainPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;   // 没漂移
+        }
+
+        // 旧根目录 = 当前工具链路径去掉 "/third_party/vcpkg/..." 后缀
+        const string kSuffix = "/third_party/vcpkg/scripts/buildsystems/vcpkg.cmake";
+        const string kSuffixWin = "\\third_party\\vcpkg\\scripts\\buildsystems\\vcpkg.cmake";
+        string oldRoot;
+        if (currentToolchain.EndsWith(kSuffix, StringComparison.OrdinalIgnoreCase))
+        {
+            oldRoot = currentToolchain[..^kSuffix.Length];
+        }
+        else if (currentToolchain.EndsWith(kSuffixWin, StringComparison.OrdinalIgnoreCase))
+        {
+            oldRoot = currentToolchain[..^kSuffixWin.Length];
+        }
+        else
+        {
+            return null;   // 不是本仓库的结构，不动
+        }
+
+        return oldRoot.Length > 0 ? oldRoot : null;
     }
 
     /// <summary>字节序列里是否含有 ASCII 子串（大小写不敏感）。</summary>
