@@ -663,7 +663,17 @@ static class Program
 
         var binDir = Path.Combine(dir, "bin");
         var libDir = Path.Combine(dir, "lib");
-        var runtimeDir = Path.Combine(dir, "runtime");
+        // runtime 必须建在 **bin 下面**，不能与 bin 平级。
+        //
+        // 依据是 deps.json 里的路径基准：那些键全部相对 **exe 同级目录**。
+        //   - "../lib/xxx.dll" → exe 在 bin\，所以 lib 在 publish\lib\
+        //   - "runtime/xxx.dll" → 同样相对 exe，所以 runtime 在
+        //     publish\bin\runtime\
+        // 早先建在与 bin 平级的 publish\runtime\，于是 exe 找不到运行时
+        // （hostpolicy 按 deps.json 的相对路径找 coreclr），
+        // 装完一启动就崩。Inno 脚本一直装到 {app}\bin\runtime\ 是对的，
+        // 错的是发布目录这一侧。
+        var runtimeDir = Path.Combine(binDir, "runtime");
 
         var rootDlls = Directory.GetFiles(dir, "*.dll");
         if (rootDlls.Length == 0
@@ -878,11 +888,45 @@ static class Program
     {
         var previous = Path.Combine(logs, $"publish-previous-{Guid.NewGuid():N}");
         // 不变量：只访问 stage 中列出的目标路径；任何路径层级是链接时拒绝切换。
+        //
+        // ⚠️ 目录列表必须是 {bin, lib, runtime} 三个，**不能漏 runtime**。
+        // 2026-12-18 修的 bug：这里原来只列 {bin, lib}，于是 stage 里
+        // 重排好的 runtime\（coreclr.dll、hostfxr.dll、hostpolicy.dll、
+        // clrjit.dll 等自包含 .NET 运行时核心）**根本没被搬到发布目录**。
+        //
+        // 为什么没被发现：产物校验 VerifyPublishOutput 查的是 **stage**
+        // （那时 runtime 还在），而丢失发生在随后的 Promote 里，之后没人
+        // 再校验发布目录。结果是构建「成功」但发布产物缺少 .NET 运行时
+        // 核心——装上去一启动就崩。
+        //
+        // 教训：凡是「切换/发布」这类搬运动作，搬完必须再校验一次目标，
+        // 不能只校验来源。
+        // runtime 现在在 bin\runtime\ 下（deps.json 的路径基准要求如此），
+        // 是 bin 的子目录——所以搬 bin 时就自动带上了，不需要单独列。
         var files = new[] { "bin", "lib" }
             .SelectMany(dir => Directory.EnumerateFiles(Path.Combine(stage, dir), "*", SearchOption.AllDirectories))
             .Select(file => Path.GetRelativePath(stage, file))
             .OrderBy(relative => Path.GetFileName(relative).Equals("TuPigVNC.exe", StringComparison.OrdinalIgnoreCase))
             .ToArray();
+
+        // 切换前的快照：每个**顶层**子目录下的相对路径文件集合。
+        // 搬文件用的是 File.Move（移动不是复制），搬完 stage 就空了——
+        // 要校验发布目录是否完整，只能靠搬之前拍下的这份快照。
+        //
+        // 按顶层拍（bin、lib）而不是 bin/lib/runtime：runtime 现在在
+        // bin\runtime\ 下，是 bin 的子目录，已经被 bin 这一项覆盖。
+        var snapshot = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var dir in new[] { "bin", "lib" })
+        {
+            var dirPath = Path.Combine(stage, dir);
+            if (!Directory.Exists(dirPath))
+            {
+                continue;
+            }
+            snapshot[dir] = Directory.EnumerateFiles(dirPath, "*", SearchOption.AllDirectories)
+                .Select(f => Path.GetRelativePath(dirPath, f))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
         // 从项目根向叶检查，遇链接立即停止，绝不先探测链接下的子项。
         static void CheckPath(string path)
         {
@@ -910,6 +954,7 @@ static class Program
             CheckPath(Path.Combine(previous, relative));
         }
         var journal = new Stack<(string From, string To)>();
+
         void Move(string from, string to)
         {
             CheckPath(from);
@@ -918,6 +963,36 @@ static class Program
             File.Move(from, to);
             journal.Push((from, to));
         }
+
+        // 清理旧结构残留：把发布目录里「本版已不采用、但上一版用过」的
+        // 顶层目录整体挪到 previous。
+        //
+        // 为什么需要：2026-12-18 之前 runtime 是与 bin 平级的
+        // （publish\runtime\），现在改成 deps.json 要求的 publish\bin\runtime\。
+        // 切换只搬 files 列表里的路径（bin\lib），旧版的 publish\runtime\
+        // 不在列表里，就会一直留在发布目录里——安装包会把同一份 .NET 运行时
+        // 打进去两遍（一遍在 bin\runtime\，一遍在顶层 runtime\）。
+        //
+        // 只处理**明确列举**的旧目录名，绝不整目录清空发布目录——
+        // 用户数据（User\、logs\）和任何未知内容都不能动。
+        //
+        // 放进 journal：万一后面的切换失败，回滚时旧目录要能挪回来。
+        foreach (var legacyDir in new[] { "runtime" })
+        {
+            var legacyPath = Path.Combine(PublishDir, legacyDir);
+            if (!Directory.Exists(legacyPath))
+            {
+                continue;
+            }
+            CheckPath(legacyPath);
+            var legacyDest = Path.Combine(previous, legacyDir);
+            CheckPath(legacyDest);
+            Directory.CreateDirectory(previous);
+            Directory.Move(legacyPath, legacyDest);
+            journal.Push((legacyPath, legacyDest));
+            Log($"  清理旧结构残留：{legacyDir}\\", ConsoleColor.Gray);
+        }
+
         try
         {
             // 先撤旧入口，再撤其他目标；全部旧文件就位后，最后放新入口。
@@ -935,7 +1010,17 @@ static class Program
             var failures = new List<Exception>();
             foreach (var (from, to) in journal)
             {
-                try { CheckPath(from); CheckPath(to); File.Move(to, from); }
+                try
+                {
+                    CheckPath(from);
+                    CheckPath(to);
+                    // 目录与文件要分别处理：旧结构残留挪的是整个目录，
+                    // 用 File.Move 会失败。
+                    if (Directory.Exists(to))
+                        Directory.Move(to, from);
+                    else
+                        File.Move(to, from);
+                }
                 catch (Exception rollback) { failures.Add(rollback); }
             }
             if (failures.Count > 0)
@@ -944,6 +1029,54 @@ static class Program
             throw;
         }
         if (Directory.Exists(previous)) Log($"  上一版：{previous}", ConsoleColor.Gray);
+
+        // 切换后再校验一次发布目录。
+        //
+        // 不变量（可判定）：发布目录 bin\、lib\、runtime\ 三者的**文件集合**
+        // 必须与切换前的 stage 快照完全一致——一个不多一个不少。
+        //
+        // 为什么必须在这里再校验：产物校验查的是 stage，而丢失可能发生在
+        // 切换这一步（2026-12-18 就真的漏了 runtime\）。只校验来源不校验
+        // 目标，切换环节就成了盲区。
+        //
+        // ⚠️ 必须用**切换前的快照**，不能现查 stage：Promote 搬文件用的是
+        // File.Move（移动不是复制），搬完 stage 已经被搬空了——现查会得到
+        // 空集合，把正常的发布也判成不一致。
+        VerifyPromotedMatchesSnapshot(snapshot);
+    }
+
+    /// <summary>
+    /// 校验切换后的发布目录与切换前的快照完全一致。
+    ///
+    /// 不变量（可判定）：对 bin、lib、runtime 三个子目录，
+    /// 快照与 PublishDir 下的相对路径文件集合完全相等。
+    /// 任何一个文件只出现在一边，都算切换不完整。
+    /// </summary>
+    static void VerifyPromotedMatchesSnapshot(
+        Dictionary<string, HashSet<string>> snapshot)
+    {
+        foreach (var (dir, expected) in snapshot)
+        {
+            var publishedDir = Path.Combine(PublishDir, dir);
+            if (!Directory.Exists(publishedDir))
+            {
+                throw new BuildException($"发布目录缺少 {dir} 子目录：{publishedDir}");
+            }
+
+            var publishedFiles = Directory.EnumerateFiles(publishedDir, "*", SearchOption.AllDirectories)
+                .Select(f => Path.GetRelativePath(publishedDir, f))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var missing = expected.Except(publishedFiles).ToList();
+            var extra = publishedFiles.Except(expected).ToList();
+            if (missing.Count > 0 || extra.Count > 0)
+            {
+                throw new BuildException(
+                    $"发布目录与暂存目录不一致（{dir}）：" +
+                    $"缺少 {missing.Count} 个（如 {string.Join(", ", missing.Take(3))}），" +
+                    $"多出 {extra.Count} 个（如 {string.Join(", ", extra.Take(3))}）");
+            }
+        }
     }
 
     // 发布不变量：核心与本轮原生输出逐字节一致，所有 vnc_ 导入均由该库提供。
@@ -952,7 +1085,11 @@ static class Program
         // 本地与 CI 一致：不允许发布符号、旧核心或额外资源目录；发现混入时拒绝打包，不递归删除。
         var bin = Path.Combine(publishDir, "bin");
         var zh = Path.Combine(bin, "zh-Hans");
-        var runtime = Path.Combine(publishDir, "runtime");
+        var runtime = Path.Combine(bin, "runtime");
+        // bin 下允许的两个子目录：zh-Hans（简中卫星资源）和 runtime（原生运行库）。
+        // runtime 在 bin 下面是 deps.json 的路径基准决定的（键是
+        // "runtime/xxx.dll"，相对 exe 同级目录）。
+        var allowedBinDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "zh-Hans", "runtime" };
         foreach (var dir in new[] { bin, Path.Combine(publishDir, "lib"), zh, runtime })
         {
             if (File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint))
@@ -960,10 +1097,14 @@ static class Program
             foreach (var entry in Directory.EnumerateFileSystemEntries(dir))
             {
                 var attrs = File.GetAttributes(entry);
+                var isDir = attrs.HasFlag(FileAttributes.Directory);
+                var name = Path.GetFileName(entry);
+                // bin 下的子目录：只允许 zh-Hans 和 runtime；其它子目录一律拒绝。
+                var binDirOk = dir == bin && isDir && allowedBinDirs.Contains(name);
                 if (attrs.HasFlag(FileAttributes.ReparsePoint) ||
-                    (attrs.HasFlag(FileAttributes.Directory) && entry != zh) ||
+                    (isDir && !binDirOk && entry != zh && entry != runtime) ||
                     entry.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) ||
-                    Path.GetFileName(entry).Equals("TuPigVNC.Core.dll", StringComparison.OrdinalIgnoreCase))
+                    name.Equals("TuPigVNC.Core.dll", StringComparison.OrdinalIgnoreCase))
                     throw new BuildException($"发布目录含非预期条目：{entry}");
             }
         }
@@ -1143,7 +1284,7 @@ static class Program
 
         var binDir = Path.Combine(root, "bin");
         var libDir = Path.Combine(root, "lib");
-        var runtimeDir = Path.Combine(root, "runtime");
+        var runtimeDir = Path.Combine(binDir, "runtime");
         foreach (var dir in new[] { binDir, libDir, runtimeDir })
         {
             if (!Directory.Exists(dir))
@@ -1158,7 +1299,7 @@ static class Program
             var name = Path.GetFileName(entry);
             if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
                 throw new BuildException($"清单拒绝：stage 根含链接 {entry}");
-            if (name is "bin" or "lib" or "runtime" ||
+            if (name is "bin" or "lib" ||
                 string.Equals(name, manifestName, StringComparison.OrdinalIgnoreCase))
                 continue;
             throw new BuildException($"清单拒绝：stage 根含非产品数据 {entry}");
@@ -1259,11 +1400,17 @@ static class Program
                             rtName.Contains("..", StringComparison.Ordinal))
                             throw new BuildException($"清单拒绝：deps.json {section} 路径越界 {propName}");
                         expectRuntime.Add(rtName);
+                        // runtime\ 是 bin 的子目录，所以这些文件在发布目录里的
+                        // 相对路径就是 bin\runtime\xxx.dll——期望集合要带上
+                        // 这个前缀，否则和实际集合（actualBin，元素形如
+                        // "runtime/xxx.dll"）对不上。
+                        expectBin.Add("runtime/" + rtName);
                     }
                     else if (section == "runtime" && nativeNames.Contains(propName))
                     {
-                        // 原生特例被声明在 runtime 段，实际文件在 runtime\
+                        // 原生特例被声明在 runtime 段，实际文件在 bin\runtime\
                         expectRuntime.Add(propName);
+                        expectBin.Add("runtime/" + propName);
                     }
                     else
                     {
@@ -1289,6 +1436,12 @@ static class Program
                 {
                     var relDir = Path.GetRelativePath(dir, entry).Replace('\\', '/');
                     if (allowZhHans && string.Equals(relDir, "zh-Hans", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    // runtime\ 是 bin 的合法子目录（原生运行库放这里，路径基准
+                    // 与 deps.json 的 "runtime/xxx.dll" 一致）。允许它，
+                    // 其下的文件会按 AllDirectories 递归收集到 bin 集合里，
+                    // 相对路径自然是 "runtime/xxx.dll"。
+                    if (string.Equals(relDir, "runtime", StringComparison.OrdinalIgnoreCase))
                         continue;
                     throw new BuildException($"清单拒绝：产品目录含非预期子目录 {entry}");
                 }
@@ -1318,7 +1471,16 @@ static class Program
         }
         Compare("bin", actualBin, expectBin);
         Compare("lib", actualLib, expectLib);
-        Compare("runtime", actualRuntime, expectRuntime);
+        // runtime 的文件已经在 actualBin 里（相对路径 runtime/xxx.dll，
+        // 因为 runtime\ 是 bin 的子目录），所以这里只比文件名集合，
+        // 不再单独比 actualRuntime（那已经是 actualBin 的子集）。
+        var actualRuntimeNames = actualRuntime
+            .Select(r => Path.GetFileName(r))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var expectRuntimeNames = expectRuntime
+            .Select(r => Path.GetFileName(r))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Compare("runtime", actualRuntimeNames, expectRuntimeNames);
 
         // 版本以 EXE 实际字节为准，并与源码 VERSION 核对——只读源码不算数。
         var exeVersion = FileVersionInfo.GetVersionInfo(Path.Combine(binDir, "TuPigVNC.exe")).FileVersion;
@@ -1330,8 +1492,7 @@ static class Program
         // ---- 全部校验通过，才组装并写清单 ----
         var files = new List<(string Rel, long Size, string Sha256)>();
         foreach (var (dir, prefix, set) in new[]
-                 { (binDir, "bin", actualBin), (libDir, "lib", actualLib),
-                   (runtimeDir, "runtime", actualRuntime) })
+                 { (binDir, "bin", actualBin), (libDir, "lib", actualLib) })
         {
             foreach (var rel in set)
             {
@@ -1344,7 +1505,8 @@ static class Program
         if (ordered.Length == 0)
             throw new BuildException("清单拒绝：stage 内没有可列入的产品文件");
         var satelliteCount = actualBin.Count(r => r.StartsWith("zh-Hans/", StringComparison.OrdinalIgnoreCase));
-        var binTop = actualBin.Count - satelliteCount;
+        var runtimeCount = actualBin.Count(r => r.StartsWith("runtime/", StringComparison.OrdinalIgnoreCase));
+        var binTop = actualBin.Count - satelliteCount - runtimeCount;
 
         var doc = new JsonObject
         {
@@ -1360,7 +1522,7 @@ static class Program
             {
                 ["bin"] = binTop,
                 ["satellites"] = satelliteCount,
-                ["runtime"] = actualRuntime.Count,
+                ["runtime"] = runtimeCount,
                 ["lib"] = actualLib.Count,
             },
             ["files"] = new JsonArray(ordered.Select(f => (JsonNode)new JsonObject
