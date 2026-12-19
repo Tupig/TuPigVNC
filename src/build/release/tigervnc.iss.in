@@ -29,9 +29,20 @@ AppName=TuPigVNC
 ; 否则「装到临时目录做验证」会改写同一个注册项，把用户真实安装的
 ; 安装位置冲掉——2026-12-19 的真实故障就是这么来的（升级装到了
 ; 验证用的临时目录，用户原地不动却提示成功）。
-; 正式构建传 @TUPIGVNC_APP_ID@（默认 TuPigVNC_is1，与历史一致，
-; 保证老用户能正常覆盖升级）；测试构建传一个带 _test 后缀的值，
+; 正式构建传 @TUPIGVNC_APP_ID@（默认 TuPigVNC，**不带 _is1**），
+; 保证老用户能正常覆盖升级；测试构建传一个带 _test 后缀的值，
 ; 两者注册项完全隔离。
+;
+; ⚠️ AppId 的值**不要自己加 _is1**（2026-12-19 实测踩到）：
+; Inno 会自动把 "_is1" 拼到 AppId 后面当作卸载注册项的键名
+; （官方文档：「AppId also determines the actual name of the Uninstall
+; registry key, to which Inno Setup tacks on "_is1" at the end」）。
+;   · v1.1.59 及更早**没有 AppId 指令** → 默认取 AppName=TuPigVNC
+;     → 卸载键名 = TuPigVNC_is1
+;   · 若这里写 AppId=TuPigVNC_is1 → 卸载键名 = TuPigVNC_is1_is1
+;     → 键名与历史不一致 → Inno 当成另一个程序 → **装两份而不是覆盖升级**
+;     （实测证据：E:\Program Files\TuPigVNC 下同时出现 unins000 和 unins001）
+; 所以这里的值必须与「AppName」保持一致，让 Inno 拼出来的键名和老版本相同。
 AppId=@TUPIGVNC_APP_ID@
 AppVerName=TuPigVNC @VERSION@
 AppVersion=@VERSION@
@@ -162,23 +173,54 @@ begin
 end;
 
 { 不变量：只删除「路径和 SHA256 都与仓库原件一致」的旧文件；
-  Rel 是相对安装根目录的路径（含 bin\ 或 lib\ 前缀）。
-  被用户改过、被占用、路径含链接或非普通文件一律保留并记日志。 }
-procedure RemoveLegacySatellite(const Rel, Sha: String);
+  Rel 是相对安装根目录的路径（含 bin\ 或 lib\ 前缀）；
+  Shas 是该路径的**全部**历史形态指纹（同一文件在不同版本里内容不同）。
+  被用户改过、被占用、路径含链接或非普通文件一律保留并记日志。
+
+  只有当文件的哈希与**任何一条**历史指纹都不匹配时才保留它。
+  逐条比对、命中即删——这是「认内容不认名字」的判据：
+  用户改过的同名文件因为哈希对不上，一定会被保留。
+
+  ⚠️ 比较必须用 CompareText（不区分大小写），不能用 `=`：
+  GetSHA256OfFile 返回的大小写不保证与指纹库里存的一致，
+  用 `=` 会导致**全部不匹配 → 全部保留 → 一个都清不掉**，
+  而日志看起来一切正常。 }
+procedure RemoveLegacySatellite(const Rel: String; const Shas: TArrayOfString);
 var
   Full: String;
+  Actual: String;
+  I: Integer;
+  Matched: Boolean;
 begin
   Full := ExpandConstant('{app}\') + Rel;
   if not OrdinaryPath(Full) or not FileExists(Full) then Exit;
   try
-    if CompareText(GetSHA256OfFile(Full), Sha) = 0 then begin
+    Actual := GetSHA256OfFile(Full);
+    Matched := False;
+    { 空数组也是安全的：循环 0 次 → Matched 保持 False → 走保留分支。
+      语义恒为「找到匹配才删」，不会反过来变成「无匹配才删」。 }
+    for I := 0 to GetArrayLength(Shas) - 1 do
+      if CompareText(Actual, Shas[I]) = 0 then begin
+        Matched := True;
+        Break;
+      end;
+    if Matched then begin
       if not DeleteFile(Full) then
-        Log('旧语言资源无法移除：' + Full);
+        Log('旧文件无法移除：' + Full);
     end
     else
-      Log('旧语言资源已被修改，保留：' + Full);
+      { 措辞要准确：不是「已被修改」——文件完全可能就是某个更老版本的
+        合法产物（只是那个版本的指纹没入库）。这里说的是「与已知的任何
+        一版都不一致」，对用户而言也是保留。
+
+        日志带上实际 sha256：离线排查时拿这个值一查便知——
+        在指纹库里 = 实现有 bug；不在库里 = 再拿它对着历史安装包离线
+        比对，是哪个版本的原始产物立刻分清（用户改过的文件也归到这里，
+        安装器没有可靠办法区分这两种情况，文件时间戳不可信）。 }
+      Log('旧文件与已知的所有历史版本都不匹配，保留（sha256=' +
+          Copy(Actual, 1, 12) + '...）：' + Full);
   except
-    Log('旧语言资源校验失败，保留：' + Full);
+    Log('旧文件校验失败，保留：' + Full);
   end;
 end;
 
@@ -199,14 +241,25 @@ begin
   if CurStep <> ssPostInstall then Exit;
   BinDir := ExpandConstant('{app}\bin\');
   ShareDir := ExpandConstant('{app}\share');
-  RemoveLegacyFile(BinDir + 'TuPigVNC.Core.dll');
-  RemoveLegacyFile(BinDir + 'TuPigVNC.pdb');
 
-  { 离线运行时可能仍需要这个版本；仅在新包不含它且旧文件指纹匹配时移除。
-    2026-12-18：DAC 现在在 bin\runtime\ 下（deps.json 的路径基准决定的），
-    所以检查位置要跟着改成 bin\runtime\。
+  { bin\TuPigVNC.Core.dll（旧命名的核心库）和 bin\TuPigVNC.pdb 原本在这里
+    用 RemoveLegacyFile「清理」——但那个过程只 Log 一句「缺少可信指纹，保留」，
+    **根本不删除**（历史遗留：当年没有指纹库，不敢凭文件名删）。
+    现在这两个文件的历史形态指纹都已入库，改由构建生成的清理清单处理：
+    RemoveLegacyFiles() 会把该路径的**全部**历史形态指纹一次性传进来，
+    任一条匹配即删，全部不匹配才保留。
+    详见 src/build/release/LegacyFingerprints.json。 }
 
-    ⚠️ 变量声明必须在 procedure 顶部的 var 段，不能放到 #if 块里：
+  { 旧版把 .NET 诊断库（DAC）平铺在 bin 根，当前版本已移到 bin\runtime\。
+    bin 根那份属于旧布局残留，走构建生成的清理清单按 sha 匹配删除。
+
+    ⚠️ 下面这段针对 bin\runtime\ 位置的 DAC 清理已经失效，原因是路径写错：
+    旧安装包（实测 1.1.24~1.1.59）里 DAC 位于 **bin 根**，
+    不在 bin\runtime\——bin\runtime 是当前版本才有的目录。
+    所以这里的 FileExists 永远为假，从来没删掉任何东西。
+    真正生效的清理是 RemoveLegacyFiles() 里按 sha 匹配的那几条。
+
+    变量声明必须在 procedure 顶部的 var 段，不能放到 #if 块里：
     预处理发生在 Pascal 编译之前，#if 块内的 var 声明会落到 procedure
     体外，Inno 报「Identifier expected」（2026-12-19 CI 实测踩到）。
 

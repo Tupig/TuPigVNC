@@ -47,13 +47,28 @@ string(JSON count LENGTH "${fingerprints}" entries)
 math(EXPR last "${count} - 1")
 set(kept 0)
 set(removed 0)
+# 同一个路径可能有多条历史形态的指纹（同一个文件在不同版本里的不同内容）。
+# 必须**按路径合并成一次调用**，理由：
+#   · 逐条调用时，第一条形态不匹配就会打「已被修改，保留」的日志，
+#     哪怕后面的形态匹配、文件最终会被删掉——日志误导（2026-12-19 复核发现）。
+#   · 合并后语义才准确：「与**任何**一条历史指纹都不匹配，才保留」。
+#
+# 实现：单趟遍历，按路径累积 sha。
+#
+# ⚠️ 关键坑：CMake 的 list 用 ';' 分隔元素，list(APPEND) 时**含 ';' 的字符串
+# 会被当成多个元素**。所以 sha 列表不能用 ';' 存——实测会把
+# "aaa;bbb" 拆成两个 list 元素，list(GET idx) 取到的就只有前半截
+# （表现：多形态文件只输出 1 个 sha，sha 总数对不上条目数）。
+# 这里用 '|' 作内部分隔：sha 是纯十六进制、路径不含 '|', 两者都不会撞上。
+set(uniq_paths "")
+set(uniq_shas "")
 foreach(i RANGE 0 ${last})
   string(JSON path GET "${fingerprints}" entries ${i} path)
   string(JSON sha GET "${fingerprints}" entries ${i} sha256)
   string(JSON component GET "${fingerprints}" entries ${i} component)
   # 路径必须以 bin/ 或 lib/ 开头，且任何一段都不能是 . 或 ..（否则会逃出安装目录）。
   if(NOT path MATCHES "^(bin|lib)/[A-Za-z0-9_+-][A-Za-z0-9._+-]*(/[A-Za-z0-9_+-][A-Za-z0-9._+-]*)*$"
-     OR path MATCHES "(^|/)\\.\\.?(/|$)" OR path MATCHES "[\\\\;]")
+     OR path MATCHES "(^|/)\\.\\.?(/|$)" OR path MATCHES "[\\\\;|]")
     message(FATAL_ERROR "旧文件路径非法: ${path}")
   endif()
   # 不变量：用户数据目录（User、logs、早期误写在 bin 下的同两个目录）
@@ -73,8 +88,39 @@ foreach(i RANGE 0 ${last})
   if(NOT component MATCHES "^legacy-[a-z-]+$")
     message(FATAL_ERROR "旧文件组件名非法: ${component}")
   endif()
-  string(REPLACE "/" "\\" winpath "${path}")
-  list(APPEND calls "  RemoveLegacySatellite('${winpath}', '${sha}');")
+  # 追加到该路径的 sha 列表（同一 sha 只记一次；用分隔符包裹做精确匹配）
+  list(FIND uniq_paths "${path}" idx)
+  if(idx LESS 0)
+    list(APPEND uniq_paths "${path}")
+    list(APPEND uniq_shas "${sha}")
+  else()
+    list(GET uniq_shas ${idx} cur)
+    if(NOT "|${cur}|" MATCHES "\\|${sha}\\|")
+      string(APPEND cur "|${sha}")
+      set(new_shas "")
+      list(LENGTH uniq_shas n_shas)
+      math(EXPR last_shas "${n_shas} - 1")
+      foreach(k RANGE 0 ${last_shas})
+        list(GET uniq_shas ${k} v)
+        if(k EQUAL idx)
+          set(v "${cur}")
+        endif()
+        list(APPEND new_shas "${v}")
+      endforeach()
+      set(uniq_shas ${new_shas})
+    endif()
+  endif()
+endforeach()
+
+# 按路径输出调用：同一个路径只出现一次，带上它全部历史形态的 sha
+list(LENGTH uniq_paths n_paths)
+math(EXPR last_path "${n_paths} - 1")
+foreach(idx RANGE 0 ${last_path})
+  list(GET uniq_paths ${idx} p)
+  list(GET uniq_shas ${idx} shalist)
+  string(REPLACE "/" "\\" winpath "${p}")
+  string(REPLACE "|" "', '" shas_pascal "${shalist}")
+  list(APPEND calls "  RemoveLegacySatellite('${winpath}', ['${shas_pascal}']);")
   math(EXPR removed "${removed} + 1")
 endforeach()
 

@@ -27,9 +27,16 @@ set(TUPIGVNC_PUBLISH_DIR "${CMAKE_BINARY_DIR}/publish" CACHE PATH
 # 否则「装到临时目录做验证」会改写同一个注册项，把用户真实安装的
 # 安装位置冲掉——2026-12-19 的真实故障就是这么来的：升级装到了验证用的
 # 临时目录，用户原地不动，安装器却报成功。
-# 测试构建传 -DTUPIGVNC_APP_ID=TuPigVNC_is_test，注册项完全隔离。
-set(TUPIGVNC_APP_ID "TuPigVNC_is1" CACHE STRING
-    "安装包的 AppId（决定覆盖升级的识别；测试构建请用不同的值）")
+# 测试构建传 -DTUPIGVNC_APP_ID=TuPigVNC_test，注册项完全隔离。
+# （正常用法是设环境变量 TUPIGVNC_TEST_APP_ID，由 src/build/build.cs 传进来。）
+#
+# ⚠️ 默认值是 "TuPigVNC"，**不带 _is1**：Inno 会自动把 "_is1" 拼到
+# AppId 后面当卸载注册项的键名。历史版本（v1.1.59 及更早）没有
+# AppId 指令，取默认的 AppName=TuPigVNC，键名就是 TuPigVNC_is1。
+# 这里若写成 TuPigVNC_is1，键名会变成 TuPigVNC_is1_is1，与历史对不上，
+# 老用户升级就变成「装两份」而不是覆盖升级（2026-12-19 实测踩到）。
+set(TUPIGVNC_APP_ID "TuPigVNC" CACHE STRING
+    "安装包的 AppId（Inno 会自动追加 _is1 作为卸载注册项键名；不要自己写 _is1）")
 
 # 被控端产物路径。Ninja 是单配置生成器，产物直接落在目标目录
 # （.../winvnc/TuPigVNCServer.exe）；MSVC 是多配置生成器，多一层

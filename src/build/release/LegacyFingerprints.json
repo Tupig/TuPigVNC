@@ -1031,6 +1031,343 @@
       "component": "legacy-runtime",
       "since": "1.1.10",
       "reason": "8d051da48（v1.1.10）后 WPF 原生加载器改从 bin 取该库，lib 下的旧副本不再加载"
+    },
+    {
+      "path": "bin/D3DCompiler_47_cor3.dll",
+      "sha256": "3e56c1a0867aa04cbca948b3664fcac5d51275865cd044a45a3fd6ce636ee914",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/DirectWriteForwarder.dll",
+      "sha256": "17f7be7d3c64c2c6aa5501fdd7470975b7d1e231fad9ca8978fd15cb2c2153d9",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/DirectWriteForwarder.dll",
+      "sha256": "8a965746d0f7a5ec5d0abadb8f5e89644881103af3d5c915155869c77b240240",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/Microsoft.DiaSymReader.Native.amd64.dll",
+      "sha256": "ad3e85687b8d2d2eb09d1f097fdf7095372dbb044db5b64179f2d4b8024fed2b",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/PenImc_cor3.dll",
+      "sha256": "0c435a59c83b01bad72629fef7a717387dd963ad495bb9a3d1ddc782329493e7",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/PenImc_cor3.dll",
+      "sha256": "7c675e3e0f1c6f40fa77f1370f9e9f75cd68ae4ca9f964a4d322686c467e10de",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/PresentationNative_cor3.dll",
+      "sha256": "60df3d225eb314900ed5f8b2f34672b695f5dc78bc6a7e84aaea4f7838233b8e",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/System.IO.Compression.Native.dll",
+      "sha256": "a7d49dcdfc75cb53f0081acf436b075d9d88659b21c3c932b823fa9c8d67dc10",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/System.IO.Compression.Native.dll",
+      "sha256": "ffab5a7f154aba8a57fcc477a645f9a65f010cf305403bacdbbaa31c8665093b",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/System.Private.CoreLib.dll",
+      "sha256": "7a814fec49febc8ab284bfebc59c4cc4bd0cdda9786099012937b86944a99d44",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/System.Private.CoreLib.dll",
+      "sha256": "7b82f62a60e1673863813dd78af931a775be0630570a377cffa9e8cb9cb7abab",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/TuPigVNC.Core.dll",
+      "sha256": "d727dd2312cd69fce2dcbeffdbd084c08553423ee6072beba809714492ebb196",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/TuPigVNC.Core.dll",
+      "sha256": "dcb0f1f2080da0971207fc009430c4b67bd661c0af81bc4681daa8780126079e",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/TuPigVNC.Core.dll",
+      "sha256": "de144964d6c8c8ab6d088cb4c664c4cd011ee4b1e2c04990665667d41c89b07a",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/TuPigVNC.pdb",
+      "sha256": "1e6bd2a2b9c563a5f1f5d55d7c1f00ceb02e5a2a56efd77e75df11a016cd24b0",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/TuPigVNC.pdb",
+      "sha256": "ba9ba3b7cd6e8c46854d90744b28cf83ea7a78bc97df3eaa80e014684d3f91ac",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/TuPigVNC.pdb",
+      "sha256": "e7b5ffdc4eaa4a245dbefc7e0c8d248c5f98231ad91ffb07193445f7b20ecb07",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/clretwrc.dll",
+      "sha256": "66b8eab6c7228391ddf90cdcf357943ed57d8a8c25c8774c73a12ac07f9d9d97",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/clretwrc.dll",
+      "sha256": "ee28acf8e79463616d2f12fbd4c21c8372901c3cfd1fd06cff89546fe4b40f14",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/clrgc.dll",
+      "sha256": "9e89d7556b870d2c52a8de48a2674574226fe02a118399a4e905eeadc16a6134",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/clrgc.dll",
+      "sha256": "e5dc8f037f0a5e38ee8aa8010c48af214dbb5f6698f60be3988fa5c304930a05",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/clrgcexp.dll",
+      "sha256": "b9efa39b81fb064a8e7cbfd5318272e530a7186a22b3fa0fb9cc9a3ba619da3d",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/clrgcexp.dll",
+      "sha256": "ddcdb4e27b584c10ffbc7f56de48f4b0a48d2a477f6fe0c6e991328fa8d3735b",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/clrjit.dll",
+      "sha256": "3fb61e948095c5cae6e3e11bd9b726e20d98ececc87cb516f48bf56be321595e",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/clrjit.dll",
+      "sha256": "490133ff966bad4e5245a22340a2c4bd0d1732cbd040c67427b97b9bae8cc31d",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/coreclr.dll",
+      "sha256": "606465533979071e8a38855ca5a7cb581dd02c810b77879857920250b063ac7b",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/coreclr.dll",
+      "sha256": "f0420c9cac0f66e069539df07783beea3a64a08d15fe064a1754832265601308",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/createdump.exe",
+      "sha256": "779ad31342a01500ce32560551286fd00b8a04778fe2e3867763ce7367e9db5d",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/createdump.exe",
+      "sha256": "eab13dac937aa1f39e4516cf73032f20df5b8040159a01ec1518e4d96308236a",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/hostfxr.dll",
+      "sha256": "0ffea6028870990e6e4448c8c56f93044ffd51467b8df137f0ba6c5bd0905510",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/hostfxr.dll",
+      "sha256": "be21f1cb81f19454f7e5f5d599e69bc240e8087e3c527a453b2caf2af96814d2",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/hostpolicy.dll",
+      "sha256": "63c898daf83fcf5674a26cc5de9fffe2afc0caaeabe5c05cf92da2fea18c6c37",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/hostpolicy.dll",
+      "sha256": "8ed8431eec0d2f299af81ad2a61f46ac8a2f6fd2ea6506ad8117cb2cff250797",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/ijwhost.dll",
+      "sha256": "45224ce6ba66b16b7271b9db6f943cd1076f4e765955e5019cf4f87d736de1b2",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/ijwhost.dll",
+      "sha256": "c8afe2135389d5dec5dbbd1bd96c8ed2f543631d48090d15bd2fdbcfdd1f282f",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/mscordaccore.dll",
+      "sha256": "73e1adb3abe527d88203738d796a5802ec8dd1eb890134ab3a55688893644986",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/mscordaccore.dll",
+      "sha256": "ef9be79aceccdd0e7d1875c56381cce46d7e2997bebb0c38b999a8c51bafad25",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/mscordaccore_amd64_amd64_11.0.126.57004.dll",
+      "sha256": "73e1adb3abe527d88203738d796a5802ec8dd1eb890134ab3a55688893644986",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/mscordbi.dll",
+      "sha256": "3239ad9c99b8e7f96dec6c5b6bdb11032a875350f2abf76e62f0701070ed3ab2",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/mscordbi.dll",
+      "sha256": "cd4684b4f5f72b9d2dc2e19030bda2bd5f85912b18b18261e1c15d492e8c1754",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/msquic.dll",
+      "sha256": "5048afe18f0269735b89913785eee8bc4b33f43dc6341e5a639f30fdae18fcee",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/msquic.dll",
+      "sha256": "d363de7b6b08b3c68f0bc87ae74843cb152067a9ea589a265631895f41a0ca45",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/vcruntime140_cor3.dll",
+      "sha256": "d1f4225df2cd877dbf130d5668a021dce3f94118455ff5ec952061c30afc9ce7",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/wpfgfx_cor3.dll",
+      "sha256": "015fb930e00c60afa4f9ade3230c7b5bec009c38cde5f404f580b3f62b246070",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/wpfgfx_cor3.dll",
+      "sha256": "e0b091a5accef4e9e8d894390f62f8705659971a40b3e08101a4e99c7d39ba68",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/TuPigVNC.Core.dll",
+      "sha256": "774a7498c5a23fcc6b8fd6f46d62f6f9702c9aacdb9f20a5f87fb0b7d02deccb",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/TuPigVNC.pdb",
+      "sha256": "2592c8cfe4a043890d563f8918385009d92730557d2daa592c776ffc67939804",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
+    },
+    {
+      "path": "bin/TuPigVNC.pdb",
+      "sha256": "25f1b109ebdcbb6b249baf5c576cd86efbb09fdbb661ed9f99cd68a7a0a9c3a3",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
     }
+
   ]
 }

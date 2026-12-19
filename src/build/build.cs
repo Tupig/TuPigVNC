@@ -52,6 +52,19 @@ static class Program
     static readonly string Root = (Environment.GetEnvironmentVariable("BUILD_ROOT") ?? "")
         .TrimEnd('\\', '/');
 
+    // 测试用的安装包 AppId。设置环境变量 TUPIGVNC_TEST_APP_ID 后，
+    // 打出来的安装包用**隔离的注册项**，不会碰用户正式安装的
+    // HKLM\...\Uninstall\TuPigVNC_is1。
+    //
+    // 为什么需要它：安装器必然要写卸载注册项（Inno 用 AppId 决定键名），
+    // 哪怕装到临时目录也会改写同名键——2026-12-19 的真实故障就是这么来的
+    // （CI 冒烟测试把用户的 InstallLocation 冲成了临时目录）。
+    // 用隔离 AppId 打测试包，是唯一能做到「装完不影响正式安装」的办法。
+    //
+    // ⚠️ 值里**不要**自己加 "_is1"：Inno 会自动拼这个后缀
+    // （见 .claude/handoff-keng.md 的 K-115）。
+    static readonly string? TestAppId = Environment.GetEnvironmentVariable("TUPIGVNC_TEST_APP_ID");
+
     // 工具目录名（2026-12-18 从 tool 迁到 third_party，与 .gitignore、
     // .gitattributes 的规则一致）。改了这里必须同步改：
     //   .githooks/post-checkout、.githooks/post-merge（钩子里也找 dotnet.exe）
@@ -375,7 +388,29 @@ static class Program
             "-UNettle_LIBRARY",
             "-UHogweed_LIBRARY",
             "-UGMP_LIBRARY",
+            // 安装包的 AppId：必须每轮清掉 cache 里的旧值，否则改了
+            // src/build/release/CMakeLists.txt 里的默认值也不生效
+            // （CACHE 变量「已有值」时，set(... CACHE ...) 不会覆盖它）。
+            //
+            // 2026-12-19 实测踩到：默认值曾是 TuPigVNC_is1，Inno 又自动追加
+            // "_is1"，卸载注册项键名变成 TuPigVNC_is1_is1，与历史版本的
+            // TuPigVNC_is1 对不上 → 老用户升级变成「装两份」而不是覆盖升级
+            // （证据：E:\Program Files\TuPigVNC 下同时有 unins000 和 unins001）。
+            // 默认值已改回 TuPigVNC，这里加 -U 让修正真正落地。
+            //
+            // 不会触发 unused-cli 警告：这个变量每次 configure 都会被
+            // configure_file(tigervnc.iss.in tigervnc.iss @ONLY) 读到。
+            "-UTUPIGVNC_APP_ID",
         };
+
+        // 测试包用隔离的 AppId：注册项完全独立，装到临时目录也不会
+        // 改写用户正式安装的 TuPigVNC_is1。必须配 -D 一起传——
+        // -U 刚把 cache 清掉了，-D 才能把测试值写进去。
+        if (!string.IsNullOrWhiteSpace(TestAppId))
+        {
+            cmakeArgs.Add($"-DTUPIGVNC_APP_ID={TestAppId}");
+            Log($"[OK] 安装包使用隔离 AppId：{TestAppId}", ConsoleColor.Cyan);
+        }
 
         // 参数表哈希：换了编译器 / 依赖路径 / 构建类型等任何 -D 都算过期。
         var argsHash = Convert.ToHexString(
