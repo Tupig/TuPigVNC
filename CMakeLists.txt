@@ -73,9 +73,11 @@ option(INSTALL_SYSTEMD_UNITS "Install TuPigVNC systemd units" ON)
 if(MSVC)
   include_directories(BEFORE SYSTEM ${CMAKE_SOURCE_DIR}/src/contrib/msvc/include)
   add_compile_options(/FI msvc_compat.h)
-  add_compile_options(/source-charset:utf-8 /execution-charset:utf-8)
+  add_compile_options(/source-charset:utf-8
+    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:NAME>,TuPigVNCServer>>:/execution-charset:utf-8>")
 else()
-  add_compile_options(-finput-charset=UTF-8 -fexec-charset=UTF-8)
+  add_compile_options(-finput-charset=UTF-8
+    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:NAME>,TuPigVNCServer>>:-fexec-charset=UTF-8>")
 endif()
 
 if(NOT BUILD_TIMESTAMP)
