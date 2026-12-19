@@ -17,6 +17,20 @@ endif()
 set(TUPIGVNC_PUBLISH_DIR "${CMAKE_BINARY_DIR}/publish" CACHE PATH
     "TuPigVNCWpf 的 dotnet publish 输出目录")
 
+# 安装包的 AppId：决定「哪些安装包算同一个程序」。
+#
+# 默认值 TuPigVNC_is1 是 Inno Setup 在没有显式 AppId 时用的默认名。
+# **必须与历史保持一致**——Inno 靠 AppId 找旧版本做覆盖升级；AppId 一变，
+# 老用户升级就会变成「装两份」。
+#
+# 为什么留成可覆盖的变量：测试与验证用的安装包必须用**不同的 AppId**。
+# 否则「装到临时目录做验证」会改写同一个注册项，把用户真实安装的
+# 安装位置冲掉——2026-12-19 的真实故障就是这么来的：升级装到了验证用的
+# 临时目录，用户原地不动，安装器却报成功。
+# 测试构建传 -DTUPIGVNC_APP_ID=TuPigVNC_is_test，注册项完全隔离。
+set(TUPIGVNC_APP_ID "TuPigVNC_is1" CACHE STRING
+    "安装包的 AppId（决定覆盖升级的识别；测试构建请用不同的值）")
+
 # 被控端产物路径。Ninja 是单配置生成器，产物直接落在目标目录
 # （.../winvnc/TuPigVNCServer.exe）；MSVC 是多配置生成器，多一层
 # Release\ 子目录（.../winvnc/Release/TuPigVNCServer.exe）。

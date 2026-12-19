@@ -287,6 +287,27 @@ jobs:
           # 只在 GitHub 临时运行器安装；不用默认安装目录，不创建额外快捷方式。
           $target = Join-Path $env:RUNNER_TEMP ('TuPigVNC-install-' + [guid]::NewGuid())
           $setup = Join-Path $env:GITHUB_WORKSPACE 'logs/cache/build/ci-native/release/TuPigVNC_x64.exe'
+
+          # 注册表防污染（C″）：安装会写 HKLM Uninstall\TuPigVNC_is1 的
+          # InstallLocation 等值；若不还原，真实用户点更新时 Inno 读到被
+          # 污染的 InstallLocation 就会把升级装去 CI 的临时目录（2026-12-19
+          # 猪哥 1.1.59→1.1.60 失败的根因之一）。安装前整体备份（reg export
+          # 比逐字段记录稳，不漏字段），装完在 finally 里先删安装写入的项、
+          # 再恢复备份；原本不存在就只删——CI 机器本就不该留 TuPigVNC 注册信息。
+          # Inno 7.1.1 无 /AppId 命令行开关（已查 ISetup.chm 的
+          # Setup Command Line Parameters 页，开关全集不含 AppId），
+          # 所以只能事后还原，不能靠命令行换 AppId 绕开。
+          $regKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TuPigVNC_is1'
+          $regKeyArg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TuPigVNC_is1'
+          $regBak = $null
+          $regHad = $false
+          if ($IsWindows -and (Test-Path -LiteralPath $regKey)) {
+            $regHad = $true
+            $regBak = Join-Path $env:RUNNER_TEMP 'tupigvnc-uninstall-backup.reg'
+            & reg.exe export $regKeyArg $regBak /y | Out-Null
+            if (-not (Test-Path -LiteralPath $regBak)) { throw '注册表备份失败，中止冒烟（避免无备份污染）' }
+          }
+          try {
           $install = Start-Process -FilePath $setup -PassThru -ArgumentList @(
             '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOCLOSEAPPLICATIONS',
             '/NORESTARTAPPLICATIONS', '/NOICONS', '/TASKS=', "/DIR=`"$target`""
@@ -381,6 +402,22 @@ jobs:
           finally {
             if (-not $app.HasExited) {
               if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(5000)) { Stop-Process -Id $app.Id -Force }
+            }
+          }
+          } # close outer try (registry protection scope)
+          finally {
+            # 注册表还原（C″）：无论安装/检查/启动哪一步 throw 都执行。
+            # 先删安装写入的项，再恢复备份；原本不存在就只删——CI 机器
+            # 本就不该留 TuPigVNC 注册信息，留着会把真实用户的升级带跑。
+            if ($IsWindows -and (Test-Path -LiteralPath $regKey)) {
+              Remove-Item -LiteralPath $regKey -Recurse -Force -ErrorAction SilentlyContinue
+              if ($regHad -and $regBak -and (Test-Path -LiteralPath $regBak)) {
+                & reg.exe import $regBak | Out-Null
+                Remove-Item -LiteralPath $regBak -Force -ErrorAction SilentlyContinue
+                Write-Host 'C″: 冒烟测试注册表已还原（安装写入项已删除，原备份值已恢复）'
+              } else {
+                Write-Host 'C″: 冒烟测试注册表已清理（原本不存在 TuPigVNC_is1，只删安装写入项）'
+              }
             }
           }
 
