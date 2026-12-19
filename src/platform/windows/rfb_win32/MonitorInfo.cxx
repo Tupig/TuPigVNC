@@ -87,7 +87,7 @@ static BOOL CALLBACK monitorByNameEnumProc(HMONITOR monitor,
   memset(data->info, 0, sizeof(MONITORINFOEXA));
   data->info->cbSize = sizeof(MONITORINFOEXA);
   if (GetMonitorInfo(monitor, data->info)) {
-    if (stricmp(data->monitorName, data->info->szDevice) == 0)
+    if (_stricmp(data->monitorName, data->info->szDevice) == 0)
       return FALSE;
   }
 
