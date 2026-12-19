@@ -120,8 +120,13 @@ Name: "{group}\发行说明"; FileName: "{sys}\notepad.exe"; Parameters: """{app
 Name: "{group}\卸载 TuPigVNC"; FileName: "{uninstallexe}"; WorkingDir: "{app}";
 ; 桌面快捷方式
 Name: "{autodesktop}\TuPigVNC"; FileName: "{app}\bin\TuPigVNC.exe"; IconFilename: "{app}\bin\TuPigVNC.exe"; Tasks: desktopicon
-; 快速启动栏
-Name: "{userappdata}\Microsoft\Internet Explorer\Quick Launch\TuPigVNC"; FileName: "{app}\bin\TuPigVNC.exe"; Tasks: quicklaunchicon
+; 原来的「快速启动栏」快捷方式（{userappdata}\...\Quick Launch）已删除。
+; 两个原因：
+;   ① Windows 10 之后 Quick Launch 已被移除，这个快捷方式没人看得到；
+;   ② 安装器是管理员模式（装进 Program Files），{userappdata} 指向的是
+;      管理员的 profile，普通用户根本看不到——Inno 会为此报
+;      UsedUserAreasWarning 警告（构建要求零 warning）。
+; 留着它等于既没功能又带警告。
 
 [Run]
 Filename: "{app}\bin\TuPigVNC.exe"; Description: "{cm:LaunchProgram,TuPigVNC}"; Flags: nowait postinstall skipifsilent
@@ -187,9 +192,9 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  BinDir, ShareDir, Dir, OldDac: String;
-  Cultures, Names: TArrayOfString;
-  I, J: Integer;
+  BinDir, ShareDir, Dir: String;
+  Cultures: TArrayOfString;
+  I: Integer;
 begin
   if CurStep <> ssPostInstall then Exit;
   BinDir := ExpandConstant('{app}\bin\');
@@ -197,17 +202,26 @@ begin
   RemoveLegacyFile(BinDir + 'TuPigVNC.Core.dll');
   RemoveLegacyFile(BinDir + 'TuPigVNC.pdb');
 
-  { 离线运行时可能仍需要这个版本；仅在新包不含它且旧文件指纹匹配时移除。 }
-  { 2026-12-18：DAC 现在在 bin\runtime\ 下（deps.json 的路径基准决定的），
-    所以检查位置要跟着改成 bin\runtime\。 }
+  { 离线运行时可能仍需要这个版本；仅在新包不含它且旧文件指纹匹配时移除。
+    2026-12-18：DAC 现在在 bin\runtime\ 下（deps.json 的路径基准决定的），
+    所以检查位置要跟着改成 bin\runtime\。
+
+    OldDac 声明在条件块内部（Pascal 的 begin..end 块可带局部 var）：
+    否则新包含该 DAC 时，条件整段被排除，OldDac 就成了「声明了但从
+    没被使用」的变量，Inno 会报 [Hint] Variable 'OLDDAC' never used，
+    而构建要求零 warning。 }
 #if !FileExists("@TUPIGVNC_PUBLISH_DIR@\bin\runtime\mscordaccore_amd64_amd64_11.0.26.53018.dll")
-  OldDac := BinDir + 'runtime\mscordaccore_amd64_amd64_11.0.26.53018.dll';
-  if OrdinaryPath(OldDac) and FileExists(OldDac) then begin
-    try
-      if CompareText(GetSHA256OfFile(OldDac), 'ef9be79aceccdd0e7d1875c56381cce46d7e2997bebb0c38b999a8c51bafad25') = 0 then
-        if not DeleteFile(OldDac) then Log('旧运行库无法移除：' + OldDac);
-    except
-      Log('旧运行库校验失败，保留文件');
+  var
+    OldDac: String;
+  begin
+    OldDac := BinDir + 'runtime\mscordaccore_amd64_amd64_11.0.26.53018.dll';
+    if OrdinaryPath(OldDac) and FileExists(OldDac) then begin
+      try
+        if CompareText(GetSHA256OfFile(OldDac), 'ef9be79aceccdd0e7d1875c56381cce46d7e2997bebb0c38b999a8c51bafad25') = 0 then
+          if not DeleteFile(OldDac) then Log('旧运行库无法移除：' + OldDac);
+      except
+        Log('旧运行库校验失败，保留文件');
+      end;
     end;
   end;
 #endif

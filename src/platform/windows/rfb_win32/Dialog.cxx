@@ -245,7 +245,7 @@ static int CALLBACK removeCtxtHelp(HWND /*hwnd*/, UINT message, LPARAM lParam) {
 bool PropSheet::showPropSheet(HWND owner_, bool showApply, bool showCtxtHelp, bool capture) {
   if (alreadyShowing) return false;
   alreadyShowing = true;
-  int count = pages.size();
+  int count = static_cast<int>(pages.size());
 
   HPROPSHEETPAGE* hpages = new HPROPSHEETPAGE[count];
   try {

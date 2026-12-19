@@ -145,17 +145,17 @@ RegKey::operator HKEY() const {return key;}
 
 
 void RegKey::setExpandString(const char* valname, const char* value) const {
-  LONG result = RegSetValueEx(key, valname, 0, REG_EXPAND_SZ, (const BYTE*)value, (strlen(value)+1)*sizeof(char));
+  LONG result = RegSetValueEx(key, valname, 0, REG_EXPAND_SZ, (const BYTE*)value, (DWORD)((strlen(value)+1)*sizeof(char)));
   if (result != ERROR_SUCCESS) throw core::win32_error("setExpandString", result);
 }
 
 void RegKey::setString(const char* valname, const char* value) const {
-  LONG result = RegSetValueEx(key, valname, 0, REG_SZ, (const BYTE*)value, (strlen(value)+1)*sizeof(char));
+  LONG result = RegSetValueEx(key, valname, 0, REG_SZ, (const BYTE*)value, (DWORD)((strlen(value)+1)*sizeof(char)));
   if (result != ERROR_SUCCESS) throw core::win32_error("setString", result);
 }
 
 void RegKey::setBinary(const char* valname, const void* value, size_t length) const {
-  LONG result = RegSetValueEx(key, valname, 0, REG_BINARY, (const BYTE*)value, length);
+  LONG result = RegSetValueEx(key, valname, 0, REG_BINARY, (const BYTE*)value, (DWORD)length);
   if (result != ERROR_SUCCESS) throw core::win32_error("setBinary", result);
 }
 

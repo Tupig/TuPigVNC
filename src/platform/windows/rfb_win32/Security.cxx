@@ -155,7 +155,7 @@ Sid::FromToken::FromToken(HANDLE h) {
   DWORD required = 0;
   GetTokenInformation(h, TokenUser, nullptr, 0, &required);
   std::vector<uint8_t> tmp(required);
-  if (!GetTokenInformation(h, TokenUser, tmp.data(), tmp.size(), &required))
+  if (!GetTokenInformation(h, TokenUser, tmp.data(), (DWORD)tmp.size(), &required))
     throw core::win32_error("GetTokenInformation", GetLastError());
   TOKEN_USER* tokenUser = (TOKEN_USER*)tmp.data();
   setSID(tokenUser->User.Sid);

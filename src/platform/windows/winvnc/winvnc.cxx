@@ -130,7 +130,7 @@ static void processParams(int argc, char** argv) {
             throw std::runtime_error("找不到正在运行的 VNC 服务端");
           COPYDATASTRUCT copyData;
           copyData.dwData = 1; // *** AddNewClient
-          copyData.cbData = strlen(host);
+          copyData.cbData = static_cast<DWORD>(strlen(host));
           copyData.lpData = (void*)host;
           printf("正在向 VNC 服务端发送连接请求…\n");
           if (!SendMessage(hwnd, WM_COPYDATA, 0, (LPARAM)&copyData))

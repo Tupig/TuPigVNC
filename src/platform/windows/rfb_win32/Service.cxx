@@ -352,7 +352,7 @@ bool rfb::win32::registerService(const char* name,
   hk2.createKey(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Services\\EventLog\\Application");
   hk.createKey(hk2, name);
 
-  for (i=strlen(buffer.buf); i>0; i--) {
+  for (i=(int)strlen(buffer.buf); i>0; i--) {
     if (buffer.buf[i] == '\\') {
       buffer.buf[i+1] = 0;
       break;
