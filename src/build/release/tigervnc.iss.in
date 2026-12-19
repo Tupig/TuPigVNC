@@ -19,6 +19,20 @@ ArchitecturesInstallIn64BitMode=x64compatible
 SetupArchitecture=x64
 #endif
 AppName=TuPigVNC
+; AppId 决定「哪些安装包算同一个程序」。
+;
+; 固定写死（不随版本变）是必须的：Inno 靠 AppId 找旧版本并**覆盖升级**
+; （卸载旧的再装新的）。如果 AppId 变了，旧版本会被当成另一个程序，
+; 用户机器上就会出现两份 TuPigVNC。
+;
+; 为什么留成变量而不是写死：测试与验证用的安装包必须用**不同的 AppId**，
+; 否则「装到临时目录做验证」会改写同一个注册项，把用户真实安装的
+; 安装位置冲掉——2026-12-19 的真实故障就是这么来的（升级装到了
+; 验证用的临时目录，用户原地不动却提示成功）。
+; 正式构建传 @TUPIGVNC_APP_ID@（默认 TuPigVNC_is1，与历史一致，
+; 保证老用户能正常覆盖升级）；测试构建传一个带 _test 后缀的值，
+; 两者注册项完全隔离。
+AppId=@TUPIGVNC_APP_ID@
 AppVerName=TuPigVNC @VERSION@
 AppVersion=@VERSION@
 AppPublisher=TuPigVNC 团队
@@ -63,22 +77,39 @@ Name: "{app}\logs"; Permissions: users-modify; Flags: uninsneveruninstall
 
 [Files]
 ; 不递归打包，避免把历史语言、调试符号和本机数据带入安装包。
-Source: "@TUPIGVNC_PUBLISH_DIR@\bin\*"; Excludes: "*.pdb,TuPigVNCServer.exe,wm_hooks.dll"; DestDir: "{app}\bin"; Flags: ignoreversion
-Source: "@TUPIGVNC_PUBLISH_DIR@\bin\zh-Hans\*.resources.dll"; DestDir: "{app}\bin\zh-Hans"; Flags: ignoreversion
-Source: "@TUPIGVNC_PUBLISH_DIR@\bin\runtime\*"; DestDir: "{app}\bin\runtime"; Flags: ignoreversion
-Source: "@TUPIGVNC_PUBLISH_DIR@\lib\*.dll"; DestDir: "{app}\lib"; Flags: ignoreversion
+;
+; ⚠️ 这里**不能**用 ignoreversion（2026-12-19 修的真实故障）：
+;
+; ignoreversion 的语义是「目标文件已存在且**文件自身版本号**相同就跳过」。
+; 而 .NET 程序集的文件版本号是 .NET 运行时版本（11.0.x），**不随产品
+; 版本走**——1.1.59 和 1.1.62 带的是同一套 11.0 运行时，版本号完全相同。
+; 于是升级时 Inno 认为「没变化」，把旧的 lib\*.dll 全部留下；
+; 但 deps.json 是我们的产品文件、每次都被覆盖成新版。
+; 结果：新版 deps.json + 旧版程序集 = 版本错配，程序启动即崩
+; （退出码 0x80008083 COR_E_EXECUTIONENGINE，弹「必须安装 .NET
+; Desktop Runtime」——那个提示是假的，真因是程序集版本对不上）。
+;
+; 正确做法：让这些文件**每次都覆盖**（不加 ignoreversion）。升级安装
+; 本来就该用新文件覆盖旧文件，只有「同一版本重装」才想跳过——那点
+; 性能收益远不如「装出正确文件」重要。
+;
+; 用户数据（User\、logs\）不在 [Files] 里，由 [Dirs] 创建，不受影响。
+Source: "@TUPIGVNC_PUBLISH_DIR@\bin\*"; Excludes: "*.pdb,TuPigVNCServer.exe,wm_hooks.dll"; DestDir: "{app}\bin"
+Source: "@TUPIGVNC_PUBLISH_DIR@\bin\zh-Hans\*.resources.dll"; DestDir: "{app}\bin\zh-Hans"
+Source: "@TUPIGVNC_PUBLISH_DIR@\bin\runtime\*"; DestDir: "{app}\bin\runtime"
+Source: "@TUPIGVNC_PUBLISH_DIR@\lib\*.dll"; DestDir: "{app}\lib"
 
 ; ---- 被控端（本机共享）----
 ; 一个安装包同时装客户端和被控端：「我这台能连别人，别人也能连我这台」。
 ; macOS 靠系统自带的「屏幕共享」当服务端，Windows 没有内置 VNC 服务端，
 ; 所以必须把 TuPigVNCServer.exe 一起装上，否则「一个程序连任意电脑」做不到。
 ; 可选：用户没勾选本机共享时不装，省得占地方。
-Source: "{#TUPIGVNC_SERVER_EXE}"; DestDir: "{app}\bin"; Flags: ignoreversion; Tasks: server
-Source: "{#TUPIGVNC_WM_HOOKS_DLL}"; DestDir: "{app}\bin"; Flags: ignoreversion; Tasks: server
+Source: "{#TUPIGVNC_SERVER_EXE}"; DestDir: "{app}\bin"; Tasks: server
+Source: "{#TUPIGVNC_WM_HOOKS_DLL}"; DestDir: "{app}\bin"; Tasks: server
 
 ; ---- 根目录文档：新安装不再生成重复的 share/doc ----
-Source: "@CMAKE_SOURCE_DIR@\doc\README.rst"; DestDir: "{app}"; Flags: ignoreversion
-Source: "@CMAKE_SOURCE_DIR@\LICENCE.TXT"; DestDir: "{app}"; Flags: ignoreversion
+Source: "@CMAKE_SOURCE_DIR@\doc\README.rst"; DestDir: "{app}"
+Source: "@CMAKE_SOURCE_DIR@\LICENCE.TXT"; DestDir: "{app}"
 
 [Icons]
 ; 开始菜单
