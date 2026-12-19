@@ -192,7 +192,7 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  BinDir, ShareDir, Dir: String;
+  BinDir, ShareDir, Dir, OldDac: String;
   Cultures: TArrayOfString;
   I: Integer;
 begin
@@ -206,24 +206,26 @@ begin
     2026-12-18：DAC 现在在 bin\runtime\ 下（deps.json 的路径基准决定的），
     所以检查位置要跟着改成 bin\runtime\。
 
-    OldDac 声明在条件块内部（Pascal 的 begin..end 块可带局部 var）：
-    否则新包含该 DAC 时，条件整段被排除，OldDac 就成了「声明了但从
-    没被使用」的变量，Inno 会报 [Hint] Variable 'OLDDAC' never used，
-    而构建要求零 warning。 }
+    ⚠️ 变量声明必须在 procedure 顶部的 var 段，不能放到 #if 块里：
+    预处理发生在 Pascal 编译之前，#if 块内的 var 声明会落到 procedure
+    体外，Inno 报「Identifier expected」（2026-12-19 CI 实测踩到）。
+
+    那怎么让「新包含该 DAC 时」不报 [Hint] Variable 'OLDDAC' never used？
+    用 #else 分支给它一次赋值——变量被用到了，提示自然消失，
+    而「包里确实含这个 DAC」时也正好不需要清理它。 }
 #if !FileExists("@TUPIGVNC_PUBLISH_DIR@\bin\runtime\mscordaccore_amd64_amd64_11.0.26.53018.dll")
-  var
-    OldDac: String;
-  begin
-    OldDac := BinDir + 'runtime\mscordaccore_amd64_amd64_11.0.26.53018.dll';
-    if OrdinaryPath(OldDac) and FileExists(OldDac) then begin
-      try
-        if CompareText(GetSHA256OfFile(OldDac), 'ef9be79aceccdd0e7d1875c56381cce46d7e2997bebb0c38b999a8c51bafad25') = 0 then
-          if not DeleteFile(OldDac) then Log('旧运行库无法移除：' + OldDac);
-      except
-        Log('旧运行库校验失败，保留文件');
-      end;
+  OldDac := BinDir + 'runtime\mscordaccore_amd64_amd64_11.0.26.53018.dll';
+  if OrdinaryPath(OldDac) and FileExists(OldDac) then begin
+    try
+      if CompareText(GetSHA256OfFile(OldDac), 'ef9be79aceccdd0e7d1875c56381cce46d7e2997bebb0c38b999a8c51bafad25') = 0 then
+        if not DeleteFile(OldDac) then Log('旧运行库无法移除：' + OldDac);
+    except
+      Log('旧运行库校验失败，保留文件');
     end;
   end;
+#else
+  { 新包已含该 DAC，不需要清理旧位置；给变量赋值以免「声明未用」提示。 }
+  OldDac := '';
 #endif
 
   { 旧语言资源按构建生成的清单处理，删完再逐级移除空目录。 }
