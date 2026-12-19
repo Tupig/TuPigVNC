@@ -228,7 +228,7 @@ void SSecurityRSAAES::loadPKCS1Key(const uint8_t* data, size_t size)
     rsa_public_key_clear(&pub);
     throw std::runtime_error(_("无效的 RSA 密钥"));
   }
-  serverKeyLength = serverKey.size * 8;
+  serverKeyLength = static_cast<uint32_t>(serverKey.size * 8);
   serverKeyN = new uint8_t[serverKey.size];
   serverKeyE = new uint8_t[serverKey.size];
   nettle_mpz_get_str_256(serverKey.size, serverKeyN, pub.n);
@@ -380,7 +380,7 @@ void SSecurityRSAAES::writeRandom()
   std::vector<uint8_t> buffer(clientKey.size);
   nettle_mpz_get_str_256(buffer.size(), buffer.data(), x);
   mpz_clear(x);
-  os->writeU16(buffer.size());
+  os->writeU16(static_cast<uint16_t>(buffer.size()));
   os->writeBytes(buffer.data(), buffer.size());
   os->flush();
 }

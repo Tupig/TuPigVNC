@@ -148,7 +148,7 @@ bool VNCServerST::addSocket(network::Socket* sock, bool outgoing, AccessRights a
       os.writeBytes((const uint8_t*)"RFB 003.003\n", 12);
       os.writeU32(0);
       const char* reason = _("Too many security failures");
-      os.writeU32(strlen(reason));
+      os.writeU32(static_cast<uint32_t>(strlen(reason)));
       os.writeBytes((const uint8_t*)reason, strlen(reason));
       os.flush();
     } catch (std::exception&) {

@@ -838,7 +838,7 @@ void VNCSConnectionST::writeRTTPing()
   if (!client.supportsFence())
     return;
 
-  congestion.updatePosition(getSock()->outStream().length());
+  congestion.updatePosition(static_cast<int>(getSock()->outStream().length()));
 
   // 得确保拿到响应的时候，之前的更新都已经处理完了。这样我们才能
   // 可靠地对「客户端过载」和「网络过载」做限流。
@@ -864,7 +864,7 @@ bool VNCSConnectionST::isCongested()
   if (!client.supportsFence())
     return false;
 
-  congestion.updatePosition(getSock()->outStream().length());
+  congestion.updatePosition(static_cast<int>(getSock()->outStream().length()));
   if (!congestion.isCongested())
     return false;
 
@@ -878,7 +878,7 @@ bool VNCSConnectionST::isCongested()
 
 void VNCSConnectionST::writeFramebufferUpdate()
 {
-  congestion.updatePosition(getSock()->outStream().length());
+  congestion.updatePosition(static_cast<int>(getSock()->outStream().length()));
 
   // 我们正在处理一条需要同步的命令。这时候让更新溜出去可能破坏
   // 这个同步。
@@ -914,7 +914,7 @@ void VNCSConnectionST::writeFramebufferUpdate()
 
   getOutStream()->cork(false);
 
-  congestion.updatePosition(getSock()->outStream().length());
+  congestion.updatePosition(static_cast<int>(getSock()->outStream().length()));
 }
 
 void VNCSConnectionST::writeNoDataUpdate()

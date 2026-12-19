@@ -129,7 +129,7 @@ bool SSecurityVeNCrypt::processMsg()
 
     listSubTypes = security->GetEnabledExtSecTypes();
 
-    numTypes = listSubTypes.size();
+    numTypes = static_cast<int>(listSubTypes.size());
     subTypes = new uint32_t[numTypes];
 
     for (i = 0; i < numTypes; i++) {

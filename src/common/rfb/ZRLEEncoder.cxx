@@ -105,7 +105,7 @@ void ZRLEEncoder::writeRect(const PixelBuffer* pb, const Palette& palette)
 
   os = conn->getOutStream();
 
-  os->writeU32(mos.length());
+  os->writeU32(static_cast<uint32_t>(mos.length()));
   os->writeBytes(mos.data(), mos.length());
 
   mos.clear();
@@ -130,7 +130,7 @@ void ZRLEEncoder::writeSolidRect(int width, int height,
 
   os = conn->getOutStream();
 
-  os->writeU32(mos.length());
+  os->writeU32(static_cast<uint32_t>(mos.length()));
   os->writeBytes(mos.data(), mos.length());
 
   mos.clear();

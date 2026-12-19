@@ -112,7 +112,7 @@ template<class T>
 inline void RREEncoder::writePixel(rdr::OutStream* os, T pixel)
 {
   if (sizeof(T) == 1)
-    os->writeOpaque8(pixel);
+    os->writeOpaque8(static_cast<uint8_t>(pixel));
   else if (sizeof(T) == 2)
     os->writeOpaque16(pixel);
   else if (sizeof(T) == 4)
@@ -141,7 +141,7 @@ int RREEncoder::rreEncode(T* data, int w, int h,
       T* ptr = data+1;
       T* eol = data+w-x;
       while (ptr < eol && *ptr == *data) ptr++;
-      int sw = ptr - data;
+      int sw = static_cast<int>(ptr - data);
 
       ptr = data + w;
       int sh = 1;

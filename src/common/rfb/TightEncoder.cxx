@@ -273,7 +273,7 @@ void TightEncoder::flushZlibOutStream(rdr::OutStream* os_)
 
   os = conn->getOutStream();
 
-  writeCompact(os, memStream.length());
+  writeCompact(os, static_cast<int>(memStream.length()));
   os->writeBytes(memStream.data(), memStream.length());
   memStream.clear();
 }

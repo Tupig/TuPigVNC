@@ -109,7 +109,7 @@ template<class T>
 inline void HextileEncoder::writePixel(rdr::OutStream* os, T pixel)
 {
   if (sizeof(T) == 1)
-    os->writeOpaque8(pixel);
+    os->writeOpaque8(static_cast<uint8_t>(pixel));
   else if (sizeof(T) == 2)
     os->writeOpaque16(pixel);
   else if (sizeof(T) == 4)
@@ -204,7 +204,7 @@ int HextileEncoder::hextileEncodeTile(T* data, int w, int h,
       T* ptr = data+1;
       T* eol = data+w-x;
       while (ptr < eol && *ptr == *data) ptr++;
-      int sw = ptr - data;
+      int sw = static_cast<int>(ptr - data);
 
       ptr = data + w;
       int sh = 1;
@@ -224,7 +224,7 @@ int HextileEncoder::hextileEncodeTile(T* data, int w, int h,
           return -1;
 
         if (sizeof(T) == 1) {
-          *encoded++ = *data;
+          *encoded++ = static_cast<uint8_t>(*data);
         } else if (sizeof(T) == 2) {
           *encoded++ = ((uint8_t*)data)[0];
           *encoded++ = ((uint8_t*)data)[1];
@@ -252,7 +252,7 @@ int HextileEncoder::hextileEncodeTile(T* data, int w, int h,
       data += sw;
     }
   }
-  return encoded - nSubrectsPtr;
+  return static_cast<int>(encoded - nSubrectsPtr);
 }
 
 template<class T>
@@ -270,7 +270,7 @@ int HextileEncoder::testTileType(T* data, int w, int h, T* bg, T* fg)
     return 0;                   // solid-color tile
   }
 
-  int count1 = ptr - data;
+  int count1 = static_cast<int>(ptr - data);
   int count2 = 1;
   T pix2 = *ptr++;
   int tileType = hextileAnySubrects;
@@ -404,7 +404,7 @@ void HextileTile<T>::analyze()
   }
 
   // 算出顶部有几整行是同一个颜色
-  int y = (ptr - m_tile) / m_width;
+  int y = static_cast<int>((ptr - m_tile) / m_width);
 
   T *colorsPtr = m_colors;
   uint8_t *coordsPtr = m_coords;
@@ -507,7 +507,7 @@ void HextileTile<T>::encode(uint8_t *dst) const
 
     if (m_flags & hextileSubrectsColoured) {
       if (sizeof(T) == 1) {
-        *dst++ = m_colors[i];
+        *dst++ = static_cast<uint8_t>(m_colors[i]);
       } else if (sizeof(T) == 2) {
         *dst++ = ((uint8_t*)&m_colors[i])[0];
         *dst++ = ((uint8_t*)&m_colors[i])[1];

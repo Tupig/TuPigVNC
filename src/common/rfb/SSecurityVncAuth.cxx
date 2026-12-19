@@ -68,7 +68,7 @@ bool SSecurityVncAuth::verifyResponse(const char* password)
 
   // 算出期望的响应
   uint8_t key[8];
-  int pwdLen = strlen(password);
+  int pwdLen = static_cast<int>(strlen(password));
   for (int i=0; i<8; i++)
     key[i] = i<pwdLen ? password[i] : 0;
   deskey(key, EN0);

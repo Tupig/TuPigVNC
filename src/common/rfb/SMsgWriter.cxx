@@ -66,7 +66,7 @@ void SMsgWriter::writeServerInit(uint16_t width, uint16_t height,
   os->writeU16(width);
   os->writeU16(height);
   pf.write(os);
-  os->writeU32(strlen(name));
+  os->writeU32(static_cast<uint32_t>(strlen(name)));
   os->writeBytes((const uint8_t*)name, strlen(name));
   endMsg();
 }
@@ -103,7 +103,7 @@ void SMsgWriter::writeServerCutText(const char* str)
 
   startMsg(msgTypeServerCutText);
   os->pad(3);
-  os->writeU32(latin1.size());
+  os->writeU32(static_cast<uint32_t>(latin1.size()));
   os->writeBytes((const uint8_t*)latin1.data(), latin1.size());
   endMsg();
 }
@@ -124,7 +124,10 @@ void SMsgWriter::writeClipboardCaps(uint32_t caps,
 
   startMsg(msgTypeServerCutText);
   os->pad(3);
-  os->writeS32(-(4 + 4 * count));
+  // Extended Clipboard 约定：负的长度表示「这是一条控制消息，不是正文」。
+  // 必须用有符号算：count 是 size_t，写 -(4 + 4 * count) 会被当成无符号
+  // 取负，结果仍是无符号（C4146），写进协议是天文数字而不是 -4。
+  os->writeS32(-static_cast<int32_t>(4 + 4 * count));
 
   os->writeU32(caps | clipboardCaps);
 
@@ -199,7 +202,7 @@ void SMsgWriter::writeClipboardProvide(uint32_t flags,
   for (i = 0;i < 16;i++) {
     if (!(flags & (1 << i)))
       continue;
-    zos.writeU32(lengths[count]);
+    zos.writeU32(static_cast<uint32_t>(lengths[count]));
     zos.writeBytes(data[count], lengths[count]);
     count++;
   }
@@ -208,7 +211,8 @@ void SMsgWriter::writeClipboardProvide(uint32_t flags,
 
   startMsg(msgTypeServerCutText);
   os->pad(3);
-  os->writeS32(-(4 + mos.length()));
+  // 同上：负长度必须用有符号算（count/mos.length() 是 size_t）。
+  os->writeS32(-static_cast<int32_t>(4 + mos.length()));
   os->writeU32(flags | clipboardProvide);
   os->writeBytes(mos.data(), mos.length());
   endMsg();
@@ -350,7 +354,9 @@ void SMsgWriter::writeNoDataUpdate()
 
   if (!extendedDesktopSizeMsgs.empty()) {
     if (client->supportsEncoding(pseudoEncodingExtendedDesktopSize))
-      nRects += extendedDesktopSizeMsgs.size();
+      // 显式转换：size_t → int。矩形的条数天然很小（每个扩展桌面尺寸
+      // 对应一个矩形），但累加的类型不一致会静默截断。
+      nRects += static_cast<int>(extendedDesktopSizeMsgs.size());
     else
       nRects++;
   }
@@ -603,7 +609,7 @@ void SMsgWriter::writeSetDesktopNameRect(const char *name)
   os->writeU16(0);
   os->writeU16(0);
   os->writeU32(pseudoEncodingDesktopName);
-  os->writeU32(strlen(name));
+  os->writeU32(static_cast<uint32_t>(strlen(name)));
   os->writeBytes((const uint8_t*)name, strlen(name));
 }
 

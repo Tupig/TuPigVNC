@@ -573,12 +573,12 @@ core::Region EncodeManager::getLosslessRefresh(const core::Region& req,
     if ((area + rect.area()) > maxUpdateSize) {
   // 用最窄的那条轴，免得切出太细的矩形
       if (rect.width() > rect.height()) {
-        int width = (maxUpdateSize - area) / rect.height();
+        int width = static_cast<int>((maxUpdateSize - area) / rect.height());
         if (width < 1)
           width = 1;
         rect.br.x = rect.tl.x + width;
       } else {
-        int height = (maxUpdateSize - area) / rect.width();
+        int height = static_cast<int>((maxUpdateSize - area) / rect.width());
         if (height < 1)
           height = 1;
         rect.br.y = rect.tl.y + height;
@@ -638,7 +638,7 @@ Encoder* EncodeManager::startRect(const core::Rect& rect, int type)
   activeType = type;
   klass = activeEncoders[activeType];
 
-  beforeLength = conn->getOutStream()->length();
+  beforeLength = static_cast<int>(conn->getOutStream()->length());
 
   stats[klass][activeType].rects++;
   stats[klass][activeType].pixels += rect.area();
@@ -669,7 +669,7 @@ void EncodeManager::endRect()
 
   conn->writer()->endRect();
 
-  length = conn->getOutStream()->length() - beforeLength;
+  length = static_cast<int>(conn->getOutStream()->length() - beforeLength);
 
   klass = activeEncoders[activeType];
   stats[klass][activeType].bytes += length;
@@ -683,7 +683,7 @@ void EncodeManager::writeCopyRects(const core::Region& copied,
 
   core::Region lossyCopy;
 
-  beforeLength = conn->getOutStream()->length();
+  beforeLength = static_cast<int>(conn->getOutStream()->length());
 
   copied.get_rects(&rects, delta.x <= 0, delta.y <= 0);
   for (rect = rects.begin(); rect != rects.end(); ++rect) {

@@ -208,7 +208,7 @@ bool SConnection::processVersionMsg()
   if (secTypes.empty())
     failConnection(_("No supported security types"));
 
-  os->writeU8(secTypes.size());
+  os->writeU8(static_cast<uint8_t>(secTypes.size()));
   for (i=secTypes.begin(); i!=secTypes.end(); i++)
     os->writeU8(*i);
   os->flush();
@@ -330,7 +330,7 @@ void SConnection::handleAuthFailureTimeout(core::Timer* /*t*/)
   try {
     os->writeU32(secResultFailed);
     if (!client.beforeVersion(3,8)) { // 3.8 onwards have failure message
-      os->writeU32(authFailureMsg.size());
+      os->writeU32(static_cast<uint32_t>(authFailureMsg.size()));
       os->writeBytes((const uint8_t*)authFailureMsg.data(),
                      authFailureMsg.size());
     }
@@ -350,12 +350,12 @@ void SConnection::failConnection(const char* message)
   if (state_ == RFBSTATE_PROTOCOL_VERSION) {
     if (client.majorVersion == 3 && client.minorVersion == 3) {
       os->writeU32(0);
-      os->writeU32(strlen(message));
+      os->writeU32(static_cast<uint32_t>(strlen(message)));
       os->writeBytes((const uint8_t*)message, strlen(message));
       os->flush();
     } else {
       os->writeU8(0);
-      os->writeU32(strlen(message));
+      os->writeU32(static_cast<uint32_t>(strlen(message)));
       os->writeBytes((const uint8_t*)message, strlen(message));
       os->flush();
     }
@@ -600,7 +600,7 @@ void SConnection::approveConnection(bool accept, const char* reason)
       if (!client.beforeVersion(3,8)) { // 3.8 onwards have failure message
         if (!reason)
           reason = _("连接被拒绝");
-        os->writeU32(strlen(reason));
+        os->writeU32(static_cast<uint32_t>(strlen(reason)));
         os->writeBytes((const uint8_t*)reason, strlen(reason));
       }
     }

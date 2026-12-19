@@ -94,7 +94,7 @@ void TightJPEGEncoder::writeRect(const PixelBuffer* pb,
 
   os->writeU8(tightJpeg << 4);
 
-  writeCompact(jc.length(), os);
+  writeCompact(static_cast<int>(jc.length()), os);
   os->writeBytes(jc.data(), jc.length());
 }
 

@@ -257,14 +257,19 @@ void CMsgWriter::writeClientCutText(const char* str)
   else
     payload = core::utf8ToLatin1(str);
 
-  startMsg(msgTypeClientCutText);
-  os->pad(3);
-  // 长度字段是 uint32。剪贴板内容理论上可以很大（走的是「先协商长度、
-  // 再分块发送」的 Extended Clipboard 协议），但 ClientCutText 这条
-  // 老协议一次发完，截断会导致服务端只拿到一半内容——静默的数据损坏。
-  // 超过上限直接报错，让调用方走分块路径。
+  /* 不变量（可判定）：对任意输入——
+     ① payload 超过 0xFFFFFFFF 字节时，必须在写入流的**任何**字节之前
+        抛出异常，流保持原样（调用前后长度一致）；
+     ② 未超限时，写入流的长度字段必须精确等于 payload 的字节数。
+     检查必须在 startMsg 之前：长度字段是 uint32，ClientCutText 老协议
+     一次发完，截断会让服务端只拿到一半内容（静默数据损坏）；而先写
+     type/pad 再抛异常会在流里残留 4 字节，下一条消息整体错位。
+     超限让调用方走 Extended Clipboard 的分块路径。 */
   if (payload.size() > 0xFFFFFFFFu)
     throw std::invalid_argument("Clipboard payload too large for ClientCutText");
+
+  startMsg(msgTypeClientCutText);
+  os->pad(3);
   os->writeU32(static_cast<uint32_t>(payload.size()));
   os->writeBytes((const uint8_t*)payload.data(), payload.size());
   endMsg();
