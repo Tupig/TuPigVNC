@@ -689,6 +689,24 @@ static class Program
             "TuPigVNC.deps.json", "TuPigVNC.runtimeconfig.json",
             /* 不含 TuPigVNC.pdb：发布目录不带调试符号（崩溃排查走文本
                crash 日志，不依赖 pdb；需要符号时本地构建）。 */
+
+            // ⚠️ hostfxr.dll / hostpolicy.dll **必须留在 exe 同级**（bin\ 根）。
+            //
+            // 2026-12-20 实测踩到：把它们挪进 runtime\ 后，程序**在任何环境
+            // 下都启动不了**——.NET 的 apphost 只在 exe 同级目录找 hostfxr，
+            // 找不到就判定「运行环境缺失」，弹出**假的**
+            // 「You must install .NET Desktop Runtime」错误框，
+            // 退出码 0x80008083。
+            //
+            // 官方布局也是这样：<dotnet>\host\fxr\<ver>\hostfxr.dll 与
+            // <dotnet>\shared\Microsoft.NETCore.App\<ver>\hostpolicy.dll
+            // 是同级的概念，apphost 按 exe 位置推导，不认子目录。
+            //
+            // 同理 System.Private.CoreLib.dll：hostpolicy 加载它时按
+            // deps.json 的 **native 段**路径基准找（runtime/xxx.dll），
+            // 所以它必须物理待在 bin\runtime\ 且声明为 runtime/xxx.dll
+            // （见下面 deps.json 改写处的特判）。
+            "hostfxr.dll", "hostpolicy.dll",
         };
         var keepPatterns = new[] { new System.Text.RegularExpressions.Regex(@"^mscordaccore_amd64_amd64_.*\.dll$") };
 
@@ -768,9 +786,13 @@ static class Program
             {
                 File.Move(file, Path.Combine(binDir, name), overwrite: true);
             }
-            else if (nativeNames.Contains(name))
+            else if (nativeNames.Contains(name)
+                     || name.Equals("System.Private.CoreLib.dll", StringComparison.OrdinalIgnoreCase))
             {
                 // 原生运行库 → runtime\
+                // System.Private.CoreLib.dll 也归这里：hostpolicy 按 native 段
+                // 基准找它，而 native 段的键都是 runtime/xxx.dll
+                // （见上面 deps.json 改写处的说明）。
                 File.Move(file, Path.Combine(runtimeDir, name), overwrite: true);
                 movedRuntime++;
             }
@@ -847,6 +869,22 @@ static class Program
                         newRuntime[$"runtime/{flatName}"] = propValue?.DeepClone();
                         rewritten++;
                     }
+                    else if (flatName.Equals("System.Private.CoreLib.dll", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // ⚠️ System.Private.CoreLib.dll 特殊处理：
+                        // 它在 deps.json 里声明在 runtime 段（托管程序集），
+                        // 但 hostpolicy 加载它时按 **native 段** 的路径基准找
+                        // （native 段的键都是 runtime/xxx.dll）。
+                        // 所以它的声明必须写成 runtime/xxx.dll，
+                        // 文件也必须物理待在 bin\runtime\。
+                        //
+                        // 2026-12-20 实测：声明留在 ../lib/ 时，
+                        // 启动报「Failed to load System.Private.CoreLib.dll
+                        // Path: <app>\bin\runtime\System.Private.CoreLib.dll」
+                        // —— 它按 native 段基准找 runtime\，那里没有就失败。
+                        newRuntime[$"runtime/{flatName}"] = propValue?.DeepClone();
+                        rewritten++;
+                    }
                     else
                     {
                         newRuntime[$"../lib/{flatName}"] = propValue?.DeepClone();
@@ -857,13 +895,25 @@ static class Program
             }
 
             // 原生库：bin\ → runtime\，路径写成 runtime/xxx.dll
+            //
+            // ⚠️ 两个例外（2026-12-20 实测）：
+            //   · hostfxr.dll / hostpolicy.dll 留在 bin\ 根（exe 同级），
+            //     声明也保持扁平名——apphost 只在 exe 同级找它们。
+            //   · System.Private.CoreLib.dll 虽然在 runtime 段声明，
+            //     但 hostpolicy 按 **native 段** 的路径基准找它，
+            //     所以它的声明必须写成 runtime/xxx.dll，且文件真在 bin\runtime\。
             if (pkg?["native"] is JsonObject nativeEntries)
             {
                 var newNative = new JsonObject();
                 foreach (var (propName, propValue) in nativeEntries)
                 {
                     var flatName = Path.GetFileName(propName);
-                    if (propName.StartsWith("runtime/", StringComparison.Ordinal))
+                    if (KeepInBin(flatName))
+                    {
+                        // 宿主文件：留在 exe 同级，声明保持扁平名
+                        newNative[flatName] = propValue?.DeepClone();
+                    }
+                    else if (propName.StartsWith("runtime/", StringComparison.Ordinal))
                     {
                         newNative[propName] = propValue?.DeepClone();
                     }
@@ -895,16 +945,77 @@ static class Program
 
         // runtime\ 里的每个原生库都必须在 deps.json 的 native 段里声明为
         // runtime/xxx.dll——对不上就是启动时找不到文件。
+        //
+        // ⚠️ 例外：hostfxr.dll / hostpolicy.dll 声明成**扁平名**、文件在
+        // bin\ 根（exe 同级）。这是 .NET apphost 的硬要求——它只在 exe
+        // 同级目录找这两个文件，放进子目录就弹假的
+        // 「You must install .NET Desktop Runtime」（见 issue #60）。
         foreach (var (_, pkg) in winTarget.AsObject())
         {
             if (pkg?["native"] is not JsonObject natives) continue;
             foreach (var (key, _) in natives)
             {
+                var flat = Path.GetFileName(key);
+                if (KeepInBin(flat))
+                {
+                    // 宿主文件：必须在 bin\ 根，且声明是扁平名
+                    if (key.Contains('/') || key.Contains('\\'))
+                        throw new BuildException($"deps.json native 的宿主文件路径必须是扁平名：{key}");
+                    if (!File.Exists(Path.Combine(binDir, flat)))
+                        throw new BuildException($"bin\\ 缺少宿主文件：{flat}（它必须在 exe 同级目录）");
+                    continue;
+                }
                 if (!key.StartsWith("runtime/", StringComparison.Ordinal))
                     throw new BuildException($"deps.json native 路径未指向 runtime\\：{key}");
                 var file = Path.Combine(runtimeDir, Path.GetFileName(key));
                 if (!File.Exists(file))
                     throw new BuildException($"runtime\\ 缺少原生库：{Path.GetFileName(key)}");
+            }
+        }
+
+        // ⚠️ 硬校验（2026-12-20，issue #60）：CoreLib 必须在 bin\runtime\ 且
+        // 声明为 runtime/xxx.dll。hostpolicy 按 native 段基准找它，
+        // 放错位置就报「Failed to load System.Private.CoreLib.dll」。
+        {
+            string coreLibFlat = "System.Private.CoreLib.dll";
+            if (!File.Exists(Path.Combine(runtimeDir, coreLibFlat)))
+                throw new BuildException($"runtime\\ 缺少 {coreLibFlat}（hostpolicy 按 native 段基准找它）");
+            if (File.Exists(Path.Combine(libDir, coreLibFlat)))
+                throw new BuildException($"lib\\ 不该有 {coreLibFlat}（它必须在 runtime\\）");
+            bool declared = false;
+            foreach (var (_, pkg) in winTarget.AsObject())
+            {
+                if (pkg?["runtime"] is not JsonObject entries) continue;
+                foreach (var (key, _) in entries)
+                    if (key.EndsWith("/" + coreLibFlat, StringComparison.OrdinalIgnoreCase)
+                        && key.StartsWith("runtime/", StringComparison.Ordinal))
+                        declared = true;
+            }
+            if (!declared)
+                throw new BuildException($"deps.json runtime 段里 {coreLibFlat} 的声明必须是 runtime/{coreLibFlat}");
+        }
+
+        // ⚠️ runtime 段的文件存在性验证（协助员 2026-12-20 建议）：
+        // native 段每条都验了「声明的文件真的在」，runtime 段原来没验——
+        // 某个文件移动漏了，声明还在、文件缺失，要到用户装完启动才炸
+        // （和 #60 同类症状：构建绿、装完崩）。三种前缀各自对应一个目录：
+        //   ../lib/xxx.dll → lib\xxx.dll
+        //   runtime/xxx.dll → bin\runtime\xxx.dll
+        //   xxx.dll         → bin\xxx.dll
+        foreach (var (_, pkg) in winTarget.AsObject())
+        {
+            if (pkg?["runtime"] is not JsonObject entries) continue;
+            foreach (var (key, _) in entries)
+            {
+                string expected;
+                if (key.StartsWith("../lib/", StringComparison.Ordinal))
+                    expected = Path.Combine(libDir, key["../lib/".Length..]);
+                else if (key.StartsWith("runtime/", StringComparison.Ordinal))
+                    expected = Path.Combine(runtimeDir, key["runtime/".Length..]);
+                else
+                    expected = Path.Combine(binDir, key);
+                if (!File.Exists(expected))
+                    throw new BuildException($"deps.json runtime 段声明的文件不存在：{key}（应在 {expected}）");
             }
         }
 
@@ -1039,6 +1150,40 @@ static class Program
                 CheckPath(destination);
                 if (File.Exists(destination)) Move(destination, Path.Combine(previous, relative));
             }
+
+            // 撤掉「上一版有、这一版没有」的文件。
+            //
+            // 为什么必须做：上面的循环只撤「本版 files 列表里」的旧文件。
+            // 上一版存在、这一版挪走或不再发布的文件不在列表里，就会**留在
+            // 发布目录里**，被安装包一起打进去。
+            //
+            // 2026-12-20 实例（issue #60 的修法）：hostfxr.dll / hostpolicy.dll
+            // 从 bin\runtime\ 挪到 bin\ 根后，旧的 bin\runtime\hostfxr.dll
+            // 就成了「上一版有、这一版没有」的文件——它留在发布目录里，
+            // 于是安装出来的包**同时有两份 hostfxr**（bin\ 根一份、
+            // bin\runtime\ 一份），而 deps.json 只声明了 bin\ 根那份。
+            //
+            // 只动 bin\lib 两个目录下的**文件**（不碰目录本身），
+            // 用户数据（User\、logs\）和任何其它内容都不在范围内。
+            var newFileSet = files.Select(f => f.Replace('\\', '/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var dir in new[] { "bin", "lib" })
+            {
+                var dirPath = Path.Combine(PublishDir, dir);
+                if (!Directory.Exists(dirPath)) continue;
+                foreach (var stale in Directory.EnumerateFiles(dirPath, "*", SearchOption.AllDirectories))
+                {
+                    var rel = Path.GetRelativePath(PublishDir, stale).Replace('\\', '/');
+                    if (newFileSet.Contains(rel)) continue;      // 本版要用的，撤旧入口那步已处理
+                    CheckPath(stale);
+                    var dest = Path.Combine(previous, rel);
+                    CheckPath(dest);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    File.Move(stale, dest);
+                    journal.Push((stale, dest));
+                    Log($"  清理上一版残留文件：{rel}", ConsoleColor.Gray);
+                }
+            }
+
             foreach (var relative in files)
                 Move(Path.Combine(stage, relative), Path.Combine(PublishDir, relative));
         }
