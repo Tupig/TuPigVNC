@@ -184,6 +184,16 @@ jobs:
           # 那样会把命令链打断，下一个参数被 PowerShell 当成独立命令
           # （2026-12-20 实测踩到：CI 报
           # "The term '-DTUPIGVNC_APP_ID=TuPigVNC_ci' is not recognized"）。
+          #
+          # -UTUPIGVNC_APP_ID：每次 configure 先清掉 cache 里的旧 AppId。
+          # 现在 CI 是全新目录、默认值本来就生效，加它是为了**将来**——
+          # 万一有人把 build tree（logs/cache/build/ci-native）加进
+          # actions/cache，CMake CACHE 里可能锁着旧 AppId，而
+          # release/CMakeLists.txt 的 set(... CACHE ...) 不带 FORCE
+          # **不会覆盖已有值**，那时「不传 -D」也消不掉旧值。
+          # 本地 build.cs 早就配了 -U（两边对称）。
+          # 已实测不会报 unused-cli 警告：-U 清掉 cache 后
+          # set(... CACHE ...) 又读了它，CMake 判为「本次用到了」。
           cmake `
             -A x64 `
             -DCMAKE_TOOLCHAIN_FILE="$vcpkg/scripts/buildsystems/vcpkg.cmake" `
@@ -195,6 +205,7 @@ jobs:
             -DENABLE_AUDIO=ON `
             -DENABLE_GNUTLS=OFF `
             -DENABLE_NETTLE=ON `
+            -UTUPIGVNC_APP_ID `
             -S . -B logs/cache/build/ci-native
 
       - name: Build
@@ -489,12 +500,34 @@ jobs:
             # 注册表还原（C″）：无论安装/检查/启动哪一步 throw 都执行。
             # 先删安装写入的项，再恢复备份；原本不存在就只删——CI 机器
             # 本就不该留 TuPigVNC 注册信息，留着会把真实用户的升级带跑。
+            #
+            # ⚠️ 还原必须**查退出码 + 复验**，不能只打一句「已还原」：
+            #   · reg.exe import 失败时退出码非 0，但照样会打日志——
+            #     不查就是「假成功」（2026-12-20 协助员复核指出）。
+            #   · 注释承诺「复验」就必须真跑 Test-Path + 值比对，
+            #     否则判据只是写在注释里。
+            # 还原失败时 job 本来就该红——CI 机器上残留注册项会污染后续
+            # 发版校验，静默通过才是真问题。
             if ($IsWindows -and (Test-Path -LiteralPath $regKey)) {
               Remove-Item -LiteralPath $regKey -Recurse -Force -ErrorAction SilentlyContinue
+              if (Test-Path -LiteralPath $regKey) {
+                throw "注册表还原失败：$regKey 删不掉（安装写入项残留）"
+              }
               if ($regHad -and $regBak -and (Test-Path -LiteralPath $regBak)) {
                 & reg.exe import $regBak | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                  throw "注册表还原失败：reg.exe import 退出码 $LASTEXITCODE"
+                }
+                # 复验：项必须回来，且 InstallLocation 要非空
+                if (-not (Test-Path -LiteralPath $regKey)) {
+                  throw "注册表还原失败：import 后 $regKey 不存在"
+                }
+                $restored = (Get-ItemProperty -LiteralPath $regKey -ErrorAction SilentlyContinue).InstallLocation
+                if ([string]::IsNullOrEmpty($restored)) {
+                  throw "注册表还原失败：还原后 InstallLocation 为空"
+                }
                 Remove-Item -LiteralPath $regBak -Force -ErrorAction SilentlyContinue
-                Write-Host 'C″: 冒烟测试注册表已还原（安装写入项已删除，原备份值已恢复）'
+                Write-Host "C″: 冒烟测试注册表已还原（安装写入项已删除，原备份值已恢复，InstallLocation=$restored）"
               } else {
                 Write-Host 'C″: 冒烟测试注册表已清理（原本不存在 TuPigVNC_is1，只删安装写入项）'
               }
