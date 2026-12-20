@@ -166,20 +166,19 @@ jobs:
         run: |
           $vcpkg = $env:VCPKG_INSTALLATION_ROOT
           $env:PATH = "$vcpkg\installed\x64-windows-static\bin;$env:PATH"
-          # 隔离的安装包 AppId：CI 冒烟测试装出来的包写
-          # HKLM\...\Uninstall\TuPigVNC_ci_is1，**完全不碰**正式项
-          # TuPigVNC_is1。
+          # ⚠️ 这里**不要**传 -DTUPIGVNC_APP_ID。
           #
-          # 为什么必须有：安装器必然要写卸载注册项（Inno 用 AppId 决定
-          # 键名，且会自动追加 "_is1" —— 官方文档明确写着）。
-          # 用正式 AppId 时，CI 会写用户的 TuPigVNC_is1；
-          # 一旦「装完还原」那步失败，污染就静默留在用户机器上，
-          # 真实用户点更新时 Inno 读到被污染的 InstallLocation，
-          # 就会把升级装去 CI 的临时目录（2026-12-19 猪哥
-          # 1.1.59→1.1.60 失败的根因之一）。
+          # 2026-12-20 踩过：曾在这里传隔离 AppId（TuPigVNC_ci），想让 CI
+          # 冒烟测试不碰用户的 TuPigVNC_is1。但 CI 的构建产物**会一路发到
+          # GitHub Releases**（build job 上传候选包 → release job 发版），
+          # 隔离 AppId 会跟着包一起发出去——用户装它会写
+          # HKLM\...\Uninstall\TuPigVNC_ci_is1，与历史的 TuPigVNC_is1
+          # **并存两份**，升级链断掉（装新版不会替换旧版）。
           #
-          # ⚠️ 值里**不要**自己加 "_is1"（Inno 会自动拼）。
-          # ⚠️ 正式构建（发版）不传这个变量，用默认值 TuPigVNC。
+          # 正确做法：发布出去的包**必须**用正式 AppId（默认值 TuPigVNC，
+          # Inno 自动拼成 TuPigVNC_is1，与历史版本一致）。
+          # CI 冒烟测试的注册表防污染靠「装到临时目录 + 装完 reg export
+          # 还原」那一层兜底（见下面的 Smoke test 步骤）。
           #
           # ⚠️ 注释必须写在整条命令**之前**，不能插在反引号续行中间——
           # 那样会把命令链打断，下一个参数被 PowerShell 当成独立命令
@@ -196,7 +195,6 @@ jobs:
             -DENABLE_AUDIO=ON `
             -DENABLE_GNUTLS=OFF `
             -DENABLE_NETTLE=ON `
-            -DTUPIGVNC_APP_ID=TuPigVNC_ci `
             -S . -B logs/cache/build/ci-native
 
       - name: Build
@@ -353,25 +351,19 @@ jobs:
           $target = Join-Path $env:RUNNER_TEMP ('TuPigVNC-install-' + [guid]::NewGuid())
           $setup = Join-Path $env:GITHUB_WORKSPACE 'logs/cache/build/ci-native/release/TuPigVNC_x64.exe'
 
-          # 注册表防污染（两层）：
+          # 注册表防污染：安装会写 HKLM Uninstall\TuPigVNC_is1 的
+          # InstallLocation 等值；若不还原，真实用户点更新时 Inno 读到被
+          # 污染的 InstallLocation 就会把升级装去 CI 的临时目录（2026-12-19
+          # 猪哥 1.1.59→1.1.60 失败的根因之一）。安装前整体备份（reg export
+          # 比逐字段记录稳，不漏字段），装完在 finally 里先删安装写入的项、
+          # 再恢复备份；原本不存在就只删——CI 机器本就不该留 TuPigVNC 注册信息。
           #
-          # 第一层（源头隔离）：Configure 步骤传了 -DTUPIGVNC_APP_ID=TuPigVNC_ci，
-          # 所以这个包写的是 HKLM Uninstall\TuPigVNC_ci_is1，
-          # **完全不碰**正式项 TuPigVNC_is1。
-          # （Inno 用 AppId 决定键名，且会自动追加 "_is1"。）
-          #
-          # 第二层（兜底还原）：装完在 finally 里把安装写入的隔离项删掉。
-          # 保留这层是因为：将来有人改 CI 时去掉那个 AppId，污染会静默回来
-          # 且无人察觉——这次的教训就是「CI 悄悄改了注册表」。
-          # CI 机器上隔离项本来就不存在，备份=空操作、还原=只删。
-          #
-          # 历史说明：以前这里备份/还原的是正式项 TuPigVNC_is1，
-          # 代价是一旦还原失败就污染用户机器（真实用户点更新时被装去
-          # CI 临时目录——2026-12-19 猪哥 1.1.59→1.1.60 失败的根因之一）。
-          $regKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TuPigVNC_ci_is1'
-          $regKeyArg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TuPigVNC_ci_is1'
-          # 正式项：CI 上必须不存在。存在就说明隔离没生效，得当场报错。
-          $formalKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TuPigVNC_is1'
+          # ⚠️ 发布的包**必须**用正式 AppId（见 Configure 步骤的说明）：
+          # 隔离 AppId 会跟着包发到 Releases，用户装它会与历史的
+          # TuPigVNC_is1 并存两份、升级链断掉。2026-12-20 踩过这个坑。
+          # 隔离只能靠「装到临时目录 + 装完还原」这一层。
+          $regKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TuPigVNC_is1'
+          $regKeyArg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TuPigVNC_is1'
           $regBak = $null
           $regHad = $false
           if ($IsWindows -and (Test-Path -LiteralPath $regKey)) {
@@ -419,17 +411,11 @@ jobs:
               throw "安装后缺少 $rel"
             }
           }
-          # 注册表隔离断言：装完必须是「隔离项存在 + 正式项不存在」。
-          # 正式项存在 = 隔离没生效（AppId 传错了或被改掉），
-          # 这时候必须在发版前当场失败，不能带着污染发出去。
-          if ($IsWindows) {
-            if (-not (Test-Path -LiteralPath $regKey)) {
-              throw "隔离卸载项没建立：$regKey —— 检查 Configure 步骤的 -DTUPIGVNC_APP_ID"
-            }
-            if (Test-Path -LiteralPath $formalKey) {
-              throw "正式卸载项 TuPigVNC_is1 出现了 —— 隔离失效，CI 会污染用户机器"
-            }
-            Write-Host "注册表隔离验证通过：隔离项存在，正式项不存在"
+          # 注册表写入断言：装完正式卸载项必须存在（说明安装器确实写了它，
+          # 键名与历史版本一致 —— 这是「覆盖升级」能工作的前提）。
+          # 还原由 finally 负责（下面），那里会复验。
+          if ($IsWindows -and -not (Test-Path -LiteralPath $regKey)) {
+            throw "卸载项没建立：$regKey —— 安装器没有写注册表，或 AppId 变了"
           }
           # 安装目录不变量：装完的产品文件必须与安装载荷清单逐项一致——
           # 不多不少、路径和内容都对得上。清单由同一次构建生成，装出来对不上
