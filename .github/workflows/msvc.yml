@@ -166,6 +166,25 @@ jobs:
         run: |
           $vcpkg = $env:VCPKG_INSTALLATION_ROOT
           $env:PATH = "$vcpkg\installed\x64-windows-static\bin;$env:PATH"
+          # 隔离的安装包 AppId：CI 冒烟测试装出来的包写
+          # HKLM\...\Uninstall\TuPigVNC_ci_is1，**完全不碰**正式项
+          # TuPigVNC_is1。
+          #
+          # 为什么必须有：安装器必然要写卸载注册项（Inno 用 AppId 决定
+          # 键名，且会自动追加 "_is1" —— 官方文档明确写着）。
+          # 用正式 AppId 时，CI 会写用户的 TuPigVNC_is1；
+          # 一旦「装完还原」那步失败，污染就静默留在用户机器上，
+          # 真实用户点更新时 Inno 读到被污染的 InstallLocation，
+          # 就会把升级装去 CI 的临时目录（2026-12-19 猪哥
+          # 1.1.59→1.1.60 失败的根因之一）。
+          #
+          # ⚠️ 值里**不要**自己加 "_is1"（Inno 会自动拼）。
+          # ⚠️ 正式构建（发版）不传这个变量，用默认值 TuPigVNC。
+          #
+          # ⚠️ 注释必须写在整条命令**之前**，不能插在反引号续行中间——
+          # 那样会把命令链打断，下一个参数被 PowerShell 当成独立命令
+          # （2026-12-20 实测踩到：CI 报
+          # "The term '-DTUPIGVNC_APP_ID=TuPigVNC_ci' is not recognized"）。
           cmake `
             -A x64 `
             -DCMAKE_TOOLCHAIN_FILE="$vcpkg/scripts/buildsystems/vcpkg.cmake" `
@@ -177,20 +196,6 @@ jobs:
             -DENABLE_AUDIO=ON `
             -DENABLE_GNUTLS=OFF `
             -DENABLE_NETTLE=ON `
-            # 隔离的安装包 AppId：CI 冒烟测试装出来的包写
-            # HKLM\...\Uninstall\TuPigVNC_ci_is1，**完全不碰**正式项
-            # TuPigVNC_is1。
-            #
-            # 为什么必须有：安装器必然要写卸载注册项（Inno 用 AppId 决定
-            # 键名，且会自动追加 "_is1" —— 官方文档明确写着）。
-            # 用正式 AppId 时，CI 会写用户的 TuPigVNC_is1；
-            # 一旦「装完还原」那步失败，污染就静默留在用户机器上，
-            # 真实用户点更新时 Inno 读到被污染的 InstallLocation，
-            # 就会把升级装去 CI 的临时目录（2026-12-19 猪哥
-            # 1.1.59→1.1.60 失败的根因之一）。
-            #
-            # ⚠️ 值里**不要**自己加 "_is1"（Inno 会自动拼）。
-            # ⚠️ 正式构建（发版）不传这个变量，用默认值 TuPigVNC。
             -DTUPIGVNC_APP_ID=TuPigVNC_ci `
             -S . -B logs/cache/build/ci-native
 
