@@ -798,10 +798,28 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
         appLogDir = appRootDir + "\\logs";
       }
     }
-    if (appLogDir.empty())
-      appLogDir = tempDir;   /* 兜底：至少别让命令行参数变成空串 */
+    /* 不变量（#56，可判定）：**取不到安装根目录时必须失败，不许兜底**。
+       2026-12-21 修：原来这里写的是「appRootDir 为空就兜底成 tempDir，
+       至少别让 /DIR 变成空串」。那个兜底比失败更糟——
+       它会让更新把程序装进 %TEMP%，而 %TEMP% 会被系统清理：
+         · 安装器退出码 0（用户看到「安装成功」）
+         · 原安装目录纹丝不动（重启还是旧版）
+         · 新装的程序在临时目录里，过几天被系统删掉
+       这正是 #56「点更新后版本升不上去、重开仍是旧版」的一类成因。
+       exePath 形如 <app>\bin\TuPigVNC.exe，正常情况一定能取到两级父目录；
+       取不到说明路径本身异常，此时**不装**比装错地方安全。 */
     if (appRootDir.empty())
-      appRootDir = tempDir;  /* 兜底：同理，/DIR 不能是空串 */
+    {
+      DeleteFileW(widen(installer).c_str());
+      if (error)
+        *error = "无法确定安装目录（程序不在 <安装根>\\bin\\ 下），已放弃本次更新";
+      return false;
+    }
+    if (appLogDir.empty()) {
+      /* 只在日志目录取不到时兜底——日志写临时目录无害，
+         和「装到临时目录」性质完全不同。 */
+      appLogDir = tempDir;
+    }
   }
   std::string script;
   script += "@echo off\r\n";
