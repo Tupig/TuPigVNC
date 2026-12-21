@@ -1320,6 +1320,20 @@
       "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
     },
     {
+      "path": "bin/runtime/mscordaccore_amd64_amd64_11.0.26.53018.dll",
+      "sha256": "ef9be79aceccdd0e7d1875c56381cce46d7e2997bebb0c38b999a8c51bafad25",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版 .NET 诊断库（运行时 11.0.0 时代的文件名）；入库 SDK 升到 11.0.101（运行时 11.0.1）后不再发布，本轮发布的是 ..._11.0.126.57004.dll"
+    },
+    {
+      "path": "bin/runtime/mscordaccore_amd64_amd64_11.0.126.57004.dll",
+      "sha256": "73e1adb3abe527d88203738d796a5802ec8dd1eb890134ab3a55688893644986",
+      "component": "legacy-runtime",
+      "since": "1.0.0",
+      "reason": "旧版 .NET 诊断库曾被扁平放到 bin/runtime 的历史形态；与 bin/ 根那条是同一个文件的不同存放位置"
+    },
+    {
       "path": "bin/mscordbi.dll",
       "sha256": "3239ad9c99b8e7f96dec6c5b6bdb11032a875350f2abf76e62f0701070ed3ab2",
       "component": "legacy-runtime",

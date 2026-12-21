@@ -89,26 +89,46 @@ Name: "{app}\logs"; Permissions: users-modify; Flags: uninsneveruninstall
 [Files]
 ; 不递归打包，避免把历史语言、调试符号和本机数据带入安装包。
 ;
-; ⚠️ 这里**不能**用 ignoreversion（2026-12-19 修的真实故障）：
+; ⚠️ 必须用 ignoreversion（2026-12-21 修正 12-19 的错误结论）。
 ;
-; ignoreversion 的语义是「目标文件已存在且**文件自身版本号**相同就跳过」。
-; 而 .NET 程序集的文件版本号是 .NET 运行时版本（11.0.x），**不随产品
-; 版本走**——1.1.59 和 1.1.62 带的是同一套 11.0 运行时，版本号完全相同。
-; 于是升级时 Inno 认为「没变化」，把旧的 lib\*.dll 全部留下；
-; 但 deps.json 是我们的产品文件、每次都被覆盖成新版。
-; 结果：新版 deps.json + 旧版程序集 = 版本错配，程序启动即崩
-; （退出码 0x80008083 COR_E_EXECUTIONENGINE，弹「必须安装 .NET
-; Desktop Runtime」——那个提示是假的，真因是程序集版本对不上）。
+; Inno 官方文档（[Files] 段 Remarks）的默认行为，**不加 ignoreversion 时**：
+;   · 目标文件版本比源**低** → 覆盖
+;   · 目标文件版本与源**相同** → 不覆盖（除非加 replacesameversion 且内容不同）
+;   · 目标文件版本比源**高** → **不覆盖，静默跳过**
+;   · 目标文件没有版本信息 → 覆盖
 ;
-; 正确做法：让这些文件**每次都覆盖**（不加 ignoreversion）。升级安装
-; 本来就该用新文件覆盖旧文件，只有「同一版本重装」才想跳过——那点
-; 性能收益远不如「装出正确文件」重要。
+; 而 .NET 运行时的文件版本号是运行时自己的版本（11.0.x），**不随产品版本走**：
+;   1.1.59 / 1.1.62 带 11.0.0 运行时（11,0,26,53018）
+;   1.1.69 / 1.1.70 带 11.0.1 运行时（11,0,126,57004）
+;
+; 两者一叠加就出事：从 11.0.1 降级装 11.0.0 时，目标版本**更高** →
+; Inno 跳过不覆盖 → 旧的运行时文件留在原地；而 deps.json 是我们的产品
+; 文件（无版本信息）每次都被覆盖 → 新版 deps.json + 旧版运行时 = 混装。
+;
+; 2026-12-21 实测证据（E 盘覆盖装 v1.1.71，包里是 11.0.0 运行时）：
+;   · bin\runtime 里 15 个文件的创建时间仍是 12-19（旧 11.0.1），
+;     内容哈希与新版发布物全部不同；
+;   · 只有 mscordaccore_*.dll 那个新文件名（11.0.26.53018）被装了进来 ——
+;     因为旧目录里没有同名文件，不存在"版本比较"可言；
+;   · System.Private.CoreLib.dll 版本显示 11.0.126.57004（旧），
+;     而本轮发布的是 11.0.26.53018 → 明摆着没被覆盖。
+;
+; 历史背景：12-19 的提交 a06fe7263 认为"去掉 ignoreversion 就会覆盖"，
+; 但这个结论是**反的**。那次验证是用"手动覆盖 229 个程序集后能启动"
+; 反推根因，从未验证过"去掉 ignoreversion 后重装是否真的生效"。
+; 所以那条修法从生效之日起就没起过作用。
+;
+; ignoreversion 的官方警告是「只该用在应用私有文件，不能用在共享系统文件」。
+; 这里全部是本产品私有目录（{app}\bin、{app}\lib）里的文件，符合前提。
+;
+; 产物清单本身由 WpfManifest.json 保证（本轮发布哪些文件），
+; 不靠 Inno 的版本比较来猜。
 ;
 ; 用户数据（User\、logs\）不在 [Files] 里，由 [Dirs] 创建，不受影响。
-Source: "@TUPIGVNC_PUBLISH_DIR@\bin\*"; Excludes: "*.pdb,TuPigVNCServer.exe,wm_hooks.dll"; DestDir: "{app}\bin"
-Source: "@TUPIGVNC_PUBLISH_DIR@\bin\zh-Hans\*.resources.dll"; DestDir: "{app}\bin\zh-Hans"
-Source: "@TUPIGVNC_PUBLISH_DIR@\bin\runtime\*"; DestDir: "{app}\bin\runtime"
-Source: "@TUPIGVNC_PUBLISH_DIR@\lib\*.dll"; DestDir: "{app}\lib"
+Source: "@TUPIGVNC_PUBLISH_DIR@\bin\*"; Excludes: "*.pdb,TuPigVNCServer.exe,wm_hooks.dll"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "@TUPIGVNC_PUBLISH_DIR@\bin\zh-Hans\*.resources.dll"; DestDir: "{app}\bin\zh-Hans"; Flags: ignoreversion
+Source: "@TUPIGVNC_PUBLISH_DIR@\bin\runtime\*"; DestDir: "{app}\bin\runtime"; Flags: ignoreversion
+Source: "@TUPIGVNC_PUBLISH_DIR@\lib\*.dll"; DestDir: "{app}\lib"; Flags: ignoreversion
 
 ; ---- 被控端（本机共享）----
 ; 一个安装包同时装客户端和被控端：「我这台能连别人，别人也能连我这台」。
