@@ -1285,6 +1285,27 @@
       "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
     },
     {
+      "path": "bin/runtime/hostfxr.dll",
+      "sha256": "0ffea6028870990e6e4448c8c56f93044ffd51467b8df137f0ba6c5bd0905510",
+      "component": "legacy-runtime",
+      "since": "1.1.45",
+      "reason": "旧版铺在 bin/runtime 的 .NET 宿主；本版移到 exe 同级目录，旧位置残留"
+    },
+    {
+      "path": "bin/runtime/hostpolicy.dll",
+      "sha256": "63c898daf83fcf5674a26cc5de9fffe2afc0caaeabe5c05cf92da2fea18c6c37",
+      "component": "legacy-runtime",
+      "since": "1.1.45",
+      "reason": "旧版铺在 bin/runtime 的 .NET 宿主；本版移到 exe 同级目录，旧位置残留"
+    },
+    {
+      "path": "lib/System.Private.CoreLib.dll",
+      "sha256": "7a814fec49febc8ab284bfebc59c4cc4bd0cdda9786099012937b86944a99d44",
+      "component": "legacy-runtime",
+      "since": "1.1.24",
+      "reason": "旧版铺在 lib 的 .NET 基础库；本版移到 bin/runtime，不再发布"
+    },
+    {
       "path": "bin/mscordaccore.dll",
       "sha256": "ef9be79aceccdd0e7d1875c56381cce46d7e2997bebb0c38b999a8c51bafad25",
       "component": "legacy-runtime",
