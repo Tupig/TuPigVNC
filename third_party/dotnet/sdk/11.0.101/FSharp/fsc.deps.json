@@ -1,0 +1,584 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v11.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v11.0": {
+      "tool_fsc/11.0.101-servicing.26569.104": {
+        "dependencies": {
+          "Microsoft.Build.Framework": "18.12.4-1.26569.104",
+          "Microsoft.Build.Tasks.Core": "18.12.4-1.26569.104",
+          "Microsoft.Build.Utilities.Core": "18.12.4-1.26569.104",
+          "Microsoft.FSharp.Compiler": "15.2.102-servicing.26569.104",
+          "Microsoft.NET.StringTools": "18.12.4-1.26569.104"
+        },
+        "runtime": {}
+      },
+      "Microsoft.Build.Framework/18.12.4-1.26569.104": {
+        "dependencies": {
+          "Microsoft.NET.StringTools": "18.12.4-1.26569.104"
+        },
+        "runtime": {
+          "lib/net11.0/Microsoft.Build.Framework.dll": {
+            "assemblyVersion": "15.1.0.0",
+            "fileVersion": "18.12.4.57004",
+            "localPath": "Microsoft.Build.Framework.dll"
+          }
+        }
+      },
+      "Microsoft.Build.Tasks.Core/18.12.4-1.26569.104": {
+        "dependencies": {
+          "Microsoft.Build.Framework": "18.12.4-1.26569.104",
+          "Microsoft.Build.Utilities.Core": "18.12.4-1.26569.104",
+          "System.CodeDom": "11.0.1",
+          "System.Configuration.ConfigurationManager": "11.0.1",
+          "System.Diagnostics.EventLog": "11.0.1",
+          "System.Formats.Nrbf": "11.0.1",
+          "System.Resources.Extensions": "11.0.1",
+          "System.Security.Cryptography.Pkcs": "11.0.1",
+          "System.Security.Cryptography.ProtectedData": "11.0.1",
+          "System.Security.Cryptography.Xml": "11.0.1"
+        },
+        "runtime": {
+          "lib/net11.0/Microsoft.Build.Tasks.Core.dll": {
+            "assemblyVersion": "15.1.0.0",
+            "fileVersion": "18.12.4.57004",
+            "localPath": "Microsoft.Build.Tasks.Core.dll"
+          }
+        }
+      },
+      "Microsoft.Build.Utilities.Core/18.12.4-1.26569.104": {
+        "dependencies": {
+          "Microsoft.Build.Framework": "18.12.4-1.26569.104",
+          "System.Configuration.ConfigurationManager": "11.0.1",
+          "System.Diagnostics.EventLog": "11.0.1",
+          "System.Security.Cryptography.ProtectedData": "11.0.1"
+        },
+        "runtime": {
+          "lib/net11.0/Microsoft.Build.Utilities.Core.dll": {
+            "assemblyVersion": "15.1.0.0",
+            "fileVersion": "18.12.4.57004",
+            "localPath": "Microsoft.Build.Utilities.Core.dll"
+          }
+        }
+      },
+      "Microsoft.FSharp.Compiler/15.2.102-servicing.26569.104": {
+        "runtime": {
+          "lib/net11.0/FSharp.Build.dll": {
+            "assemblyVersion": "15.2.102.0",
+            "fileVersion": "15.201.226.57004",
+            "localPath": "FSharp.Build.dll"
+          },
+          "lib/net11.0/FSharp.Compiler.Interactive.Settings.dll": {
+            "assemblyVersion": "15.2.102.0",
+            "fileVersion": "15.201.226.57004",
+            "localPath": "FSharp.Compiler.Interactive.Settings.dll"
+          },
+          "lib/net11.0/FSharp.Compiler.Service.dll": {
+            "assemblyVersion": "43.14.102.0",
+            "fileVersion": "43.1401.226.57004",
+            "localPath": "FSharp.Compiler.Service.dll"
+          },
+          "lib/net11.0/FSharp.Core.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.1.226.57004",
+            "localPath": "FSharp.Core.dll"
+          },
+          "lib/net11.0/FSharp.DependencyManager.Nuget.dll": {
+            "assemblyVersion": "11.0.102.0",
+            "fileVersion": "11.1.226.57004",
+            "localPath": "FSharp.DependencyManager.Nuget.dll"
+          },
+          "lib/net11.0/fsc.dll": {
+            "assemblyVersion": "15.2.102.0",
+            "fileVersion": "15.201.226.57004",
+            "localPath": "fsc.dll"
+          },
+          "lib/net11.0/fsi.dll": {
+            "assemblyVersion": "15.2.102.0",
+            "fileVersion": "15.201.226.57004",
+            "localPath": "fsi.dll"
+          }
+        },
+        "resources": {
+          "lib/net11.0/cs/FSharp.Build.resources.dll": {
+            "locale": "cs",
+            "localPath": "cs/FSharp.Build.resources.dll"
+          },
+          "lib/net11.0/cs/FSharp.Compiler.Interactive.Settings.resources.dll": {
+            "locale": "cs",
+            "localPath": "cs/FSharp.Compiler.Interactive.Settings.resources.dll"
+          },
+          "lib/net11.0/cs/FSharp.Compiler.Service.resources.dll": {
+            "locale": "cs",
+            "localPath": "cs/FSharp.Compiler.Service.resources.dll"
+          },
+          "lib/net11.0/cs/FSharp.Core.resources.dll": {
+            "locale": "cs",
+            "localPath": "cs/FSharp.Core.resources.dll"
+          },
+          "lib/net11.0/cs/FSharp.DependencyManager.Nuget.resources.dll": {
+            "locale": "cs",
+            "localPath": "cs/FSharp.DependencyManager.Nuget.resources.dll"
+          },
+          "lib/net11.0/de/FSharp.Build.resources.dll": {
+            "locale": "de",
+            "localPath": "de/FSharp.Build.resources.dll"
+          },
+          "lib/net11.0/de/FSharp.Compiler.Interactive.Settings.resources.dll": {
+            "locale": "de",
+            "localPath": "de/FSharp.Compiler.Interactive.Settings.resources.dll"
+          },
+          "lib/net11.0/de/FSharp.Compiler.Service.resources.dll": {
+            "locale": "de",
+            "localPath": "de/FSharp.Compiler.Service.resources.dll"
+          },
+          "lib/net11.0/de/FSharp.Core.resources.dll": {
+            "locale": "de",
+            "localPath": "de/FSharp.Core.resources.dll"
+          },
+          "lib/net11.0/de/FSharp.DependencyManager.Nuget.resources.dll": {
+            "locale": "de",
+            "localPath": "de/FSharp.DependencyManager.Nuget.resources.dll"
+          },
+          "lib/net11.0/es/FSharp.Build.resources.dll": {
+            "locale": "es",
+            "localPath": "es/FSharp.Build.resources.dll"
+          },
+          "lib/net11.0/es/FSharp.Compiler.Interactive.Settings.resources.dll": {
+            "locale": "es",
+            "localPath": "es/FSharp.Compiler.Interactive.Settings.resources.dll"
+          },
+          "lib/net11.0/es/FSharp.Compiler.Service.resources.dll": {
+            "locale": "es",
+            "localPath": "es/FSharp.Compiler.Service.resources.dll"
+          },
+          "lib/net11.0/es/FSharp.Core.resources.dll": {
+            "locale": "es",
+            "localPath": "es/FSharp.Core.resources.dll"
+          },
+          "lib/net11.0/es/FSharp.DependencyManager.Nuget.resources.dll": {
+            "locale": "es",
+            "localPath": "es/FSharp.DependencyManager.Nuget.resources.dll"
+          },
+          "lib/net11.0/fr/FSharp.Build.resources.dll": {
+            "locale": "fr",
+            "localPath": "fr/FSharp.Build.resources.dll"
+          },
+          "lib/net11.0/fr/FSharp.Compiler.Interactive.Settings.resources.dll": {
+            "locale": "fr",
+            "localPath": "fr/FSharp.Compiler.Interactive.Settings.resources.dll"
+          },
+          "lib/net11.0/fr/FSharp.Compiler.Service.resources.dll": {
+            "locale": "fr",
+            "localPath": "fr/FSharp.Compiler.Service.resources.dll"
+          },
+          "lib/net11.0/fr/FSharp.Core.resources.dll": {
+            "locale": "fr",
+            "localPath": "fr/FSharp.Core.resources.dll"
+          },
+          "lib/net11.0/fr/FSharp.DependencyManager.Nuget.resources.dll": {
+            "locale": "fr",
+            "localPath": "fr/FSharp.DependencyManager.Nuget.resources.dll"
+          },
+          "lib/net11.0/it/FSharp.Build.resources.dll": {
+            "locale": "it",
+            "localPath": "it/FSharp.Build.resources.dll"
+          },
+          "lib/net11.0/it/FSharp.Compiler.Interactive.Settings.resources.dll": {
+            "locale": "it",
+            "localPath": "it/FSharp.Compiler.Interactive.Settings.resources.dll"
+          },
+          "lib/net11.0/it/FSharp.Compiler.Service.resources.dll": {
+            "locale": "it",
+            "localPath": "it/FSharp.Compiler.Service.resources.dll"
+          },
+          "lib/net11.0/it/FSharp.Core.resources.dll": {
+            "locale": "it",
+            "localPath": "it/FSharp.Core.resources.dll"
+          },
+          "lib/net11.0/it/FSharp.DependencyManager.Nuget.resources.dll": {
+            "locale": "it",
+            "localPath": "it/FSharp.DependencyManager.Nuget.resources.dll"
+          },
+          "lib/net11.0/ja/FSharp.Build.resources.dll": {
+            "locale": "ja",
+            "localPath": "ja/FSharp.Build.resources.dll"
+          },
+          "lib/net11.0/ja/FSharp.Compiler.Interactive.Settings.resources.dll": {
+            "locale": "ja",
+            "localPath": "ja/FSharp.Compiler.Interactive.Settings.resources.dll"
+          },
+          "lib/net11.0/ja/FSharp.Compiler.Service.resources.dll": {
+            "locale": "ja",
+            "localPath": "ja/FSharp.Compiler.Service.resources.dll"
+          },
+          "lib/net11.0/ja/FSharp.Core.resources.dll": {
+            "locale": "ja",
+            "localPath": "ja/FSharp.Core.resources.dll"
+          },
+          "lib/net11.0/ja/FSharp.DependencyManager.Nuget.resources.dll": {
+            "locale": "ja",
+            "localPath": "ja/FSharp.DependencyManager.Nuget.resources.dll"
+          },
+          "lib/net11.0/ko/FSharp.Build.resources.dll": {
+            "locale": "ko",
+            "localPath": "ko/FSharp.Build.resources.dll"
+          },
+          "lib/net11.0/ko/FSharp.Compiler.Interactive.Settings.resources.dll": {
+            "locale": "ko",
+            "localPath": "ko/FSharp.Compiler.Interactive.Settings.resources.dll"
+          },
+          "lib/net11.0/ko/FSharp.Compiler.Service.resources.dll": {
+            "locale": "ko",
+            "localPath": "ko/FSharp.Compiler.Service.resources.dll"
+          },
+          "lib/net11.0/ko/FSharp.Core.resources.dll": {
+            "locale": "ko",
+            "localPath": "ko/FSharp.Core.resources.dll"
+          },
+          "lib/net11.0/ko/FSharp.DependencyManager.Nuget.resources.dll": {
+            "locale": "ko",
+            "localPath": "ko/FSharp.DependencyManager.Nuget.resources.dll"
+          },
+          "lib/net11.0/pl/FSharp.Build.resources.dll": {
+            "locale": "pl",
+            "localPath": "pl/FSharp.Build.resources.dll"
+          },
+          "lib/net11.0/pl/FSharp.Compiler.Interactive.Settings.resources.dll": {
+            "locale": "pl",
+            "localPath": "pl/FSharp.Compiler.Interactive.Settings.resources.dll"
+          },
+          "lib/net11.0/pl/FSharp.Compiler.Service.resources.dll": {
+            "locale": "pl",
+            "localPath": "pl/FSharp.Compiler.Service.resources.dll"
+          },
+          "lib/net11.0/pl/FSharp.Core.resources.dll": {
+            "locale": "pl",
+            "localPath": "pl/FSharp.Core.resources.dll"
+          },
+          "lib/net11.0/pl/FSharp.DependencyManager.Nuget.resources.dll": {
+            "locale": "pl",
+            "localPath": "pl/FSharp.DependencyManager.Nuget.resources.dll"
+          },
+          "lib/net11.0/pt-BR/FSharp.Build.resources.dll": {
+            "locale": "pt-BR",
+            "localPath": "pt-BR/FSharp.Build.resources.dll"
+          },
+          "lib/net11.0/pt-BR/FSharp.Compiler.Interactive.Settings.resources.dll": {
+            "locale": "pt-BR",
+            "localPath": "pt-BR/FSharp.Compiler.Interactive.Settings.resources.dll"
+          },
+          "lib/net11.0/pt-BR/FSharp.Compiler.Service.resources.dll": {
+            "locale": "pt-BR",
+            "localPath": "pt-BR/FSharp.Compiler.Service.resources.dll"
+          },
+          "lib/net11.0/pt-BR/FSharp.Core.resources.dll": {
+            "locale": "pt-BR",
+            "localPath": "pt-BR/FSharp.Core.resources.dll"
+          },
+          "lib/net11.0/pt-BR/FSharp.DependencyManager.Nuget.resources.dll": {
+            "locale": "pt-BR",
+            "localPath": "pt-BR/FSharp.DependencyManager.Nuget.resources.dll"
+          },
+          "lib/net11.0/ru/FSharp.Build.resources.dll": {
+            "locale": "ru",
+            "localPath": "ru/FSharp.Build.resources.dll"
+          },
+          "lib/net11.0/ru/FSharp.Compiler.Interactive.Settings.resources.dll": {
+            "locale": "ru",
+            "localPath": "ru/FSharp.Compiler.Interactive.Settings.resources.dll"
+          },
+          "lib/net11.0/ru/FSharp.Compiler.Service.resources.dll": {
+            "locale": "ru",
+            "localPath": "ru/FSharp.Compiler.Service.resources.dll"
+          },
+          "lib/net11.0/ru/FSharp.Core.resources.dll": {
+            "locale": "ru",
+            "localPath": "ru/FSharp.Core.resources.dll"
+          },
+          "lib/net11.0/ru/FSharp.DependencyManager.Nuget.resources.dll": {
+            "locale": "ru",
+            "localPath": "ru/FSharp.DependencyManager.Nuget.resources.dll"
+          },
+          "lib/net11.0/tr/FSharp.Build.resources.dll": {
+            "locale": "tr",
+            "localPath": "tr/FSharp.Build.resources.dll"
+          },
+          "lib/net11.0/tr/FSharp.Compiler.Interactive.Settings.resources.dll": {
+            "locale": "tr",
+            "localPath": "tr/FSharp.Compiler.Interactive.Settings.resources.dll"
+          },
+          "lib/net11.0/tr/FSharp.Compiler.Service.resources.dll": {
+            "locale": "tr",
+            "localPath": "tr/FSharp.Compiler.Service.resources.dll"
+          },
+          "lib/net11.0/tr/FSharp.Core.resources.dll": {
+            "locale": "tr",
+            "localPath": "tr/FSharp.Core.resources.dll"
+          },
+          "lib/net11.0/tr/FSharp.DependencyManager.Nuget.resources.dll": {
+            "locale": "tr",
+            "localPath": "tr/FSharp.DependencyManager.Nuget.resources.dll"
+          },
+          "lib/net11.0/zh-Hans/FSharp.Build.resources.dll": {
+            "locale": "zh-Hans",
+            "localPath": "zh-Hans/FSharp.Build.resources.dll"
+          },
+          "lib/net11.0/zh-Hans/FSharp.Compiler.Interactive.Settings.resources.dll": {
+            "locale": "zh-Hans",
+            "localPath": "zh-Hans/FSharp.Compiler.Interactive.Settings.resources.dll"
+          },
+          "lib/net11.0/zh-Hans/FSharp.Compiler.Service.resources.dll": {
+            "locale": "zh-Hans",
+            "localPath": "zh-Hans/FSharp.Compiler.Service.resources.dll"
+          },
+          "lib/net11.0/zh-Hans/FSharp.Core.resources.dll": {
+            "locale": "zh-Hans",
+            "localPath": "zh-Hans/FSharp.Core.resources.dll"
+          },
+          "lib/net11.0/zh-Hans/FSharp.DependencyManager.Nuget.resources.dll": {
+            "locale": "zh-Hans",
+            "localPath": "zh-Hans/FSharp.DependencyManager.Nuget.resources.dll"
+          },
+          "lib/net11.0/zh-Hant/FSharp.Build.resources.dll": {
+            "locale": "zh-Hant",
+            "localPath": "zh-Hant/FSharp.Build.resources.dll"
+          },
+          "lib/net11.0/zh-Hant/FSharp.Compiler.Interactive.Settings.resources.dll": {
+            "locale": "zh-Hant",
+            "localPath": "zh-Hant/FSharp.Compiler.Interactive.Settings.resources.dll"
+          },
+          "lib/net11.0/zh-Hant/FSharp.Compiler.Service.resources.dll": {
+            "locale": "zh-Hant",
+            "localPath": "zh-Hant/FSharp.Compiler.Service.resources.dll"
+          },
+          "lib/net11.0/zh-Hant/FSharp.Core.resources.dll": {
+            "locale": "zh-Hant",
+            "localPath": "zh-Hant/FSharp.Core.resources.dll"
+          },
+          "lib/net11.0/zh-Hant/FSharp.DependencyManager.Nuget.resources.dll": {
+            "locale": "zh-Hant",
+            "localPath": "zh-Hant/FSharp.DependencyManager.Nuget.resources.dll"
+          }
+        }
+      },
+      "Microsoft.NET.StringTools/18.12.4-1.26569.104": {
+        "runtime": {
+          "lib/net11.0/Microsoft.NET.StringTools.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "18.12.4.57004",
+            "localPath": "Microsoft.NET.StringTools.dll"
+          }
+        }
+      },
+      "System.CodeDom/11.0.1": {
+        "runtime": {
+          "lib/net11.0/System.CodeDom.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.126.57004",
+            "localPath": "System.CodeDom.dll"
+          }
+        }
+      },
+      "System.Configuration.ConfigurationManager/11.0.1": {
+        "dependencies": {
+          "System.Diagnostics.EventLog": "11.0.1",
+          "System.Security.Cryptography.ProtectedData": "11.0.1"
+        },
+        "runtime": {
+          "lib/net11.0/System.Configuration.ConfigurationManager.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.126.57004",
+            "localPath": "System.Configuration.ConfigurationManager.dll"
+          }
+        }
+      },
+      "System.Diagnostics.EventLog/11.0.1": {
+        "runtime": {
+          "lib/net11.0/System.Diagnostics.EventLog.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.126.57004",
+            "localPath": "System.Diagnostics.EventLog.dll"
+          }
+        },
+        "runtimeTargets": {
+          "runtimes/win/lib/net11.0/System.Diagnostics.EventLog.Messages.dll": {
+            "rid": "win",
+            "assetType": "runtime",
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "0.0.0.0",
+            "localPath": "runtimes/win/lib/net11.0/System.Diagnostics.EventLog.Messages.dll"
+          },
+          "runtimes/win/lib/net11.0/System.Diagnostics.EventLog.dll": {
+            "rid": "win",
+            "assetType": "runtime",
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.126.57004",
+            "localPath": "runtimes/win/lib/net11.0/System.Diagnostics.EventLog.dll"
+          }
+        }
+      },
+      "System.Formats.Nrbf/11.0.1": {
+        "runtime": {
+          "lib/net11.0/System.Formats.Nrbf.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.126.57004",
+            "localPath": "System.Formats.Nrbf.dll"
+          }
+        }
+      },
+      "System.Resources.Extensions/11.0.1": {
+        "dependencies": {
+          "System.Formats.Nrbf": "11.0.1"
+        },
+        "runtime": {
+          "lib/net11.0/System.Resources.Extensions.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.126.57004",
+            "localPath": "System.Resources.Extensions.dll"
+          }
+        }
+      },
+      "System.Security.Cryptography.Pkcs/11.0.1": {
+        "runtime": {
+          "lib/net11.0/System.Security.Cryptography.Pkcs.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.126.57004",
+            "localPath": "System.Security.Cryptography.Pkcs.dll"
+          }
+        },
+        "runtimeTargets": {
+          "runtimes/win/lib/net11.0/System.Security.Cryptography.Pkcs.dll": {
+            "rid": "win",
+            "assetType": "runtime",
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.126.57004",
+            "localPath": "runtimes/win/lib/net11.0/System.Security.Cryptography.Pkcs.dll"
+          }
+        }
+      },
+      "System.Security.Cryptography.ProtectedData/11.0.1": {
+        "runtime": {
+          "lib/net11.0/System.Security.Cryptography.ProtectedData.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.126.57004",
+            "localPath": "System.Security.Cryptography.ProtectedData.dll"
+          }
+        }
+      },
+      "System.Security.Cryptography.Xml/11.0.1": {
+        "dependencies": {
+          "System.Security.Cryptography.Pkcs": "11.0.1"
+        },
+        "runtime": {
+          "lib/net11.0/System.Security.Cryptography.Xml.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.126.57004",
+            "localPath": "System.Security.Cryptography.Xml.dll"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "tool_fsc/11.0.101-servicing.26569.104": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Microsoft.Build.Framework/18.12.4-1.26569.104": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-03bH6NlEAyQw0IBtrssQoFJWsBBpYJ\u002BuOB\u002BMPUWOF4RHH2i5dZezHX/ggRHeLxqK0G2Jo6JF29oIlPZJTAY2Sw==",
+      "path": "microsoft.build.framework/18.12.4-1.26569.104",
+      "hashPath": "microsoft.build.framework.18.12.4-1.26569.104.nupkg.sha512"
+    },
+    "Microsoft.Build.Tasks.Core/18.12.4-1.26569.104": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-VpGASBpIW3jVwmI47Lb07FfXVBTm\u002BGkxN81F0q851yEQODcA9y\u002BVQq\u002BEBUNB\u002BpQKjeybSOyrRCMZuQ8kSLTNEQ==",
+      "path": "microsoft.build.tasks.core/18.12.4-1.26569.104",
+      "hashPath": "microsoft.build.tasks.core.18.12.4-1.26569.104.nupkg.sha512"
+    },
+    "Microsoft.Build.Utilities.Core/18.12.4-1.26569.104": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-8QMsT8oOeSu0XhuupWKdh53mV/Dpyb1k9EweZcwIG1fmLgOPjj4ZtiR3GZaMccySKIRyokbyqGdE23PvLurqrw==",
+      "path": "microsoft.build.utilities.core/18.12.4-1.26569.104",
+      "hashPath": "microsoft.build.utilities.core.18.12.4-1.26569.104.nupkg.sha512"
+    },
+    "Microsoft.FSharp.Compiler/15.2.102-servicing.26569.104": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-73tEam7UK20YFlshOpLeZZeOegbLcSg/NCM7FqU\u002BzoTozEsNVAiuM3U8hFsxKZYvABSg7vGlxs7wqQQi/6ft9Q==",
+      "path": "microsoft.fsharp.compiler/15.2.102-servicing.26569.104",
+      "hashPath": "microsoft.fsharp.compiler.15.2.102-servicing.26569.104.nupkg.sha512"
+    },
+    "Microsoft.NET.StringTools/18.12.4-1.26569.104": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-P7Rl0hMMhA\u002B3xqDHMkWP/Ow1BupbeFIJUJrRcRfgYx8OtT36I1EzX22SL/jt6Q8XOfR5P6ezx5NjzK7z/9ZLtg==",
+      "path": "microsoft.net.stringtools/18.12.4-1.26569.104",
+      "hashPath": "microsoft.net.stringtools.18.12.4-1.26569.104.nupkg.sha512"
+    },
+    "System.CodeDom/11.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-HmNWjxIvpzEZk4vURHjoR2bEEGRrwBuHxAvFpvIqM/2piBGAXa09667DVyMEAFwQ5iq7C5U995VvD1VG0W0ApQ==",
+      "path": "system.codedom/11.0.1",
+      "hashPath": "system.codedom.11.0.1.nupkg.sha512"
+    },
+    "System.Configuration.ConfigurationManager/11.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-4tXd00x0RR5nuITN7OeoMZBsCJljuPXCchREtvL3/rTZXUeXfdntWjoph\u002BLwOL4Azo5968ZRWsphKcniCp4ieg==",
+      "path": "system.configuration.configurationmanager/11.0.1",
+      "hashPath": "system.configuration.configurationmanager.11.0.1.nupkg.sha512"
+    },
+    "System.Diagnostics.EventLog/11.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-Wv979ZuULHO6tPZKue5W5BHfDUQ5CraE5R5YlcFyzruqTssOT4ePSmo1Y6aTCHZu3WF6LukqeXQ\u002BOOKwsgvxXg==",
+      "path": "system.diagnostics.eventlog/11.0.1",
+      "hashPath": "system.diagnostics.eventlog.11.0.1.nupkg.sha512"
+    },
+    "System.Formats.Nrbf/11.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-JBoVXDAD66J6447EFvhM3w6pGm8UwygHW03AGxg4I9yi9m3DuajxRu4HmGJoa0SYyq\u002BDTr8v3KaMeiacrap0yg==",
+      "path": "system.formats.nrbf/11.0.1",
+      "hashPath": "system.formats.nrbf.11.0.1.nupkg.sha512"
+    },
+    "System.Resources.Extensions/11.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-6x8\u002Bhz1UonxWw32yxs3CVNR24tSQq1\u002BMgsfaMXS2ZKf4avjfGWVoaMGdG7m4HyAWpSlnBfKaHHapBDh0zftoLQ==",
+      "path": "system.resources.extensions/11.0.1",
+      "hashPath": "system.resources.extensions.11.0.1.nupkg.sha512"
+    },
+    "System.Security.Cryptography.Pkcs/11.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-pu6aHz21xMGM7cj2YAMthvPKVogTCHBC97q0Zi7CdyBCJAw\u002B/zLA9AEz/vrPF9FgptmSAXTjsinx1Lh\u002BABVTWw==",
+      "path": "system.security.cryptography.pkcs/11.0.1",
+      "hashPath": "system.security.cryptography.pkcs.11.0.1.nupkg.sha512"
+    },
+    "System.Security.Cryptography.ProtectedData/11.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-\u002BgV7Rrx2fQXRfCxeXqMTOaaWOpvRy6E/6iy2tnNiY3bjoptXHEZMP\u002BPP/\u002BxVdBi8uERH31u4nJk0lhKOh75yyA==",
+      "path": "system.security.cryptography.protecteddata/11.0.1",
+      "hashPath": "system.security.cryptography.protecteddata.11.0.1.nupkg.sha512"
+    },
+    "System.Security.Cryptography.Xml/11.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-7sDtOM09tAqe5WiwTkmNME\u002B7z4qtDfo16\u002BgGP9Ue7R3755txvD8\u002B9LMzWHI1yfSF8oiATeZpmkLwIpyIZ3UqkQ==",
+      "path": "system.security.cryptography.xml/11.0.1",
+      "hashPath": "system.security.cryptography.xml.11.0.1.nupkg.sha512"
+    }
+  }
+}

@@ -1,0 +1,220 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v11.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v11.0": {
+      "rzc/11.0.101-servicing.26569.104": {
+        "dependencies": {
+          "Microsoft.AspNetCore.Mvc.Razor.Extensions.Tooling.Internal": "11.1.0-preview.26569.104",
+          "Microsoft.CodeAnalysis.CSharp": "5.12.0-1.26569.104",
+          "Microsoft.CodeAnalysis.Razor.Tooling.Internal": "11.1.0-preview.26569.104",
+          "Microsoft.Css.Parser": "1.0.0-20230414.1"
+        },
+        "runtime": {
+          "rzc.dll": {}
+        }
+      },
+      "Microsoft.AspNetCore.Mvc.Razor.Extensions.Tooling.Internal/11.1.0-preview.26569.104": {
+        "runtime": {
+          "lib/netstandard2.0/Microsoft.CodeAnalysis.Razor.Compiler.dll": {
+            "assemblyVersion": "11.1.0.0",
+            "fileVersion": "11.100.26.57004",
+            "localPath": "Microsoft.CodeAnalysis.Razor.Compiler.dll"
+          }
+        }
+      },
+      "Microsoft.CodeAnalysis.Common/5.12.0-1.26569.104": {
+        "runtime": {
+          "lib/net10.0/Microsoft.CodeAnalysis.dll": {
+            "assemblyVersion": "5.12.0.0",
+            "fileVersion": "5.1200.26.57004",
+            "localPath": "Microsoft.CodeAnalysis.dll"
+          }
+        },
+        "resources": {
+          "lib/net10.0/cs/Microsoft.CodeAnalysis.resources.dll": {
+            "locale": "cs",
+            "localPath": "cs/Microsoft.CodeAnalysis.resources.dll"
+          },
+          "lib/net10.0/de/Microsoft.CodeAnalysis.resources.dll": {
+            "locale": "de",
+            "localPath": "de/Microsoft.CodeAnalysis.resources.dll"
+          },
+          "lib/net10.0/es/Microsoft.CodeAnalysis.resources.dll": {
+            "locale": "es",
+            "localPath": "es/Microsoft.CodeAnalysis.resources.dll"
+          },
+          "lib/net10.0/fr/Microsoft.CodeAnalysis.resources.dll": {
+            "locale": "fr",
+            "localPath": "fr/Microsoft.CodeAnalysis.resources.dll"
+          },
+          "lib/net10.0/it/Microsoft.CodeAnalysis.resources.dll": {
+            "locale": "it",
+            "localPath": "it/Microsoft.CodeAnalysis.resources.dll"
+          },
+          "lib/net10.0/ja/Microsoft.CodeAnalysis.resources.dll": {
+            "locale": "ja",
+            "localPath": "ja/Microsoft.CodeAnalysis.resources.dll"
+          },
+          "lib/net10.0/ko/Microsoft.CodeAnalysis.resources.dll": {
+            "locale": "ko",
+            "localPath": "ko/Microsoft.CodeAnalysis.resources.dll"
+          },
+          "lib/net10.0/pl/Microsoft.CodeAnalysis.resources.dll": {
+            "locale": "pl",
+            "localPath": "pl/Microsoft.CodeAnalysis.resources.dll"
+          },
+          "lib/net10.0/pt-BR/Microsoft.CodeAnalysis.resources.dll": {
+            "locale": "pt-BR",
+            "localPath": "pt-BR/Microsoft.CodeAnalysis.resources.dll"
+          },
+          "lib/net10.0/ru/Microsoft.CodeAnalysis.resources.dll": {
+            "locale": "ru",
+            "localPath": "ru/Microsoft.CodeAnalysis.resources.dll"
+          },
+          "lib/net10.0/tr/Microsoft.CodeAnalysis.resources.dll": {
+            "locale": "tr",
+            "localPath": "tr/Microsoft.CodeAnalysis.resources.dll"
+          },
+          "lib/net10.0/zh-Hans/Microsoft.CodeAnalysis.resources.dll": {
+            "locale": "zh-Hans",
+            "localPath": "zh-Hans/Microsoft.CodeAnalysis.resources.dll"
+          },
+          "lib/net10.0/zh-Hant/Microsoft.CodeAnalysis.resources.dll": {
+            "locale": "zh-Hant",
+            "localPath": "zh-Hant/Microsoft.CodeAnalysis.resources.dll"
+          }
+        }
+      },
+      "Microsoft.CodeAnalysis.CSharp/5.12.0-1.26569.104": {
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Common": "5.12.0-1.26569.104"
+        },
+        "runtime": {
+          "lib/net10.0/Microsoft.CodeAnalysis.CSharp.dll": {
+            "assemblyVersion": "5.12.0.0",
+            "fileVersion": "5.1200.26.57004",
+            "localPath": "Microsoft.CodeAnalysis.CSharp.dll"
+          }
+        },
+        "resources": {
+          "lib/net10.0/cs/Microsoft.CodeAnalysis.CSharp.resources.dll": {
+            "locale": "cs",
+            "localPath": "cs/Microsoft.CodeAnalysis.CSharp.resources.dll"
+          },
+          "lib/net10.0/de/Microsoft.CodeAnalysis.CSharp.resources.dll": {
+            "locale": "de",
+            "localPath": "de/Microsoft.CodeAnalysis.CSharp.resources.dll"
+          },
+          "lib/net10.0/es/Microsoft.CodeAnalysis.CSharp.resources.dll": {
+            "locale": "es",
+            "localPath": "es/Microsoft.CodeAnalysis.CSharp.resources.dll"
+          },
+          "lib/net10.0/fr/Microsoft.CodeAnalysis.CSharp.resources.dll": {
+            "locale": "fr",
+            "localPath": "fr/Microsoft.CodeAnalysis.CSharp.resources.dll"
+          },
+          "lib/net10.0/it/Microsoft.CodeAnalysis.CSharp.resources.dll": {
+            "locale": "it",
+            "localPath": "it/Microsoft.CodeAnalysis.CSharp.resources.dll"
+          },
+          "lib/net10.0/ja/Microsoft.CodeAnalysis.CSharp.resources.dll": {
+            "locale": "ja",
+            "localPath": "ja/Microsoft.CodeAnalysis.CSharp.resources.dll"
+          },
+          "lib/net10.0/ko/Microsoft.CodeAnalysis.CSharp.resources.dll": {
+            "locale": "ko",
+            "localPath": "ko/Microsoft.CodeAnalysis.CSharp.resources.dll"
+          },
+          "lib/net10.0/pl/Microsoft.CodeAnalysis.CSharp.resources.dll": {
+            "locale": "pl",
+            "localPath": "pl/Microsoft.CodeAnalysis.CSharp.resources.dll"
+          },
+          "lib/net10.0/pt-BR/Microsoft.CodeAnalysis.CSharp.resources.dll": {
+            "locale": "pt-BR",
+            "localPath": "pt-BR/Microsoft.CodeAnalysis.CSharp.resources.dll"
+          },
+          "lib/net10.0/ru/Microsoft.CodeAnalysis.CSharp.resources.dll": {
+            "locale": "ru",
+            "localPath": "ru/Microsoft.CodeAnalysis.CSharp.resources.dll"
+          },
+          "lib/net10.0/tr/Microsoft.CodeAnalysis.CSharp.resources.dll": {
+            "locale": "tr",
+            "localPath": "tr/Microsoft.CodeAnalysis.CSharp.resources.dll"
+          },
+          "lib/net10.0/zh-Hans/Microsoft.CodeAnalysis.CSharp.resources.dll": {
+            "locale": "zh-Hans",
+            "localPath": "zh-Hans/Microsoft.CodeAnalysis.CSharp.resources.dll"
+          },
+          "lib/net10.0/zh-Hant/Microsoft.CodeAnalysis.CSharp.resources.dll": {
+            "locale": "zh-Hant",
+            "localPath": "zh-Hant/Microsoft.CodeAnalysis.CSharp.resources.dll"
+          }
+        }
+      },
+      "Microsoft.CodeAnalysis.Razor.Tooling.Internal/11.1.0-preview.26569.104": {
+        "runtime": {
+          "lib/netstandard2.0/Microsoft.AspNetCore.Razor.Utilities.Shared.dll": {
+            "assemblyVersion": "11.1.0.0",
+            "fileVersion": "11.100.26.57004",
+            "localPath": "Microsoft.AspNetCore.Razor.Utilities.Shared.dll"
+          }
+        }
+      },
+      "Microsoft.Css.Parser/1.0.0-20230414.1": {
+        "runtime": {
+          "lib/netstandard2.0/Microsoft.Css.Parser.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0",
+            "localPath": "Microsoft.Css.Parser.dll"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "rzc/11.0.101-servicing.26569.104": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Microsoft.AspNetCore.Mvc.Razor.Extensions.Tooling.Internal/11.1.0-preview.26569.104": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-+u8/Fzfw6mOUMTYXAhlSKPTyjTYGOhId/jxRqV5P1efcMpwnSMTLMgtlOGXPkxK2GxXCco0sPZ2OHsW1VaNhoA==",
+      "path": "microsoft.aspnetcore.mvc.razor.extensions.tooling.internal/11.1.0-preview.26569.104",
+      "hashPath": "microsoft.aspnetcore.mvc.razor.extensions.tooling.internal.11.1.0-preview.26569.104.nupkg.sha512"
+    },
+    "Microsoft.CodeAnalysis.Common/5.12.0-1.26569.104": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-ToCefnLWvitrHPruNImKKAxI5QZRL2GrOxbeRkRJLbs/3tOoJIBvzFIt3z4jG7kcFHysMvtH/iv9lxAzI81GHg==",
+      "path": "microsoft.codeanalysis.common/5.12.0-1.26569.104",
+      "hashPath": "microsoft.codeanalysis.common.5.12.0-1.26569.104.nupkg.sha512"
+    },
+    "Microsoft.CodeAnalysis.CSharp/5.12.0-1.26569.104": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-QNrnO63tTSnTT6DD1jkALc3ibXg34Xq+9kSPnAF+/qN771+0AI/HWbJT4GtPOLo+ochthlwIK7JkUYuAAU2MCA==",
+      "path": "microsoft.codeanalysis.csharp/5.12.0-1.26569.104",
+      "hashPath": "microsoft.codeanalysis.csharp.5.12.0-1.26569.104.nupkg.sha512"
+    },
+    "Microsoft.CodeAnalysis.Razor.Tooling.Internal/11.1.0-preview.26569.104": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-XiZ/5l80CJZRvzwHTczaP3/FwQh7vNdqNS3h8VvdAn8LfvVnqAyIF7E6i5Hu3jDCkmz3i7C3O6nBn2myQU0ObA==",
+      "path": "microsoft.codeanalysis.razor.tooling.internal/11.1.0-preview.26569.104",
+      "hashPath": "microsoft.codeanalysis.razor.tooling.internal.11.1.0-preview.26569.104.nupkg.sha512"
+    },
+    "Microsoft.Css.Parser/1.0.0-20230414.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-mA6Kr0SVr5VwTV/tjl+Fq3lGJzNZ5DFSQX2KIHfQp6ZQnsx8j6/PxpF4WmNkaGAgucbzvgqxZM8eeAs/8huLMg==",
+      "path": "microsoft.css.parser/1.0.0-20230414.1",
+      "hashPath": "microsoft.css.parser.1.0.0-20230414.1.nupkg.sha512"
+    }
+  }
+}

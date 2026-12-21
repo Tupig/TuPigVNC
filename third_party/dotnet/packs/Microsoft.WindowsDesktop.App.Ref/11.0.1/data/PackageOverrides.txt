@@ -1,0 +1,16 @@
+Microsoft.Win32.Registry.AccessControl|11.0.1
+Microsoft.Win32.SystemEvents|11.0.1
+System.CodeDom|11.0.1
+System.Configuration.ConfigurationManager|11.0.1
+System.Diagnostics.EventLog|11.0.1
+System.Diagnostics.PerformanceCounter|11.0.1
+System.DirectoryServices|11.0.1
+System.Formats.Nrbf|11.0.1
+System.IO.Packaging|11.0.1
+System.Resources.Extensions|11.0.1
+System.Security.Cryptography.Pkcs|11.0.1
+System.Security.Cryptography.ProtectedData|11.0.1
+System.Security.Cryptography.Xml|11.0.1
+System.Security.Permissions|11.0.1
+System.Windows.Extensions|11.0.1
+System.Drawing.Common|11.0.1
