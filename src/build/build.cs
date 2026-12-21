@@ -1051,9 +1051,19 @@ static class Program
         // 不能只校验来源。
         // runtime 现在在 bin\runtime\ 下（deps.json 的路径基准要求如此），
         // 是 bin 的子目录——所以搬 bin 时就自动带上了，不需要单独列。
+        //
+        // ⚠️ **stage 根下的文件也必须搬**（2026-12-21 修）：
+        // 原来只枚举 stage/bin 和 stage/lib，stage 根下的 **WpfManifest.json**
+        // 没被搬过去 —— 发布目录里留着 12-19 的旧清单。
+        // 后果不是「产物少了个文件」，而是**旧文件清理清单基于过期数据生成**：
+        // 生成器拿旧 WpfManifest 判断「本轮发布了什么」，把实际已不发布的
+        // 文件当成「本轮发布的」而跳过清理 → 升级后旧文件删不掉
+        // （实测：bin\runtime\hostfxr.dll 等三个旧残留清不掉）。
         var files = new[] { "bin", "lib" }
             .SelectMany(dir => Directory.EnumerateFiles(Path.Combine(stage, dir), "*", SearchOption.AllDirectories))
             .Select(file => Path.GetRelativePath(stage, file))
+            .Concat(Directory.EnumerateFiles(stage, "*", SearchOption.TopDirectoryOnly)
+                .Select(file => Path.GetRelativePath(stage, file)))
             .OrderBy(relative => Path.GetFileName(relative).Equals("TuPigVNC.exe", StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
@@ -1182,6 +1192,28 @@ static class Program
                     journal.Push((stale, dest));
                     Log($"  清理上一版残留文件：{rel}", ConsoleColor.Gray);
                 }
+            }
+
+            // 发布目录**根**下的旧文件：只清理「本版 stage 根有同名文件」的
+            // （即本版要替换的旧版本），根下 stage 没有的一律不动 ——
+            // 发布目录根可能有非产品文件，不该被顺手删掉。
+            //
+            // 2026-12-21 实例：stage 根的 WpfManifest.json 没被搬到发布目录，
+            // 发布目录里留着 12-19 的旧清单 → 旧文件清理清单基于过期数据生成
+            // → 实际已不发布的文件被误判成「本轮发布的」而跳过清理
+            // → 升级后 bin\runtime\hostfxr.dll 等三个旧残留删不掉。
+            foreach (var stale in Directory.EnumerateFiles(PublishDir, "*", SearchOption.TopDirectoryOnly))
+            {
+                var rel = Path.GetRelativePath(PublishDir, stale).Replace('\\', '/');
+                if (newFileSet.Contains(rel)) continue;          // 本版要用的，撤旧入口那步已处理
+                if (!File.Exists(Path.Combine(stage, rel))) continue;  // 本版没有，不动
+                CheckPath(stale);
+                var dest = Path.Combine(previous, rel);
+                CheckPath(dest);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                File.Move(stale, dest);
+                journal.Push((stale, dest));
+                Log($"  清理上一版残留文件：{rel}", ConsoleColor.Gray);
             }
 
             foreach (var relative in files)
