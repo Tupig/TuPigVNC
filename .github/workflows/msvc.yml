@@ -212,9 +212,34 @@ jobs:
         run: cmake --build logs/cache/build/ci-native --config Release
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '11.0.100'
+        # ⚠️ **不用 actions/setup-dotnet**（2026-12-21 猪哥拍板：「都用库里的」）。
+        #
+        # 原来这里联网装官方 .NET SDK，CI 和本地用的**不是同一份 SDK**：
+        # · 本地：third_party\dotnet 固定在 11.0.100-rtm.26529.118
+        #   → 它的 BundledVersions.props 写死 DefaultRuntimeFrameworkVersion=11.0.0
+        #   → publish 用 runtime pack 11.0.0（..._11.0.26.53018.dll）
+        # · CI：setup-dotnet 装的是更新的 11.0.100 补丁版，bundled 11.0.1
+        #   → publish 用 runtime pack 11.0.1（..._11.0.126.57004.dll）
+        # 同一路径在两边内容不同 → 语义相反（一边是「本轮发布的」、
+        # 一边是「旧残留」）→ 旧文件清理清单的行为跟着构建环境漂移。
+        #
+        # 改成用仓库入库的 third_party\dotnet（和 build.cmd 同一份）后：
+        # 两边字节级同一份 SDK + 同一份离线 NuGet 源 → pack 解析必然一致。
+        # 也堵上了「CI 联网装工具链」这个唯一还开着的口子，
+        # 更符合项目的「克隆即可用、零配置」总原则。
+        shell: pwsh
+        run: |
+          $dotnet = Join-Path $env:GITHUB_WORKSPACE 'third_party\dotnet\dotnet.exe'
+          if (-not (Test-Path $dotnet)) { throw "缺入库的 dotnet：$dotnet" }
+          # 与 build.cmd 同一套环境变量（隔离 CLI home，不污染 runner 用户目录）
+          $env:DOTNET_CLI_HOME = Join-Path $env:GITHUB_WORKSPACE 'logs\cache\dotnet\cli-home'
+          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          $env:DOTNET_NOLOGO = '1'
+          $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+          $env:DOTNET_ROOT = Join-Path $env:GITHUB_WORKSPACE 'third_party\dotnet'
+          $v = & $dotnet --version
+          if ($LASTEXITCODE -ne 0) { throw "入库的 dotnet 不可用" }
+          Write-Host "使用入库的 dotnet SDK：$v  ($dotnet)"
 
       - name: Publish WPF frontend
         shell: pwsh
@@ -224,14 +249,19 @@ jobs:
         # CI 绿」的反向漏洞）。
         run: |
           $version = '${{ steps.version.outputs.next }}'
-          dotnet publish src/ui/TuPigVNCWpf/TuPigVNCWpf.csproj `
+          $dotnet = Join-Path $env:GITHUB_WORKSPACE 'third_party\dotnet\dotnet.exe'
+          $env:DOTNET_CLI_HOME = Join-Path $env:GITHUB_WORKSPACE 'logs\cache\dotnet\cli-home'
+          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          $env:DOTNET_NOLOGO = '1'
+          $env:DOTNET_ROOT = Join-Path $env:GITHUB_WORKSPACE 'third_party\dotnet'
+          & $dotnet publish src/ui/TuPigVNCWpf/TuPigVNCWpf.csproj `
             -c Release -p:Platform=x64 --self-contained true `
             "-p:Version=$version" `
             "-p:TupigVncBuildDir=$env:GITHUB_WORKSPACE/logs/cache/build/ci-native" `
             -o logs/cache/build/ci-native/publish
           if ($LASTEXITCODE -ne 0) { throw "WPF publish failed" }
           # 平铺的发布目录重排成 bin\ + lib\（和本地 build.cmd 走同一份 C# 逻辑）。
-          dotnet run --file src/build/build.cs -- --restructure logs/cache/build/ci-native/publish logs/cache/build/ci-native/ui/TuPigVNCCore/Release/TuPigVNCCore.dll
+          & $dotnet run --file src/build/build.cs -- --restructure logs/cache/build/ci-native/publish logs/cache/build/ci-native/ui/TuPigVNCCore/Release/TuPigVNCCore.dll
           if ($LASTEXITCODE -ne 0) { throw "Restructure publish layout failed" }
           # 重排后主程序在 publish\bin\ 下。
           foreach ($name in @('TuPigVNC.exe', 'TuPigVNC.dll', 'TuPigVNCCore.dll')) {

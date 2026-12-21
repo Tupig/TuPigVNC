@@ -36,6 +36,37 @@
     <Platforms>x64</Platforms>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
 
+    <!--
+      .NET 运行时版本**不在这里钉**（2026-12-21 记录，重要）。
+
+      根因不是「runtime pack 的写法」，而是**两边 SDK 版本不同**：
+      · 本地 third_party\dotnet 固定在 11.0.100-rtm.26529.118，
+        它的 BundledVersions.props 里 DefaultRuntimeFrameworkVersion=11.0.0
+        → publish 用 runtime pack 11.0.0（mscordaccore_amd64_amd64_11.0.26.53018.dll）
+      · CI 原来用 actions/setup-dotnet 装的是**更新的** 11.0.100 补丁版，
+        bundled 11.0.1 → publish 用 runtime pack 11.0.1（..._11.0.126.57004.dll）
+      同一路径在两边内容不同 → 语义相反（一边是「本轮发布的」、
+      一边是「旧残留」）→ 旧文件清理清单的行为跟着构建环境漂移。
+
+      **已解决**：CI 改成用仓库入库的 third_party\dotnet（和 build.cmd 同一份，
+      见 .github/workflows/msvc.yml 的 Setup .NET 步骤），两边 SDK 字节级相同，
+      pack 解析必然一致 —— 不需要任何版本钉死属性。
+
+      试过但**不成立的两种钉法**（都实测过，别再试）：
+      · <RuntimeFrameworkVersion>11.0.1</RuntimeFrameworkVersion>
+        → 连带把 SDK ref 包（Microsoft.Windows.SDK.NET.Ref）也钉到 11.0.1，
+          而那个包没有 11.0.1（nuget.org 上只有 10.0.x）→ NU1102。
+          在 csproj 里显式引用它的固定版本也**没用**：SDK 的自动引用仍会
+          加一条 11.0.1 的 PackageDownload → 还是 NU1102。
+      · <RuntimePackVersionPatterns>...</RuntimePackVersionPatterns>
+        → 这个属性**在 SDK 里根本不存在**（rg 全 third_party/dotnet 零命中），
+          写了等于没写。
+
+      ⚠️ 将来若要升级 third_party\dotnet，**必须**同步确认：
+      新 SDK 的 bundled runtime 版本、离线源里对应的 runtime pack nupkg、
+      以及 CI 仍用入库 SDK（不能改回 setup-dotnet）。
+    -->
+
     <!-- 语言特性 -->
     <LangVersion>12</LangVersion>
     <Nullable>enable</Nullable>
