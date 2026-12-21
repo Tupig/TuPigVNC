@@ -906,7 +906,18 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   script += "if %_rc% neq 0 goto cleanup\r\n";
   script += "if not exist \"" + exePath + "\" goto cleanup\r\n";
   script += "set \"_tupig_ok=1\"\r\n";
-  script += "start \"\" \"" + exePath + "\"\r\n";
+  /* 不变量（#56，可判定）：**更新装完后新程序必须可见**。
+     2026-12-21 实测踩到（猪哥：「自动安装之后没有自动重启」）：
+     脚本本身是 SW_HIDE 启动的（见下面 ShellExecuteExW 的 sei.nShow），
+     而 `start "" "<exe>"` **会继承父进程的窗口显示状态** ——
+     新程序进程确实起来了（实测两个 PID 都是脚本拉起的、父进程已退出），
+     但窗口是隐藏的，用户看到的是「程序没了、也没重启」。
+
+     修法：`start` 命令显式带 `/NORMAL` 开关，强制新进程用正常窗口
+     显示，不继承父进程的 SW_HIDE。cmd 的 start 语法：
+         start ["标题"] [/D 路径] [/MIN|/MAX|/NORMAL] 程序
+     `/NORMAL` 就是「用正常窗口」，与父进程的显示状态解耦。 */
+  script += "start \"\" /D \"" + appRootDir + "\" /NORMAL \"" + exePath + "\"\r\n";
   script += ":cleanup\r\n";
   script += "timeout /t 2 /nobreak >nul\r\n";
   script += "if \"%_tupig_ok%\"==\"1\" del /f /q \"" + installer + "\" 2>nul\r\n";
