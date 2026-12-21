@@ -1299,13 +1299,6 @@
       "reason": "旧版把 .NET 运行时平铺在 bin 根，当前版本已移到 bin/runtime，不再发布"
     },
     {
-      "path": "bin/runtime/mscordaccore_amd64_amd64_11.0.126.57004.dll",
-      "sha256": "73e1adb3abe527d88203738d796a5802ec8dd1eb890134ab3a55688893644986",
-      "component": "legacy-runtime",
-      "since": "1.1.45",
-      "reason": "旧版铺在 bin/runtime 的 .NET 诊断库；本版同名换了内容（旧文件残留）"
-    },
-    {
       "path": "bin/mscordbi.dll",
       "sha256": "3239ad9c99b8e7f96dec6c5b6bdb11032a875350f2abf76e62f0701070ed3ab2",
       "component": "legacy-runtime",
