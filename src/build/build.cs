@@ -1202,18 +1202,28 @@ static class Program
             // 发布目录里留着 12-19 的旧清单 → 旧文件清理清单基于过期数据生成
             // → 实际已不发布的文件被误判成「本轮发布的」而跳过清理
             // → 升级后 bin\runtime\hostfxr.dll 等三个旧残留删不掉。
-            foreach (var stale in Directory.EnumerateFiles(PublishDir, "*", SearchOption.TopDirectoryOnly))
+            //
+            // ⚠️ 必须先判目录存在（2026-12-21 修的真实故障）：
+            // 干净 clone / -Clean 之后 logs\cache\build\publish 根本不存在，
+            // Directory.EnumerateFiles 会抛 DirectoryNotFoundException
+            // → **从零构建必然失败**。本机一直构建过所以目录在，把这个问题
+            // 掩盖了很久（干净 clone 实测才暴露）。
+            // 其余几处枚举已经各自判过存在，只有这里漏了。
+            if (Directory.Exists(PublishDir))
             {
-                var rel = Path.GetRelativePath(PublishDir, stale).Replace('\\', '/');
-                if (newFileSet.Contains(rel)) continue;          // 本版要用的，撤旧入口那步已处理
-                if (!File.Exists(Path.Combine(stage, rel))) continue;  // 本版没有，不动
-                CheckPath(stale);
-                var dest = Path.Combine(previous, rel);
-                CheckPath(dest);
-                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                File.Move(stale, dest);
-                journal.Push((stale, dest));
-                Log($"  清理上一版残留文件：{rel}", ConsoleColor.Gray);
+                foreach (var stale in Directory.EnumerateFiles(PublishDir, "*", SearchOption.TopDirectoryOnly))
+                {
+                    var rel = Path.GetRelativePath(PublishDir, stale).Replace('\\', '/');
+                    if (newFileSet.Contains(rel)) continue;          // 本版要用的，撤旧入口那步已处理
+                    if (!File.Exists(Path.Combine(stage, rel))) continue;  // 本版没有，不动
+                    CheckPath(stale);
+                    var dest = Path.Combine(previous, rel);
+                    CheckPath(dest);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    File.Move(stale, dest);
+                    journal.Push((stale, dest));
+                    Log($"  清理上一版残留文件：{rel}", ConsoleColor.Gray);
+                }
             }
 
             foreach (var relative in files)
