@@ -27,24 +27,14 @@
 |------|------|
 | [acceptance/device-regression.md](acceptance/device-regression.md) | 真实设备验收清单：记录方法，不表示已通过 |
 
-## 二、历史与归档
-
-历史文档**描述的是当时的状态，不是现状**。判断当前行为以代码和提交历史为准。
-
-| 文档 | 说明 |
-|------|------|
-| [archive/SESSION_HANDOVER.md](archive/SESSION_HANDOVER.md) | 历史交接记录（2026-11-25 ~ 2026-12-08，v0.0.28 → v1.1.4）。里面的需求边界仍然有效，版本号和待办清单已过时；当前架构以 ARCHITECTURE.md 为准 |
-| [archive/HISTORICAL_SNAPSHOTS.md](archive/HISTORICAL_SNAPSHOTS.md) | 2026-11 期间的审查、重构计划与上游 issue 分类合并存档，仅作脉络参考 |
-| [archive/upstream-keyboard-protocol.txt](archive/upstream-keyboard-protocol.txt) | 上游 TigerVNC 键盘处理测试协议译文（上游协议参考，非本项目测试） |
-
-## 三、快速开始
+## 二、快速开始
 
 1. 读 [README.rst](README.rst) 了解项目
 2. 读 [IRON_RULES.md](IRON_RULES.md) 了解纪律与验收要求
 3. 按 [BUILDING.txt](build/BUILDING.txt) 构建（Windows x64 推荐 `build.cmd` 一键构建）
 4. 从 [GitHub Releases](https://github.com/Tupig/TuPigVNC/releases) 下载安装包
 
-## 四、问题反馈
+## 三、问题反馈
 
 - 缺陷报告：[Issues](https://github.com/Tupig/TuPigVNC/issues)
 - 功能请求：[Issues](https://github.com/Tupig/TuPigVNC/issues)
