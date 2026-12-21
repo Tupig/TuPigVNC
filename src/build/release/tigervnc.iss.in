@@ -299,3 +299,47 @@ begin
   RemoveEmpty(ShareDir + '\doc');
   RemoveEmpty(ShareDir);
 end;
+
+{ ---- 卸载时是否一并清理用户数据（2026-12-20 猪哥要求）----
+
+  需求：卸载时问一句「是否同时删除用户数据和日志」，
+  选「是」就把 User\ 和 logs\ 一起删掉，选「否」则保留。
+
+  为什么默认保留：User\ 里是凭据（credentials.json）和连接历史，
+  logs\ 是排障证据。多数用户重装是为了修问题，删掉数据等于把
+  「重新配置一遍」的成本转嫁给用户。所以默认答案是「否」，
+  想清理的用户主动选「是」。
+
+  ⚠️ 静默卸载（/SILENT、/VERYSILENT）**不弹框**：脚本化卸载（CI、
+  企业批量部署）不能被一个对话框卡住。静默卸载保持「保留用户数据」，
+  与 [Dirs] 里的 uninsneveruninstall 一致。
+  想要连数据一起清，走图形界面卸载时选「是」。 }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Answer: Integer;
+  DataDir: String;
+begin
+  if CurUninstallStep <> usUninstall then Exit;
+  if UninstallSilent then Exit;   { 静默卸载不询问 }
+
+  { 只在确实存在用户数据时才问——否则问了个无意义的问题。 }
+  DataDir := ExpandConstant('{app}');
+  if not (DirExists(DataDir + '\User') or DirExists(DataDir + '\logs')) then Exit;
+
+  Answer := MsgBox(
+    '是否同时删除用户数据和日志？' + #13#10 + #13#10 +
+    '选择「是」：删除 User（凭据、连接历史）和 logs（运行日志）目录。' + #13#10 +
+    '选择「否」：保留这些数据，重装后仍可使用。',
+    mbConfirmation, MB_YESNO or MB_DEFBUTTON2);
+  if Answer = IDYES then
+  begin
+    { 删除前先确认路径在安装目录内（防路径穿越）。 }
+    if OrdinaryPath(DataDir + '\User') and DirExists(DataDir + '\User') then
+      DelTree(DataDir + '\User', True, True, True);
+    if OrdinaryPath(DataDir + '\logs') and DirExists(DataDir + '\logs') then
+      DelTree(DataDir + '\logs', True, True, True);
+    Log('卸载：用户已选择一并删除 User 和 logs');
+  end
+  else
+    Log('卸载：用户选择保留 User 和 logs');
+end;

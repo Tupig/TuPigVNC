@@ -59,7 +59,7 @@ END
 
 // Icon with lowest ID value placed first to ensure application icon
 // remains consistent on all systems.
-IDI_ICON                ICON    DISCARDABLE     "vncconfig.ico"
+IDI_ICON                ICON    DISCARDABLE     "../../../assets/icons/tupigvnc.ico"
 
 /////////////////////////////////////////////////////////////////////////////
 //
