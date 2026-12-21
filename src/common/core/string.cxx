@@ -310,19 +310,24 @@ namespace core {
       return 0;
 
     consumed = 1;
+    size_t seqLen;          /* 本序列应有的总字节数（1..4） */
 
     if ((*src & 0x80) == 0) {
       *dst = *src;
       count = 0;
+      seqLen = 1;
     } else if ((*src & 0xe0) == 0xc0) {
       *dst = *src & 0x1f;
       count = 1;
+      seqLen = 2;
     } else if ((*src & 0xf0) == 0xe0) {
       *dst = *src & 0x0f;
       count = 2;
+      seqLen = 3;
     } else if ((*src & 0xf8) == 0xf0) {
       *dst = *src & 0x07;
       count = 3;
+      seqLen = 4;
     } else {
       // 非法序列，把后续的延续字节全部吃掉
       src++;
@@ -351,7 +356,41 @@ namespace core {
       max--;
     }
 
-    // 是 UTF-16 代理区码点吗？
+    /* 不变量（可判定）：utf8ToUCS4 对**任何**输入，只要字节序列不是
+       RFC 3629 定义的「最短形式合法 UTF-8」，就必须把 *dst 置为 0xfffd
+       （= 判非法）。共四条拒绝条件，缺任何一条都会让 isValidUTF8 误判：
+
+       ① 截断 / 延续字节位型不对      —— 上面的 while 循环已覆盖
+       ② 超长编码（overlong）        —— 下面第 1 条
+       ③ 超出 Unicode 码点上限         —— 下面第 2 条
+       ④ UTF-16 代理区 U+D800..U+DFFF —— 下面第 3 条
+
+       2026-12-21 修：原实现只有 ④，漏了 ②③。
+       实测 `isValidUTF8("\xC0\x80")` 返回 true —— 这是经典的
+       「同一字符多种编码」绕过手法，只按一种形式做过滤的检查会被绕过。
+       属性测试 logs/issue46-probe/encoding-boundary.cxx 的 I-4 覆盖，
+       变异验证：把下面任一条删掉，对应用例立刻变红。 */
+
+    // ② 超长编码：各长度下首字节允许的最小码点。
+    //   2 字节最小 U+0080（首字节 C2；C0/C1 必然超长）
+    //   3 字节最小 U+0800（首字节 E0 时第二字节至少 A0）
+    //   4 字节最小 U+10000（首字节 F0 时第二字节至少 90）
+    // 直接用解码出的码点与「该长度能表示的最小值」比较，比逐字节判断更简洁。
+    static const unsigned kMinForLen[5] = { 0, 0x00, 0x80, 0x800, 0x10000 };
+    if (*dst < kMinForLen[seqLen]) {
+      *dst = 0xfffd;
+      return consumed;
+    }
+
+    // ③ 超出 Unicode 码点上限（U+10FFFF）。
+    // F5..F7 开头的 4 字节序列必然越界；F4 开头时若第二字节 > 8F 也越界。
+    // 用码点判定等价且不易漏。
+    if (*dst > 0x10FFFF) {
+      *dst = 0xfffd;
+      return consumed;
+    }
+
+    // ④ UTF-16 代理区码点（不是合法 Unicode 标量值）
     if ((*dst >= 0xd800) && (*dst < 0xe000))
       *dst = 0xfffd;
 
