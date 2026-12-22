@@ -285,6 +285,48 @@ internal static class CredentialStore
             ? $"{host.ToLowerInvariant()}:{port}"
             : server.ToLowerInvariant();
 
+    /// <summary>
+    /// 判断一条已存记录是否属于 <paramref name="server"/> 这台服务器。
+    ///
+    /// <para><b>不变量（#67，可判定）：</b>对任意 input 与 record，若
+    /// <see cref="HistoryStore.TryParseConnectionAddress"/> 把两者解析成
+    /// 相同的 (host, port)——host 不区分大小写、端口补默认 5900、
+    /// 兼容 <c>host</c>/<c>host:port</c>/<c>host::port</c> 三种写法——
+    /// 则本方法必须返回 true；解析不出来时退回精确比较。</para>
+    ///
+    /// <para><b>为什么要归一化</b>：用户对同一台服务器可能写
+    /// <c>10.15.129.44</c>、<c>10.15.129.44:5900</c> 或
+    /// <c>10.15.129.44::5900</c>。旧实现用原始字符串精确比较，
+    /// 三种写法存成三条记录，「勾了记住密码、换个写法连又要输」
+    /// （2026-12-22 实测撞到，E 盘 v1.1.79 验收时复现）。
+    /// 与 <see cref="SequenceKey"/> 同一口径——序号表早就归一化了，
+    /// 只有记录匹配没跟上。</para>
+    ///
+    /// <para><b>为什么读侧归一而不是迁移旧记录</b>：不写盘就能让
+    /// 已有的旧写法记录被正确匹配到；迁移要动用户数据文件，
+    /// 收益为零。保存时仍按**用户当时的写法**存（保持数据可读性），
+    /// 匹配时归一。</para>
+    /// </summary>
+    private static bool MatchesServer(Record record, string server)
+    {
+        if (string.Equals(record.Server, server, StringComparison.OrdinalIgnoreCase))
+            return true;
+        /* 空串防御：TryParseHostPort("") 返回 true 且兜底 host=localhost ——
+           不挡的话，一条空 Server 的坏记录会和真的 localhost 记录互相误配。
+           两级调用方（Load/Forget/Save）虽已挡空 server，Record 侧的
+           空 Server（手改的坏文件）也必须挡。 */
+        if (record.Server.Length == 0)
+            return false;
+        // 任一侧解析失败（畸形地址）就不做归一匹配，退回精确比较的结果。
+        if (!HistoryStore.TryParseHostPort(record.Server, out string recHost, out int recPort) ||
+            !HistoryStore.TryParseHostPort(server, out string inHost, out int inPort))
+            return false;
+        // 解析失败时 TryParseHostPort 可能带默认值兜底（host=localhost / port=5900），
+        // 这里要求「解析成功」才允许归一比较：用返回值而不是事后挑默认值。
+        return string.Equals(recHost, inHost, StringComparison.OrdinalIgnoreCase)
+            && recPort == inPort;
+    }
+
     /// <summary>本次序号是否已被同地址更晚发起的操作超过（持锁调用）。</summary>
     private static bool IsStaleLocked(string server, long sequence) =>
         AppliedSequence.TryGetValue(SequenceKey(server), out long applied)
@@ -447,7 +489,7 @@ internal static class CredentialStore
                 Directory.CreateDirectory(directory);
 
                 var records = LoadAll();
-                records.RemoveAll(r => string.Equals(r.Server, server, StringComparison.OrdinalIgnoreCase));
+                records.RemoveAll(r => MatchesServer(r, server));
                 if (encrypted is not null)
                     records.Add(new Record(server, username, encrypted));
 
@@ -478,7 +520,7 @@ internal static class CredentialStore
             {
                 foreach (var record in LoadAll())
                 {
-                    if (!string.Equals(record.Server, server, StringComparison.OrdinalIgnoreCase))
+                    if (!MatchesServer(record, server))
                         continue;
                     string? password = Unprotect(record.Password);
                     return password is null ? null : (record.Username, password);
@@ -529,7 +571,7 @@ internal static class CredentialStore
                 if (MigrateLegacyLocalAppData(retry: true) == MigrationStatus.SourceUnavailable)
                     return WriteOutcome.Fail("旧凭据暂时无法访问，未清除密码，请稍后重试。");
                 var records = LoadAll();
-                if (records.RemoveAll(r => string.Equals(r.Server, server, StringComparison.OrdinalIgnoreCase)) > 0)
+                if (records.RemoveAll(r => MatchesServer(r, server)) > 0)
                 {
                     string json = JsonSerializer.Serialize(records,
                         new JsonSerializerOptions { WriteIndented = true });
