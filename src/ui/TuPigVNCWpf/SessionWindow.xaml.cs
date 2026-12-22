@@ -811,7 +811,11 @@ public partial class SessionWindow : Window
                 $"Core.CopyUsTotal[{copyUs}] " +
                 $"Core.FrameUsTotal[{frameUs}] " +
                 $"{perFrame} " +
-                $"Core.CompletedFramesTotal[{coreFrames}]");
+                $"Core.CompletedFramesTotal[{coreFrames}] " +
+                // #65：指针节流口径（因果清晰：发出去了就是发出去了）。
+                $"Pointer.SentMovesTotal[{_pointer.SentMoves}] " +
+                $"Pointer.SentButtonChangesTotal[{_pointer.SentButtonChanges}] " +
+                $"Pointer.MergedDropsTotal[{_pointer.MergedDrops}]");
         }
         catch (Exception ex)
         {

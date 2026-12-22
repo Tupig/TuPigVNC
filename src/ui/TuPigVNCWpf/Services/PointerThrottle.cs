@@ -20,6 +20,16 @@ internal sealed class PointerThrottle : IDisposable
     private (int X, int Y, ushort Mask) _pending;
     private bool _disposed;
 
+    /* 不变量（#65，可判定）：**收到的移动事件数 ≥ 实际发出的移动事件数**，
+       差值 = 被合并丢弃的事件数。合并只丢「纯移动」，按键变化绝不丢——
+       掩码每变一次必须对应一次立即发送。
+       计数只增不减（long 累计），诊断快照按增量读——
+       口径与渲染侧诊断一致，绝不能拿累计值当单次值。 */
+    public long ReceivedMoves { get; private set; }
+    public long SentMoves { get; private set; }
+    public long SentButtonChanges { get; private set; }
+    public long MergedDrops => ReceivedMoves - SentMoves;
+
     /// <param name="send">真正发出去的回调。</param>
     /// <param name="intervalMs">合并间隔；0 表示不限速（每个事件都发）。</param>
     public PointerThrottle(Action<int, int, ushort> send, int intervalMs, Dispatcher dispatcher)
@@ -35,6 +45,7 @@ internal sealed class PointerThrottle : IDisposable
                 timer?.Stop();
                 if (!_hasPending) return;
                 _hasPending = false;
+                SentMoves++;
                 _send(_pending.X, _pending.Y, _pending.Mask);
             },
             dispatcher);
@@ -54,11 +65,13 @@ internal sealed class PointerThrottle : IDisposable
             _hasPending = false;
             _timer.Stop();
             _lastButtonMask = buttonMask;
+            SentButtonChanges++;
             _send(x, y, buttonMask);
             return;
         }
 
         // 纯移动：记住最后一次位置，等间隔到点再发。
+        ReceivedMoves++;
         _pending = (x, y, buttonMask);
         _hasPending = true;
         if (!_timer.IsEnabled) _timer.Start();
@@ -70,6 +83,7 @@ internal sealed class PointerThrottle : IDisposable
         if (_disposed || !_hasPending) return;
         _hasPending = false;
         _timer.Stop();
+        SentMoves++;
         _send(_pending.X, _pending.Y, _pending.Mask);
     }
 
