@@ -239,54 +239,9 @@ public partial class SessionWindow : Window
                 () => _fullscreen && IsActive && !_closing);
         Title = $"{name} — TuPigVNC";
         ConnectionText.Text = viewOnly ? $"{name} · 仅查看" : name;
-        /* 不变量（#65，可判定）：**渲染定时器的周期必须短于服务端供帧间隔**。
-           设服务端供帧间隔为 T 帧，UI 渲染定时器周期为 P 毫秒，
-           则对任意持续变化的画面，用户看到的帧率必须接近 1000/P，
-           而不是 min(1000/P, 服务端帧率) —— 后者意味着
-           **每秒有 (服务端帧率 - 1000/P) 帧的画面被合并丢弃**。
-
-           为什么（2026-12-22 真机实测，Mac 2560×1440）：
-           核心稳定供 **57～58 帧/秒**，但定时器是 33ms 时
-           UI 只画得出 **21 批/秒** —— 画面帧率被压到服务端的 36%，
-           **每秒有 38 帧被合并丢弃**。用户感受的「卡」就是这么来的。
-
-           实测排除了其它嫌疑（都有数据，不是推测）：
-           · 渲染本身只要 **P50=0.19ms / P95=0.86ms**（16.7ms 预算里占 5%），
-             不是渲染慢；
-           · 单帧脏矩形只有 **P50=2 / max=7** 个，且都是大块，不碎片；
-           · WPF 里 `DispatcherPriority.Input` **高于** `Render`，
-             渲染不会饿掉鼠标事件。
-
-           周期取 8ms（125fps 上限）而不是 16ms 或 33ms：
-           渲染耗时 P50=0.19ms，8ms 预算里只占 **2.4%**，完全够用；
-           上限越高，越不会被服务端帧率卡住。
-
-           **8ms vs 16ms 的实测对比**（2026-12-22，可控的假 RFB 服务端
-           320×240 @120fps，同窗口、同鼠标操作 200 步×16ms）：
-
-             InputToPaint P50:  16ms → **10.11ms**（↓ 26%）
-             InputToPaint P95:  16ms → **25.99ms**（↓ 8%）
-             每批跨帧数:        2 → **1**（不再丢帧）
-             渲染 P50:          0.29ms → 0.20ms
-
-           **代价是空转**：没有新帧时 RenderFrame 在
-           `_dirtyRects.Count == 0` 处直接返回，开销是几微秒的判空。
-           8ms 定时器每秒跑 125 次，其中大部分是空转 —— 实测空转批次的
-           `RenderMs` 是 P50=0ms，可忽略。
-
-           **为什么不用事件驱动**（曾实现过，2026-12-22 实测后否决）：
-           「核心一帧结束就投递渲染」（含合并器 + 属性测试 540/540 +
-           变异验证）在同样的假服务端上 A/B：
-
-             服务端  60fps（≤16ms 定时器上限）：P50 18.21 → 17.43ms（↓4%）
-             服务端 120fps（>16ms 定时器上限）：P50 17.97 → 13.22ms（↓26%）
-
-           事件驱动**只在服务端帧率超过定时器上限时才有意义**，而且要多
-           一个文件、多一层跨线程并发逻辑。8ms 定时器（上限 125fps）
-           用同样的简单办法覆盖了服务端 120fps 的场景 —— 实测
-           **10.11ms 比事件驱动的 13.22ms 还快**，**没有并发风险**。
-
-           配套的测量工具见 Services/PerformanceDiagnostics.cs。 */
+        /* 定时器间隔为正，渲染操作在 UI 线程执行。
+           8ms 是现有设置，不保证实际刷新率；调度延迟和绘制成本均会影响结果。
+           历史输入到画面的数据没有建立因果关联，不能用于评估收益。 */
         const int RenderIntervalMs = 8;
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(RenderIntervalMs),
             DispatcherPriority.Render, (_, _) => RenderFrame(), Dispatcher);
@@ -306,15 +261,11 @@ public partial class SessionWindow : Window
         _session.CursorChanged += OnRemoteCursor;
         _session.Bell += OnRemoteBell;
         _session.NameChanged += OnRemoteName;
-        // 帧更新回调只记脏矩形，并立刻向 UI 线程投递一次渲染。
-        // 像素拷贝仍只在 UI 线程做，避免核心网络线程直接碰 WPF 对象。
-        // 16ms 定时器继续跑，作为首帧和投递失败的兜底。
+        // 核心线程记录脏矩形，UI 线程由定时器驱动渲染。
         _session.FrameUpdate += OnFrameUpdate;
         if (_session.FatalError is { } reason) OnError(reason, true);
 
-        // 启动渲染定时器。事件驱动负责「帧到了立刻画」；定时器负责
-        // 首帧轮询和投递失败兜底。不启动的话，首帧若 CopyFrame 尚未就绪，
-        // 远程画面可能一直不显示。
+        // 定时器轮询首帧并处理后续脏矩形。
         _timer.Start();
     }
 
@@ -434,20 +385,9 @@ public partial class SessionWindow : Window
         // 渲染耗时计时器。#65 基线用：区分「这一批花了多久」和
         // 「这一批多少个矩形」，两个都是**单批值**，不与会话累计混用。
         long renderStart = System.Diagnostics.Stopwatch.GetTimestamp();
-        // 输入序号水印：必须在**渲染开始这一刻**取。
-        // 取晚了会把渲染期间新发生的输入算成本批的响应，
-        // 延迟数字会偏小——那正好是我们要测的东西。
-        long inputSeqWatermark = _perf.CurrentInputSeq;
-        /* 不变量（#65 测量，可判定）：本批若没有画出新像素，
-           `_lastRenderPaintedPixels` 必须是 false。
-           上一批画过不能带到下一批——否则 16ms 空转也会拿
-           painted=true 去结算输入延迟，静止画面上鼠标一动，
-           数字仍会往上涨，测到的是「等到下一次定时器」而不是
-           「画面真的变了」。2026-12-22 锁屏实测：核心帧停在 377
-           之后，InputToPaint 样本仍从 910 涨到 1021。 */
+        // 渲染调用耗时不等于输入到画面响应的延迟。
         _lastRenderedRectCount = 0;
         _lastRenderWasFullFrame = false;
-        _lastRenderPaintedPixels = false;
         try
         {
             RenderFrameCore();
@@ -456,35 +396,7 @@ public partial class SessionWindow : Window
         {
             double renderMs = (System.Diagnostics.Stopwatch.GetTimestamp() - renderStart)
                 * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            /* 原生累计帧数：用来算「这一批渲染期间核心收到了几帧」。
-
-               ⚠️ **取它有代价**：GetFrameTiming 是 P/Invoke 进原生层，
-               原生侧要拿 frameSamplesMutex_ + frameTimingMutex_ 两把锁，
-               而**核心线程写这些快照时也要抢同样的锁**。
-               定时器调到 8ms 后每秒 125 次调用，空转的那几十次
-               全是纯开销 —— 实测核心帧率从 16ms 时的 38~53fps
-               掉到 32~42fps，就是这么来的。
-
-               所以：**只在真的画了东西时取**，空转批次不碰原生锁。
-               取不到就记 0（那一批的「跨了几帧」不可知，
-               但渲染耗时和矩形数照样有）。 */
-            long coreFrames = 0;
-            bool coreFramesValid = false;
-            if (_lastRenderPaintedPixels)
-            {
-                try
-                {
-                    var timing = _session.GetFrameTiming();
-                    coreFrames = (long)timing.CompletedFrames;
-                    coreFramesValid = true;
-                }
-                catch
-                {
-                    // 取不到就标 invalid：诊断数据缺失不能拖垮渲染。
-                }
-            }
-            _perf.NoteFrameRendered(renderMs, _lastRenderedRectCount, _lastRenderWasFullFrame,
-                _lastRenderPaintedPixels, coreFrames, coreFramesValid, inputSeqWatermark);
+            _perf.NoteFrameRendered(renderMs, _lastRenderedRectCount, _lastRenderWasFullFrame);
         }
     }
 
@@ -492,8 +404,6 @@ public partial class SessionWindow : Window
     private int _lastRenderedRectCount;
     /// <summary>本批是否走了整帧一次写（单批值，供诊断用）。</summary>
     private bool _lastRenderWasFullFrame;
-    /// <summary>本批是否确实画了新像素（单批值，供诊断用）。</summary>
-    private bool _lastRenderPaintedPixels;
 
     private void RenderFrameCore()
     {
@@ -510,7 +420,6 @@ public partial class SessionWindow : Window
                 lock (_dirtyLock) _dirtyRects.Clear();
                 _lastRenderedRectCount = 1;
                 _lastRenderWasFullFrame = true;
-                _lastRenderPaintedPixels = true;
                 return;
             }
 
@@ -524,7 +433,6 @@ public partial class SessionWindow : Window
             }
             _lastRenderedRectCount = dirty.Length;
             _lastRenderWasFullFrame = false;
-            _lastRenderPaintedPixels = true;
 
             /* 分辨率**缩小**必须单独判一次。
                下面「矩形越界 → 整帧重建」只能抓到放大的情况：1920×1080
@@ -885,10 +793,8 @@ public partial class SessionWindow : Window
             var (decodeUs, copyUs, frameUs, completedFrames) = _session.GetFrameTiming();
 
             // 原生侧也是累计口径，同样必须标明。
-            // CompletedFrames 是**核心收到的帧数**（累计），
-            // 不是 UI 线程渲染的批次数——两者不等就说明在掉帧。
+            // 核心完成更新的次数与 UI 调用次数口径不同，不能相减得出丢帧数。
             long coreFrames = (long)completedFrames;
-            long rendered = snap.RenderedBatchesTotal;
 
             // 累计微秒必须换算成**单帧均值**才有判断意义：
             // 累计值会随会话时长一直变大，光看累计分不出「每帧都慢」
@@ -905,8 +811,7 @@ public partial class SessionWindow : Window
                 $"Core.CopyUsTotal[{copyUs}] " +
                 $"Core.FrameUsTotal[{frameUs}] " +
                 $"{perFrame} " +
-                $"Core.CompletedFramesTotal[{coreFrames}] " +
-                $"Ui.RenderedBatchesTotal[{rendered}]");
+                $"Core.CompletedFramesTotal[{coreFrames}]");
         }
         catch (Exception ex)
         {
@@ -1191,10 +1096,6 @@ public partial class SessionWindow : Window
     {
         if (_closing || _viewOnly || !MapPoint(e, out int x, out int y)) return;
         _lastPoint = (x, y);
-        // #65 基线：输入发生的时刻打点（不是发送时刻）。
-        // 区别很重要——发送可能被限速器延迟 17ms，而用户感知的是
-        // 「我动了鼠标」到「画面变了」这一段。
-        _perf.NoteInput();
         // 限速和录制都在 PointerThrottle 的发送回调里做（SendPointerAndRecord）。
         if (_middle is not null) _middle.Move(x, y, _buttons);
         else _pointer.Move(x, y, _buttons);
@@ -1214,8 +1115,6 @@ public partial class SessionWindow : Window
             RunLog.Debug("[鼠标] 捕获鼠标失败，拖出画面后可能收不到松开事件");
         _buttons |= ButtonMask(e.ChangedButton);
         _lastPoint = (x, y);
-        // #65 基线：点击是跟手感最敏感的输入，单独打点。
-        _perf.NoteInput();
         // 按下是**按键状态变化**，必须跑模拟状态机（Update），不能走
         // Move。Move 会把左右键位（& ~0x5）清成 0 只发位置——开了中键
         // 模拟时左键单击按下这一位永远发不出去，远端收不到点击。
