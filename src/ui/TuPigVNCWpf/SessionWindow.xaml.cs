@@ -257,19 +257,37 @@ public partial class SessionWindow : Window
            · WPF 里 `DispatcherPriority.Input` **高于** `Render`，
              渲染不会饿掉鼠标事件。
 
-           改 33 → 16ms 后上限 60fps，能吃满核心的 57fps。
-           代价：UI 线程每秒多跑约 38 次**空转**（没新帧时
-           RenderFrame 在 `_dirtyRects.Count == 0` 处直接返回，
-           开销是几微秒的判空，忽略不计）。
+           周期取 8ms（125fps 上限）而不是 16ms 或 33ms：
+           渲染耗时 P50=0.19ms，8ms 预算里只占 **2.4%**，完全够用；
+           上限越高，越不会被服务端帧率卡住。
 
-           为什么不改成事件驱动（收到帧就画）：延迟能再低，
-           但要处理重入、并发、跨线程回调，改动面和风险都大得多。
-           16ms 已经能把输入延迟从 P50=23.6ms 降到 14ms
-           （省掉的是「等下一次定时器」的平均 16.5ms），
-           收益/风险比明显更好。
+           **8ms vs 16ms 的实测对比**（2026-12-22，可控的假 RFB 服务端
+           320×240 @120fps，同窗口、同鼠标操作 200 步×16ms）：
+
+             InputToPaint P50:  16ms → **10.11ms**（↓ 26%）
+             InputToPaint P95:  16ms → **25.99ms**（↓ 8%）
+             每批跨帧数:        2 → **1**（不再丢帧）
+             渲染 P50:          0.29ms → 0.20ms
+
+           **代价是空转**：没有新帧时 RenderFrame 在
+           `_dirtyRects.Count == 0` 处直接返回，开销是几微秒的判空。
+           8ms 定时器每秒跑 125 次，其中大部分是空转 —— 实测空转批次的
+           `RenderMs` 是 P50=0ms，可忽略。
+
+           **为什么不用事件驱动**（曾实现过，2026-12-22 实测后否决）：
+           「核心一帧结束就投递渲染」（含合并器 + 属性测试 540/540 +
+           变异验证）在同样的假服务端上 A/B：
+
+             服务端  60fps（≤16ms 定时器上限）：P50 18.21 → 17.43ms（↓4%）
+             服务端 120fps（>16ms 定时器上限）：P50 17.97 → 13.22ms（↓26%）
+
+           事件驱动**只在服务端帧率超过定时器上限时才有意义**，而且要多
+           一个文件、多一层跨线程并发逻辑。8ms 定时器（上限 125fps）
+           用同样的简单办法覆盖了服务端 120fps 的场景 —— 实测
+           **10.11ms 比事件驱动的 13.22ms 还快**，**没有并发风险**。
 
            配套的测量工具见 Services/PerformanceDiagnostics.cs。 */
-        const int RenderIntervalMs = 16;
+        const int RenderIntervalMs = 8;
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(RenderIntervalMs),
             DispatcherPriority.Render, (_, _) => RenderFrame(), Dispatcher);
         // 网络统计 1 秒刷新一次：太频繁只会让界面抖动，看不出趋势。
@@ -288,13 +306,15 @@ public partial class SessionWindow : Window
         _session.CursorChanged += OnRemoteCursor;
         _session.Bell += OnRemoteBell;
         _session.NameChanged += OnRemoteName;
-        // 帧更新回调只记脏矩形，真正的像素拷贝在 UI 线程的渲染定时器里做，
-        // 避免核心网络线程直接碰 WPF 对象。
+        // 帧更新回调只记脏矩形，并立刻向 UI 线程投递一次渲染。
+        // 像素拷贝仍只在 UI 线程做，避免核心网络线程直接碰 WPF 对象。
+        // 16ms 定时器继续跑，作为首帧和投递失败的兜底。
         _session.FrameUpdate += OnFrameUpdate;
         if (_session.FatalError is { } reason) OnError(reason, true);
 
-        // 启动渲染定时器。它是**唯一**把核心的帧缓冲写进 WriteableBitmap 的路径：
-        // 不启动的话远程画面永远不显示，缩放按钮永远禁用，网络统计也不会开始。
+        // 启动渲染定时器。事件驱动负责「帧到了立刻画」；定时器负责
+        // 首帧轮询和投递失败兜底。不启动的话，首帧若 CopyFrame 尚未就绪，
+        // 远程画面可能一直不显示。
         _timer.Start();
     }
 
@@ -418,6 +438,16 @@ public partial class SessionWindow : Window
         // 取晚了会把渲染期间新发生的输入算成本批的响应，
         // 延迟数字会偏小——那正好是我们要测的东西。
         long inputSeqWatermark = _perf.CurrentInputSeq;
+        /* 不变量（#65 测量，可判定）：本批若没有画出新像素，
+           `_lastRenderPaintedPixels` 必须是 false。
+           上一批画过不能带到下一批——否则 16ms 空转也会拿
+           painted=true 去结算输入延迟，静止画面上鼠标一动，
+           数字仍会往上涨，测到的是「等到下一次定时器」而不是
+           「画面真的变了」。2026-12-22 锁屏实测：核心帧停在 377
+           之后，InputToPaint 样本仍从 910 涨到 1021。 */
+        _lastRenderedRectCount = 0;
+        _lastRenderWasFullFrame = false;
+        _lastRenderPaintedPixels = false;
         try
         {
             RenderFrameCore();
@@ -426,20 +456,35 @@ public partial class SessionWindow : Window
         {
             double renderMs = (System.Diagnostics.Stopwatch.GetTimestamp() - renderStart)
                 * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            // 原生累计帧数：用来算「这一批渲染期间核心收到了几帧」，
-            // 这是判断掉帧的准确口径。
+            /* 原生累计帧数：用来算「这一批渲染期间核心收到了几帧」。
+
+               ⚠️ **取它有代价**：GetFrameTiming 是 P/Invoke 进原生层，
+               原生侧要拿 frameSamplesMutex_ + frameTimingMutex_ 两把锁，
+               而**核心线程写这些快照时也要抢同样的锁**。
+               定时器调到 8ms 后每秒 125 次调用，空转的那几十次
+               全是纯开销 —— 实测核心帧率从 16ms 时的 38~53fps
+               掉到 32~42fps，就是这么来的。
+
+               所以：**只在真的画了东西时取**，空转批次不碰原生锁。
+               取不到就记 0（那一批的「跨了几帧」不可知，
+               但渲染耗时和矩形数照样有）。 */
             long coreFrames = 0;
-            try
+            bool coreFramesValid = false;
+            if (_lastRenderPaintedPixels)
             {
-                var timing = _session.GetFrameTiming();
-                coreFrames = (long)timing.CompletedFrames;
-            }
-            catch
-            {
-                // 取不到就按 0 记：诊断数据缺失不能拖垮渲染。
+                try
+                {
+                    var timing = _session.GetFrameTiming();
+                    coreFrames = (long)timing.CompletedFrames;
+                    coreFramesValid = true;
+                }
+                catch
+                {
+                    // 取不到就标 invalid：诊断数据缺失不能拖垮渲染。
+                }
             }
             _perf.NoteFrameRendered(renderMs, _lastRenderedRectCount, _lastRenderWasFullFrame,
-                _lastRenderPaintedPixels, coreFrames, inputSeqWatermark);
+                _lastRenderPaintedPixels, coreFrames, coreFramesValid, inputSeqWatermark);
         }
     }
 

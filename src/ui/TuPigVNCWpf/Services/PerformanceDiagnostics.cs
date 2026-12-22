@@ -148,6 +148,16 @@ internal sealed class PerformanceDiagnostics
     /// 用来算「这一批渲染期间核心收到了几帧」——
     /// 这是判断掉帧的准确口径：一次 UI 渲染跨了多帧，
     /// 说明画面跟不上网络。
+    ///
+    /// ⚠️ **只在 <paramref name="coreFramesValid"/> 为 true 时才有意义**。
+    /// 调用方为了省开销，空转批次不去问原生层（问一次要 P/Invoke
+    /// 进原生层抢两把锁，而核心线程写这些快照时也要抢同样的锁）。
+    /// 「没取到」和「取到但确实是 0」必须能区分 —— 靠数值猜会把
+    /// 基线污染成 0，下一批的跨帧数会离谱地放大（实测 P95 冲到 602）。
+    /// </param>
+    /// <param name="coreFramesValid">
+    /// <paramref name="coreFramesTotal"/> 是否是真实取到的值。
+    /// false = 没去取（调用方跳过了这次原生调用）。
     /// </param>
     /// <param name="startSeq">
     /// 本批渲染**开始时**的输入序号水印。
@@ -156,7 +166,7 @@ internal sealed class PerformanceDiagnostics
     /// 误算成「这一批的响应」，延迟数字会偏小。
     /// </param>
     public void NoteFrameRendered(double renderMs, int rectCount, bool fullFrame,
-        bool paintedNewPixels, long coreFramesTotal, long startSeq)
+        bool paintedNewPixels, long coreFramesTotal, bool coreFramesValid, long startSeq)
     {
         long now = Stopwatch.GetTimestamp();
         double nowMs = now * 1000.0 / Stopwatch.Frequency;
@@ -173,15 +183,25 @@ internal sealed class PerformanceDiagnostics
             _renderedBatches++;
 
             // 本批期间核心收到的帧数。首批没有前值可比，不产生样本。
-            if (_hasCoreFrameBaseline)
+            //
+            // ⚠️ **只在拿到真实计数时才更新基线**。
+            // 调用方为了省开销，空转批次不取（coreFramesValid=false）。
+            // 若空转也更新基线，基线会被写成 0，下一批有真实值时
+            // delta = 真实值 - 0 = 巨大值 —— 指标会离谱地放大
+            // （实测 P95 冲到 602、max 998）。
+            // 「没取到」和「取到但确实是 0」靠 coreFramesValid 区分。
+            if (coreFramesValid)
             {
-                long delta = coreFramesTotal - _coreFramesAtLastRender;
-                // 倒退（重连后计数归零）时记 0，不记负数。
-                _coreFramesPerBatch.Enqueue(delta > 0 && delta <= 1000 ? (int)delta : 0);
-                Trim(_coreFramesPerBatch);
+                if (_hasCoreFrameBaseline)
+                {
+                    long delta = coreFramesTotal - _coreFramesAtLastRender;
+                    // 倒退（重连后计数归零）时记 0，不记负数。
+                    _coreFramesPerBatch.Enqueue(delta > 0 && delta <= 1000 ? (int)delta : 0);
+                    Trim(_coreFramesPerBatch);
+                }
+                _coreFramesAtLastRender = coreFramesTotal;
+                _hasCoreFrameBaseline = true;
             }
-            _coreFramesAtLastRender = coreFramesTotal;
-            _hasCoreFrameBaseline = true;
 
             if (paintedNewPixels)
             {
