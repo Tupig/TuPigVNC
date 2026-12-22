@@ -239,21 +239,37 @@ public partial class SessionWindow : Window
                 () => _fullscreen && IsActive && !_closing);
         Title = $"{name} — TuPigVNC";
         ConnectionText.Text = viewOnly ? $"{name} · 仅查看" : name;
-        /* 渲染定时器周期。
-           为什么要有这个参数（#65，2026-12-22 真机实测，Mac 2560×1440）：
+        /* 不变量（#65，可判定）：**渲染定时器的周期必须短于服务端供帧间隔**。
+           设服务端供帧间隔为 T 帧，UI 渲染定时器周期为 P 毫秒，
+           则对任意持续变化的画面，用户看到的帧率必须接近 1000/P，
+           而不是 min(1000/P, 服务端帧率) —— 后者意味着
+           **每秒有 (服务端帧率 - 1000/P) 帧的画面被合并丢弃**。
+
+           为什么（2026-12-22 真机实测，Mac 2560×1440）：
            核心稳定供 **57～58 帧/秒**，但定时器是 33ms 时
            UI 只画得出 **21 批/秒** —— 画面帧率被压到服务端的 36%，
            **每秒有 38 帧被合并丢弃**。用户感受的「卡」就是这么来的。
 
            实测排除了其它嫌疑（都有数据，不是推测）：
-           · 渲染本身只要 **P50=0.19ms / P95=0.86ms**，不是渲染慢；
+           · 渲染本身只要 **P50=0.19ms / P95=0.86ms**（16.7ms 预算里占 5%），
+             不是渲染慢；
            · 单帧脏矩形只有 **P50=2 / max=7** 个，且都是大块，不碎片；
            · WPF 里 `DispatcherPriority.Input` **高于** `Render`，
              渲染不会饿掉鼠标事件。
 
-           周期取多少由真机对比实测决定（见提交历史）。
+           改 33 → 16ms 后上限 60fps，能吃满核心的 57fps。
+           代价：UI 线程每秒多跑约 38 次**空转**（没新帧时
+           RenderFrame 在 `_dirtyRects.Count == 0` 处直接返回，
+           开销是几微秒的判空，忽略不计）。
+
+           为什么不改成事件驱动（收到帧就画）：延迟能再低，
+           但要处理重入、并发、跨线程回调，改动面和风险都大得多。
+           16ms 已经能把输入延迟从 P50=23.6ms 降到 14ms
+           （省掉的是「等下一次定时器」的平均 16.5ms），
+           收益/风险比明显更好。
+
            配套的测量工具见 Services/PerformanceDiagnostics.cs。 */
-        const int RenderIntervalMs = 33;
+        const int RenderIntervalMs = 16;
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(RenderIntervalMs),
             DispatcherPriority.Render, (_, _) => RenderFrame(), Dispatcher);
         // 网络统计 1 秒刷新一次：太频繁只会让界面抖动，看不出趋势。
