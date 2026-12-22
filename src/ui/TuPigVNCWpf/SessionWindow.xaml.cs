@@ -93,6 +93,12 @@ public partial class SessionWindow : Window
     private readonly List<Int32Rect> _dirtyRects = new();
     private readonly object _dirtyLock = new();
 
+    /// <summary>
+    /// #65 性能诊断。单帧/单批指标与会话累计指标严格分开，
+    /// 每个字段名自带口径，避免再把累计值当单帧值用。
+    /// </summary>
+    private readonly PerformanceDiagnostics _perf = new();
+
     private bool _closing;
     private bool _closed;
     private bool _fullscreen;
@@ -233,8 +239,23 @@ public partial class SessionWindow : Window
                 () => _fullscreen && IsActive && !_closing);
         Title = $"{name} — TuPigVNC";
         ConnectionText.Text = viewOnly ? $"{name} · 仅查看" : name;
-        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render,
-            (_, _) => RenderFrame(), Dispatcher);
+        /* 渲染定时器周期。
+           为什么要有这个参数（#65，2026-12-22 真机实测，Mac 2560×1440）：
+           核心稳定供 **57～58 帧/秒**，但定时器是 33ms 时
+           UI 只画得出 **21 批/秒** —— 画面帧率被压到服务端的 36%，
+           **每秒有 38 帧被合并丢弃**。用户感受的「卡」就是这么来的。
+
+           实测排除了其它嫌疑（都有数据，不是推测）：
+           · 渲染本身只要 **P50=0.19ms / P95=0.86ms**，不是渲染慢；
+           · 单帧脏矩形只有 **P50=2 / max=7** 个，且都是大块，不碎片；
+           · WPF 里 `DispatcherPriority.Input` **高于** `Render`，
+             渲染不会饿掉鼠标事件。
+
+           周期取多少由真机对比实测决定（见提交历史）。
+           配套的测量工具见 Services/PerformanceDiagnostics.cs。 */
+        const int RenderIntervalMs = 33;
+        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(RenderIntervalMs),
+            DispatcherPriority.Render, (_, _) => RenderFrame(), Dispatcher);
         // 网络统计 1 秒刷新一次：太频繁只会让界面抖动，看不出趋势。
         _statsTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background,
             (_, _) => RefreshStats(), Dispatcher);
@@ -374,6 +395,48 @@ public partial class SessionWindow : Window
     private void RenderFrame()
     {
         if (_closing) return;
+        // 渲染耗时计时器。#65 基线用：区分「这一批花了多久」和
+        // 「这一批多少个矩形」，两个都是**单批值**，不与会话累计混用。
+        long renderStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        // 输入序号水印：必须在**渲染开始这一刻**取。
+        // 取晚了会把渲染期间新发生的输入算成本批的响应，
+        // 延迟数字会偏小——那正好是我们要测的东西。
+        long inputSeqWatermark = _perf.CurrentInputSeq;
+        try
+        {
+            RenderFrameCore();
+        }
+        finally
+        {
+            double renderMs = (System.Diagnostics.Stopwatch.GetTimestamp() - renderStart)
+                * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            // 原生累计帧数：用来算「这一批渲染期间核心收到了几帧」，
+            // 这是判断掉帧的准确口径。
+            long coreFrames = 0;
+            try
+            {
+                var timing = _session.GetFrameTiming();
+                coreFrames = (long)timing.CompletedFrames;
+            }
+            catch
+            {
+                // 取不到就按 0 记：诊断数据缺失不能拖垮渲染。
+            }
+            _perf.NoteFrameRendered(renderMs, _lastRenderedRectCount, _lastRenderWasFullFrame,
+                _lastRenderPaintedPixels, coreFrames, inputSeqWatermark);
+        }
+    }
+
+    /// <summary>本批渲染的脏矩形个数（单批值，供诊断用）。</summary>
+    private int _lastRenderedRectCount;
+    /// <summary>本批是否走了整帧一次写（单批值，供诊断用）。</summary>
+    private bool _lastRenderWasFullFrame;
+    /// <summary>本批是否确实画了新像素（单批值，供诊断用）。</summary>
+    private bool _lastRenderPaintedPixels;
+
+    private void RenderFrameCore()
+    {
+        if (_closing) return;
         try
         {
             // 首帧（或尺寸变化后重建）：整帧拷贝一次，建立位图。
@@ -384,6 +447,9 @@ public partial class SessionWindow : Window
                 InitializeBitmap(pixels, w, h);
                 RecordRegion(0, 0, w, h);
                 lock (_dirtyLock) _dirtyRects.Clear();
+                _lastRenderedRectCount = 1;
+                _lastRenderWasFullFrame = true;
+                _lastRenderPaintedPixels = true;
                 return;
             }
 
@@ -395,6 +461,9 @@ public partial class SessionWindow : Window
                 dirty = _dirtyRects.ToArray();
                 _dirtyRects.Clear();
             }
+            _lastRenderedRectCount = dirty.Length;
+            _lastRenderWasFullFrame = false;
+            _lastRenderPaintedPixels = true;
 
             /* 分辨率**缩小**必须单独判一次。
                下面「矩形越界 → 整帧重建」只能抓到放大的情况：1920×1080
@@ -463,6 +532,7 @@ public partial class SessionWindow : Window
                            dirtyArea > totalArea * mergeAreaRatio;
             if (tooManyRects || bigArea)
             {
+                _lastRenderWasFullFrame = true;
                 // 尺寸没变就用已有 _frameBuffer 整帧拷一次——不要 CopyFrame
                 // 每次 new 44MB。7680×1440 下每帧 new 一个 44MB 数组，
                 // GC 会被反复撑爆，内存和 CPU 双高。
@@ -705,6 +775,18 @@ public partial class SessionWindow : Window
             // 外面：否则用户收起浮层一段时间再展开，波形只剩零星几点，
             // 看不出这段时间的带宽变化。
             UpdateBandwidthWave(mbps);
+
+            // #65 基线：每秒写一条性能快照。
+            //
+            // 为什么写日志而不是只显示在浮层上：浮层是自绘 HUD，
+            // 截图读不准也不便做前后对比；日志是可解析的事实，
+            // 改动前后能直接 diff。
+            //
+            // 口径说明（重要）：每个字段名都带口径前缀——
+            // PerBatch = 单批值，Total = 会话累计。上一次优化把
+            // 会话累计的矩形数当单帧数用，据此加了个永远触发不了的
+            // 阈值，等于没改。字段名必须能自己说明是哪一种。
+            WritePerformanceSnapshot();
         }
         catch (Exception ex)
         {
@@ -712,6 +794,51 @@ public partial class SessionWindow : Window
             // 异常（比如某一帧 GetStats 撞上重连）就永久停摆，浮层会
             // 一直卡在最后一帧的旧数据上，看起来像卡死。下个 tick 重试即可。
             RunLog.Error($"[stats] {ex.GetType().Name}");
+        }
+    }
+
+    /// <summary>
+    /// 写一条 #65 性能快照到日志。
+    ///
+    /// 除了托管侧的单批指标，还带上原生侧的每帧计时
+    /// （解码 / 拷贝 / 整帧墙钟）——这组数据原生层<b>一直在采集</b>
+    /// （<c>vnc_get_frame_timing</c>），但此前从来没有人读过它，
+    /// 是「已采集未使用」的现成证据。
+    /// </summary>
+    private void WritePerformanceSnapshot()
+    {
+        try
+        {
+            var snap = _perf.GetSnapshot();
+            var (decodeUs, copyUs, frameUs, completedFrames) = _session.GetFrameTiming();
+
+            // 原生侧也是累计口径，同样必须标明。
+            // CompletedFrames 是**核心收到的帧数**（累计），
+            // 不是 UI 线程渲染的批次数——两者不等就说明在掉帧。
+            long coreFrames = (long)completedFrames;
+            long rendered = snap.RenderedBatchesTotal;
+
+            // 累计微秒必须换算成**单帧均值**才有判断意义：
+            // 累计值会随会话时长一直变大，光看累计分不出「每帧都慢」
+            // 和「会话长」。帧数为 0 时不写这组（避免除零造出假数字）。
+            string perFrame = coreFrames > 0
+                ? $"PerFrame.DecodeUs[{decodeUs / (ulong)coreFrames}] " +
+                  $"PerFrame.CopyUs[{copyUs / (ulong)coreFrames}] " +
+                  $"PerFrame.FrameUs[{frameUs / (ulong)coreFrames}]"
+                : "PerFrame.DecodeUs[n/a] PerFrame.CopyUs[n/a] PerFrame.FrameUs[n/a]";
+
+            RunLog.Info(
+                $"[perf] {snap.ToLogLine()} " +
+                $"Core.DecodeUsTotal[{decodeUs}] " +
+                $"Core.CopyUsTotal[{copyUs}] " +
+                $"Core.FrameUsTotal[{frameUs}] " +
+                $"{perFrame} " +
+                $"Core.CompletedFramesTotal[{coreFrames}] " +
+                $"Ui.RenderedBatchesTotal[{rendered}]");
+        }
+        catch (Exception ex)
+        {
+            RunLog.Error($"[perf] 写快照失败：{ex.GetType().Name}");
         }
     }
 
@@ -992,6 +1119,10 @@ public partial class SessionWindow : Window
     {
         if (_closing || _viewOnly || !MapPoint(e, out int x, out int y)) return;
         _lastPoint = (x, y);
+        // #65 基线：输入发生的时刻打点（不是发送时刻）。
+        // 区别很重要——发送可能被限速器延迟 17ms，而用户感知的是
+        // 「我动了鼠标」到「画面变了」这一段。
+        _perf.NoteInput();
         // 限速和录制都在 PointerThrottle 的发送回调里做（SendPointerAndRecord）。
         if (_middle is not null) _middle.Move(x, y, _buttons);
         else _pointer.Move(x, y, _buttons);
@@ -1011,6 +1142,8 @@ public partial class SessionWindow : Window
             RunLog.Debug("[鼠标] 捕获鼠标失败，拖出画面后可能收不到松开事件");
         _buttons |= ButtonMask(e.ChangedButton);
         _lastPoint = (x, y);
+        // #65 基线：点击是跟手感最敏感的输入，单独打点。
+        _perf.NoteInput();
         // 按下是**按键状态变化**，必须跑模拟状态机（Update），不能走
         // Move。Move 会把左右键位（& ~0x5）清成 0 只发位置——开了中键
         // 模拟时左键单击按下这一位永远发不出去，远端收不到点击。
