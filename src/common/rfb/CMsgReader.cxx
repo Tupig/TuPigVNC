@@ -665,11 +665,20 @@ bool CMsgReader::readApplePasteboard()
      防止「头写 10 字节、实际解出 1 GB」的压缩膨胀（活 6 审核发现）。 */
   auto raw = applePasteboard::decompress(compressed.data(), (int)hdr.cmpLen,
                                          (int64_t)hdr.rawLen);
-  if (raw.empty()) {
+  /* 不变量（#68，可判定）：**rawLen==0 的空剪贴板是合法消息，不是解压失败**。
+     Mac 对「剪贴板为空」回的就是一个压缩了 0 字节的最小 zlib 流——
+     空内容经 sync flush 收尾正好 7 字节（78 9c 00 00 00 ff ff），
+     实测日志 cmp=7 raw=0 与之吻合。decompress 对「合法的空」和
+     「真失败」都返回空 vector，无法区分，所以在这里用头里的 rawLen
+     区分：rawLen==0 → 空剪贴板，走正常通知路径；rawLen>0 但解压出空
+     → 真失败，只记日志不断连（不变量 I2）。 */
+  if (raw.empty() && hdr.rawLen > 0) {
     vlog.error("Apple Pasteboard 解压失败（cmp=%u raw=%u）",
                hdr.cmpLen, hdr.rawLen);
     return true;   /* 不抛：解压失败不该断连（不变量 I2） */
   }
+  if (hdr.rawLen == 0)
+    vlog.debug("Apple Pasteboard: 空剪贴板（rawLen=0，合法）");
 
   vlog.debug("Apple Pasteboard: raw=%u cmp=%u 解压后=%u",
              hdr.rawLen, hdr.cmpLen, (unsigned)raw.size());
