@@ -432,18 +432,36 @@ public partial class SessionWindow : Window
             }
 
             // 只搬脏区：CopyFrameRect 拷进整帧缓冲，WritePixels 只刷那块。
-            // 判定「退回整帧」不能只看矩形个数——1080p 桌面静止时也可能
-            // 攒出几十个小块（光标闪烁、时钟跳秒），个数超了但总面积很小，
-            // 整帧重画 44MB 纯属浪费。只有面积真的很大（视频播放、全屏
-            // 滚动）才值得整帧一次刷——那时逐个 WritePixels 的锁开销
-            // 也会反超。
+            //
+            /* 不变量（#65，可判定）：**每帧的 WritePixels 调用次数必须有上界**。
+               设 MAX_PER_RECT_WRITES 为直接逐个写允许的最大矩形数，
+               则对任意一帧，走到逐个分支时 dirty.Length <= MAX_PER_RECT_WRITES
+               必然成立；超过这个数一律退回整帧一次写。
+
+               为什么必须有上界（2026-12-21 实测）：Mac 屏幕共享在画面
+               有大量小变化时会把更新切得极碎 —— 实测单次会话汇总到
+               42,713 个矩形、平均 3,571 像素/矩形。原来的判据是
+               「矩形数 > 64 **且** 脏区面积 > 50% 才整帧」，碎片化时
+               面积往往不大（几万个小块加起来也占不满半屏），于是走
+               逐个分支 → 42,713 次 CopyFrameRect + WritePixels。
+               每次 WritePixels 都要进 WPF 的渲染锁并做一次 marshaling，
+               几万次堆在一帧里直接掉帧，用户感受就是「鼠标不跟手」。
+
+               整帧一次写的代价是固定的：一次 memcpy（帧缓冲已在内存里，
+               尺寸没变时不 new）+ 一次 WritePixels。3.7M 像素 2560×1440
+               约 14 MB，现代内存带宽下是毫秒级 —— 比几万次小调用便宜
+               几个数量级。 */
+            const int MAX_PER_RECT_WRITES = 256;
             const int mergeThreshold = 64;
-            const double mergeAreaRatio = 0.5;   // 脏区总面积超过 50% 才整帧
+            const double mergeAreaRatio = 0.5;   // 脏区总面积超过 50% 也整帧
             int stride = _frameWidth * 4;
             long dirtyArea = 0;
             long totalArea = (long)_frameWidth * _frameHeight;
             foreach (var r in dirty) dirtyArea += (long)r.Width * r.Height;
-            if (dirty.Length > mergeThreshold && dirtyArea > totalArea * mergeAreaRatio)
+            bool tooManyRects = dirty.Length > MAX_PER_RECT_WRITES;
+            bool bigArea = dirty.Length > mergeThreshold &&
+                           dirtyArea > totalArea * mergeAreaRatio;
+            if (tooManyRects || bigArea)
             {
                 // 尺寸没变就用已有 _frameBuffer 整帧拷一次——不要 CopyFrame
                 // 每次 new 44MB。7680×1440 下每帧 new 一个 44MB 数组，
