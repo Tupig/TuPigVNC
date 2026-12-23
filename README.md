@@ -2,15 +2,16 @@
 
 # 🐷 TuPigVNC
 
-**基于 TigerVNC 的现代化 VNC 远程桌面客户端**
+**Windows 上的 VNC 远程桌面客户端**
 
-一台干净的窗口，连上另一台电脑。
+点一下，连上另一台电脑。
 
 [![构建状态](https://github.com/TuPig/TuPigVNC/actions/workflows/msvc.yml/badge.svg)](https://github.com/TuPig/TuPigVNC/actions/workflows/msvc.yml)
 [![最新版本](https://img.shields.io/github/v/release/TuPig/TuPigVNC)](https://github.com/TuPig/TuPigVNC/releases)
 [![许可证](https://img.shields.io/github/license/TuPig/TuPigVNC)](https://github.com/TuPig/TuPigVNC/blob/main/LICENCE.TXT)
 ![平台](https://img.shields.io/badge/platform-Windows%2064--bit-6C5CE7)
-![语言](https://img.shields.io/badge/C%2B%2B-20-00599C)
+![核心](https://img.shields.io/badge/core-C%2B%2B20-00599C)
+![前端](https://img.shields.io/badge/UI-WPF%20%C2%B7%20.NET%2011-512BD4)
 
 </div>
 
@@ -18,158 +19,205 @@
 
 ## 目录
 
-- [项目简介](#项目简介)
-- [功能特性](#功能特性)
-- [界面预览](#界面预览)
+- [这是什么](#这是什么)
+- [主要功能](#主要功能)
 - [快速开始](#快速开始)
+- [命令行用法](#命令行用法)
 - [从源码构建](#从源码构建)
 - [目录结构](#目录结构)
-- [配置与常见问题](#配置与常见问题)
+- [数据与日志](#数据与日志)
+- [常见问题](#常见问题)
 - [许可证](#许可证)
-- [贡献指南](#贡献指南)
+- [贡献](#贡献)
 
 ---
 
-## 项目简介
+## 这是什么
 
-**TuPigVNC 是一个用 C++ 和 FLTK 写的 VNC 远程桌面客户端，Windows x64 一个安装包搞定，装完就能连。**
+TuPigVNC 是一个 **Windows x64 远程桌面客户端**，基于 [TigerVNC](https://github.com/TigerVNC/tigervnc) 1.16
+的 RFB 协议代码改造而来。它能连任何标准 VNC 服务器，包括：
 
-它基于 [TigerVNC](https://github.com/TigerVNC/tigervnc) 1.16 代码库做了彻底的品牌化与现代化改造——不是简单改个名字的 fork，而是删掉了全部 59,903 行 Java 代码、重构目录结构、重做界面并补齐中文文档后的独立项目。界面走 Material 3 极简风，全中文，静态链接单文件分发，不依赖任何外部 DLL。
+- Windows 上常见的第三方 VNC 服务端（RealVNC、TightVNC、UltraVNC 等）
+- macOS 系统自带的「屏幕共享」
+- Linux 上的 TigerVNC / x11vnc / w0vncserver
 
-> 项目主页：<https://github.com/TuPig/TuPigVNC>
-> 当前版本：**0.0.2**（语义化版本，版本号统一在 `CMakeLists.txt` 的 `VERSION` 维护）
+程序分两块：
 
----
+| 部分 | 用什么写的 | 干什么 |
+| :--- | :--- | :--- |
+| 原生核心 `TuPigVNCCore.dll` | C++20 | 跑 RFB 协议、收帧、发鼠标键盘，事件循环全在这儿 |
+| 前端 `TuPigVNC.exe` | C# / WPF（.NET 11） | 界面、连接历史、剪贴板、文件传输、更新这些活 |
 
-## 功能特性
+核心通过一层纯 C 接口（`VncAbi.h`）暴露给前端，前端用 P/Invoke 调它。两边分开的好处是协议层能独立编、独立演进，前端换界面不用碰协议。
 
-### 🎨 界面与交互
+> 顺手说一句：仓库里还带着被控端 `TuPigVNCServer.exe`（我们自己写的 VNC 服务端），
+> 用于「本机共享」和「给别人装」两种场景。你自己连别人的机器，不用管它。
 
-| 特性 | 说明 |
-| :--- | :--- |
-| **Material 3 极简单页** | 单窗口、无侧栏、无标签页；顶部连接区 + 2×2 功能入口（连接历史 / 选项设置 / 自动更新 / 关于），点入口在下方**原地展开面板**，不弹窗、不跳页 |
-| **选项设置** | 6 个分类（压缩 / 安全 / 输入 / 键盘 / 显示 / 杂项），直接读写全局参数，改完即生效 |
-| **Apple 风格字体** | 优先 `SF Pro` / `PingFang SC`，回退 `Microsoft YaHei`，中文排版清爽 |
-| **远程桌面自适应缩放** | Fit-to-window：服务器分辨率不变，画面按窗口缩放并居中，拖动窗口即时重算 |
-| **Lucide 图标集** | 菜单与按钮统一使用 Lucide 线性图标（ISC 许可），风格一致 |
-| **完整中文本地化** | 931 条界面字符串、文档与 man 手册页全部翻译为简体中文 |
-
-### 🔗 连接与使用
-
-| 特性 | 说明 |
-| :--- | :--- |
-| **连接历史** | 存于 `User/history.json`，最多 250 台，超出后按**使用次数最少**自动淘汰，支持旧数据迁移 |
-| **网络状态浮层** | 远程桌面右下角常驻，显示下行带宽 / 帧率 / 像素率 / 26 根迷你柱状图 / 当前编码 / 会话时长，每 500ms 刷新一次 |
-| **脏矩形渲染** | 核心报告帧更新的脏矩形，界面只拷贝变化区域；4K 静态画面几乎零拷贝，只有鼠标移动等小幅变化才搬几 KB |
-| **剪贴板互通** | 双向同步文本剪贴板，可分别开关收发；用内容哈希 + 时间窗双闸门防回环，延迟写剪贴板的程序也不会形成 A→B 死循环 |
-| **多显示器全屏** | 支持当前屏、全部屏、指定屏等多种全屏模式 |
-| **键盘与输入** | 修饰键释放、全屏时发送系统键、鼠标中键模拟、触摸手势缩放 |
-| **音频播放** | 通过 `ENABLE_AUDIO` 播放服务器端音频（Windows 使用 `waveOut`） |
-| **H.264 编码** | 通过 `ENABLE_H264` 启用 H.264 RFB 编码，带宽紧张时更流畅 |
-| **RSA-AES 安全** | 通过 `ENABLE_NETTLE` 支持 RSA-AES 安全类型 |
-
-### 🛠 工程化
-
-| 特性 | 说明 |
-| :--- | :--- |
-| **滚动日志** | 写入 `安装目录/logs/年月日时分秒.log`，跨日或单文件超过 **20 MB** 自动切分 |
-| **配置统一落盘** | 默认存 `安装目录/User`；该目录不可写时回退 `%LOCALAPPDATA%\TuPigVNC` |
-| **自动更新** | 后台查询 GitHub Releases，展示版本对比与更新说明；下载后 SHA-256 校验 → `/VERYSILENT` 静默安装 → 自动重启，一键全自动 |
-| **静态单文件** | Windows x64 单文件安装包，无 DLL 依赖，免装运行库 |
-| **编译优化** | Release 启用 LTO（`/GL` + `/LTCG`），可选 AVX2 指令集 |
-| **现代构建** | CMake ≥ 3.21 + C++20，遵循 Modern CMake 目录布局 |
-| **CI 与安全** | GitHub Actions 自动构建发版、CodeQL 安全扫描、Dependabot 依赖更新 |
+当前版本 **1.1.90**。版本号唯一来源是 `CMakeLists.txt` 里的 `set(VERSION ...)`，其它地方都引用它。
 
 ---
 
-## 界面预览
+## 主要功能
 
-> 截图待补充；后续截图放在 `doc/` 下，并在补齐文件后添加图片链接。
+### 连接与协议
+
+| 功能 | 说明 |
+| :--- | :--- |
+| **标准 RFB 客户端** | Tight / ZRLE / Hextile / Raw / JPEG 编码；协商成功就用，不支持自动跳过 |
+| **H.264 编码** | 编译时开启（`ENABLE_H264=ON`），带宽紧张时更流畅 |
+| **RSA-AES 安全类型** | 走 nettle 实现，支持 DH(30) 认证——macOS 屏幕共享只给这一种 |
+| **SSH 隧道（`-via`）** | 经 SSH 网关建本地端口转发，用系统自带 OpenSSH；密钥认证，不允许交互式密码 |
+| **监听模式（`-listen`）** | 本机等着别人反向连进来，适合被远程协助 |
+| **连接历史** | 最多 250 条，超出后淘汰「用得最少、最久没连」的；支持搜索、改名、删除、分页 |
+| **凭据加密保存** | 用 Windows DPAPI 按当前用户加密后才落盘，勾「记住密码」才写；换用户或拷到别的机器读不出来 |
+| **指纹核对** | 首次连一台机器会显示服务器指纹，要你确认过才继续，防中间人 |
+| **断线自动重连** | 只重试网络类错误（超时、连接中断）；认证失败、协议不匹配这类重连也没用，直接报出来 |
+
+### 画面与性能
+
+| 功能 | 说明 |
+| :--- | :--- |
+| **适应窗口缩放** | 服务器分辨率不动，画面按窗口缩放居中，拖窗口即时重算；也能切「原始大小」 |
+| **脏矩形渲染** | 只搬变化的那几块区域，4K 静态画面几乎零拷贝 |
+| **性能浮层** | 帧率、带宽、Fence 往返、帧间隔、丢帧数、分辨率、累计流量、剪贴板状态，外加带宽趋势和帧间隔小图 |
+| **全屏** | 可选当前显示器全屏、全部显示器全屏（设置页里配）；「选定显示器全屏」还没接通，选了会按当前显示器处理并提示 |
+| **远程光标** | 服务器端光标形状同步到本机，不用猜在哪 |
+| **录制与回放** | 会话窗口点「录制」录成 `.tvnc` 文件（画面 + 鼠标 + 键盘 + 时间轴）；回放入口目前在隐藏的共享页里 |
+
+### 剪贴板与文件
+
+| 功能 | 说明 |
+| :--- | :--- |
+| **文本剪贴板双向同步** | 收发可分别开关；用内容指纹 + 时间窗防回环，不会 A→B→A 来回死循环 |
+| **图片与 RTF 剪贴板** | 支持多格式图片和富文本，macOS 的 Apple 私有通道专门处理过 |
+| **Apple 私有通道** | macOS 屏幕共享不认标准剪贴板消息、收到 TigerVNC 扩展消息会直接断连，所以单走私有 pasteboard 通道；2 秒没响应自动降级回标准路径，绝不断连 |
+| **SFTP 传文件** | 走 SSH 的 sftp，单个文件上传 / 下载，带主机指纹校验 |
+| **手动补发剪贴板** | 会话窗口不在前台时复制的内容，点「发送剪贴板」补发过去 |
+
+### 被控与部署
+
+> ⚠️ **这一段目前在界面上是隐藏的。** 功能（被控端、远程部署、绿色版）的代码都在，
+> 但主窗口左侧的「本机共享」入口已按需求收起（`NavShare` 设为 `Collapsed`）。
+> 下面是这些功能本身的能力说明，恢复入口后即可使用。
+
+| 功能 | 说明 |
+| :--- | :--- |
+| **本机共享** | 一键跑起随包分发的被控端，别人用任意 VNC 客户端就能连你这台；可设密码、端口、只读 |
+| **远程部署被控端** | 填对方 IP 和管理员账号，程序自动探测系统、把被控端装过去并发起连接 |
+| **绿色版导出** | 把被控端打成免安装包，U 盘带走双击就能用 |
+
+### 使用体验
+
+| 功能 | 说明 |
+| :--- | :--- |
+| **三栏工作台界面** | 左侧导航（最近连接 / 全部记录 / 设置 / 关于），中间记录列表，右侧详情；暗色主题，全中文 |
+| **命令行参数** | 支持 `主机:显示号`、`主机::端口`、`.tigervnc` 配置文件，`-h` 看全部 |
+| **自动更新** | 检查 GitHub Releases → 国内镜像加速下载（失败回退直连）→ SHA-256 校验 → 静默安装 → 自动重启；任一步不通过就不装 |
+| **单文件安装包** | 自包含 .NET 运行时，目标机器不用装任何东西；静态 CRT，不依赖 VC++ 运行库 |
 
 ---
 
 ## 快速开始
 
-### 1. 下载安装包
+### 1. 下载安装
 
-前往 [**GitHub Releases**](https://github.com/TuPig/TuPigVNC/releases) 下载最新的 `TuPigVNC_x64.exe`。
+去 [**GitHub Releases**](https://github.com/TuPig/TuPigVNC/releases) 下最新的 `TuPigVNC_x64.exe`，双击按向导装。
 
-> 主程序与安装器均为 **64 位 PE**，**不支持 32 位系统**。
+> 装的时候可以勾选要不要一起装被控端（TuPigVNCServer）。只连别人机器的话不勾。
+>
+> ⚠️ **别用 v1.1.45 ~ v1.1.65 的包**——那几个版本装完启动不了（会弹一个假的「缺少 .NET Desktop Runtime」提示）。从 v1.1.67 起正常，现在直接用最新版就行。
 
-### 2. 运行安装
+### 2. 连一台机器
 
-双击安装包，按向导完成安装。安装程序会自动关闭并重启正在运行的旧实例，无需手动退出。
+1. 开始菜单启动 **TuPigVNC**；
+2. 主机地址填 `192.168.1.100`，端口留空按 `5900`；要连显示号 1 就填 `5901`，或者地址写 `host:1`；
+3. 点「连接」，需要密码的会弹窗要密码。
 
-### 3. 连接远程桌面
+第一次连某台机器会让你核对指纹，确认没问题再勾「我已核对」继续。
 
-1. 从开始菜单启动 **TuPigVNC**；
-2. 在地址栏输入 `主机地址:端口`，例如 `192.168.1.100:5900`（VNC 默认端口 `5900`）；
-3. 回车或点「连接」，按提示输入密码即可。
+### 3. 连上以后
 
-> 💡 需要「监听模式」接收连接时，使用开始菜单里的 **监听模式 TuPigVNC**（等价于 `-listen` 参数）。
+会话窗口顶部一排按钮：**原始大小 / 全屏 / 性能 / 录制 / 传文件 / 发送剪贴板 / 断开**。
+画面右上角有个性能浮层，默认收起成一行，点一下展开看全部指标（全屏时也能看）。
 
-### 4. 更新
+---
 
-程序内「检查更新」会访问 GitHub Releases 获取最新版本，下载后做 SHA-256 校验，校验通过即静默安装并自动重启，全程点一下就够。
+## 命令行用法
+
+```text
+TuPigVNC.exe [参数] [主机][:显示号]
+TuPigVNC.exe [参数] [主机][::端口]
+TuPigVNC.exe [参数] -listen [端口]
+TuPigVNC.exe [参数] [.tigervnc 配置文件]
+```
+
+| 参数 | 作用 |
+| :--- | :--- |
+| `-listen [端口]` | 监听模式等别人连进来，默认端口 5500 |
+| `-via <网关>` | 经 SSH 网关建隧道，需要 OpenSSH 和配好的密钥 |
+| `-h` / `--help` | 帮助 |
+| `-v` / `--version` | 版本号 |
+
+两种端口写法别搞混：`host:1` 是**显示号**（端口 = 5900 + 1），`host::5901` 是**直接指定端口**。
+
+本版不支持用命令行覆盖原生配置项，其它设置请在界面里改——遇到不认识的参数会直接报错，不会静默忽略。
 
 ---
 
 ## 从源码构建
 
-以下命令在仓库根目录执行，原生构建产物建议放在 `logs/cache/build/native`；[CI 配置](.github/workflows/msvc.yml) 使用 `logs/cache/build/ci-native`。构建目录内的 `release` 等原生子布局不变。
+### 前置条件
 
-### 环境要求
-
-| 依赖 | 版本 |
+| 需要什么 | 说明 |
 | :--- | :--- |
-| Visual Studio | 2022（含 C++ 桌面开发工作负载） |
-| CMake | ≥ 3.21 |
-| vcpkg | 最新 |
-| Inno Setup | 7（x64 版；仅构建安装包时需要） |
+| **Visual Studio 2022 / 2026** | 必须装「使用 C++ 的桌面开发」工作负载（MSVC x64 编译器 + Windows SDK）。**这个不在仓库里，必须自己装** |
+| 其它工具链 | CMake、.NET SDK、Inno Setup、离线 NuGet 包、vcpkg 静态库——**全在 `third_party/` 里，仓库自带** |
 
-### 1. 安装 vcpkg 依赖
+也就是说，机器上只要有 VS 的 C++ 工作负载，clone 下来就能编，不用再装任何东西。
 
-在源码根目录执行（本文假设 vcpkg 位于 `C:\vcpkg`）：
+### 一键构建
+
+仓库根目录执行：
 
 ```bat
-vcpkg install --triplet x64-windows-static ^
-  zlib libjpeg-turbo pixman nettle
+build.cmd
 ```
 
-### 2. 配置与编译
+产物：
+
+| 路径 | 内容 |
+| :--- | :--- |
+| `logs/cache/build/native/` | 原生构建树（`TuPigVNCCore.dll` 等） |
+| `logs/cache/build/publish/` | 自包含发布目录，`bin\TuPigVNC.exe` 双击就能跑 |
+
+参数：
+
+| 参数 | 作用 |
+| :--- | :--- |
+| `-Installer` | 额外打 Inno Setup 安装包，输出 `logs/cache/build/native/release/TuPigVNC_x64.exe` |
+| `-Clean` | 先清空 `logs/cache/build/` 再编 |
+
+`build.cmd` 只是个参数解析壳（纯 ASCII，因为 cmd 按 GBK 读文件，中文注释会被当成命令执行）。真正的逻辑在 `src/build/build.cs`——.NET 10+ 的文件级 C# 脚本，用仓库自带的 `third_party/dotnet` 跑，不需要项目文件。
+
+### 上游 CMake 配方（可选）
+
+想自己控制构建目录的话，直接调 CMake 也行：
 
 ```bat
-set VCPKG_ROOT=C:\vcpkg
-set PATH=%VCPKG_ROOT%\installed\x64-windows-static\bin;%PATH%
+set VCPKG_ROOT=%CD%\third_party\vcpkg
 
-cmake ^
-  -A x64 ^
+cmake -S . -B logs/cache/build/native -A x64 ^
   -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%/scripts/buildsystems/vcpkg.cmake ^
   -DVCPKG_TARGET_TRIPLET=x64-windows-static ^
   -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded ^
-  -DENABLE_H264=ON ^
-  -DENABLE_AUDIO=ON ^
-  -DENABLE_GNUTLS=OFF ^
-  -DENABLE_NETTLE=ON ^
-  -DBUILD_VIEWER=ON ^
-  -S . -B logs/cache/build/native
+  -DENABLE_H264=ON -DENABLE_AUDIO=ON -DENABLE_GNUTLS=OFF -DENABLE_NETTLE=ON
 
 cmake --build logs/cache/build/native --config Release
 ```
 
-> `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` 表示静态 CRT。务必搭配 CMake ≥ 3.21，否则 `CMP0091` 仍为 `OLD`，该变量会被忽略并导致 `LNK2038` 链接错误。
+`CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` 是静态 CRT（`/MT`），必须配 CMake ≥ 3.21，更早的版本会忽略这个变量，最后报 `LNK2038`。
 
-### 3. 构建安装包（可选）
-
-先安装 [Inno Setup 7](https://jrsoftware.org/isinfo.php)（x64 版），然后：
-
-```bat
-cmake --build logs/cache/build/native --config Release --target installer
-```
-
-生成的安装包位于 `logs\cache\build\native\release\` 目录，文件名为 `TuPigVNC_x64.exe`。
-
-> 更详细的各平台构建说明见 [`doc/build/BUILDING.txt`](doc/build/BUILDING.txt)。
+> 各平台更细的说明见 [`doc/build/BUILDING.txt`](doc/build/BUILDING.txt)，架构与发布布局见 [`doc/ARCHITECTURE.md`](doc/ARCHITECTURE.md)。
 
 ---
 
@@ -178,95 +226,90 @@ cmake --build logs/cache/build/native --config Release --target installer
 ```text
 TuPigVNC/
 ├── src/
-│   ├── common/        # 公共静态库：core / network / rfb / rdr
-│   ├── platform/      # 平台相关代码：windows / unix
-│   ├── vncviewer/     # 查看器复用的音频、手势、快捷键、parameters.h
-│   ├── contrib/       # 第三方兼容层（MSVC 兼容头等）
-│   ├── ui/            # WPF 前端与原生核心桥接
-│   ├── assets/        # 品牌图标、UI 图标与安全状态图
-│   └── build/         # 构建配置：CMake 模块、config.h.in、打包脚本
-├── doc/               # 文档索引、构建指南、历史记录与分类报告
-├── third_party/              # 纳入版本控制的离线依赖与工具（零配置构建）
-└── logs/              # 不入库：日志与可重建缓存（logs/cache/<依赖名>/）
+│   ├── common/          # 公共库：rfb 协议、core 基础设施、rdr
+│   ├── platform/        # 平台相关：windows / unix
+│   ├── vncviewer/       # 被核心复用的音频、手势、快捷键
+│   ├── contrib/         # 第三方兼容层
+│   ├── ui/
+│   │   ├── TuPigVNCCore/    # 原生核心：VncSession（会话+事件循环）、VncAbi（C 接口）
+│   │   └── TuPigVNCWpf/     # WPF 前端：主窗口、会话窗口、Services 业务逻辑
+│   ├── assets/          # 品牌图标、界面图标、安全状态图
+│   └── build/           # build.cs 构建脚本 + 安装包配置
+├── doc/                 # 架构、铁律、构建指南、更新日志
+├── third_party/         # 入库的离线工具链（cmake / dotnet / innosetup / nuget / vcpkg）
+└── logs/                # 不入库：构建缓存（logs/cache/<依赖名>/）与运行日志
 ```
 
-> 根目录的四个可见目录是 `src/`、`doc/`、`third_party/`、`logs/`；文档分类见 [文档索引](doc/README.md)。贡献与安全说明放在 `.github/`。旧 `log/`、`TODO.md` 已本地归档，不再作为仓库入口。
->
-> `User/` 与 `logs/` 是程序**运行时在安装目录下自动创建**的，源码仓库里没有它们。
+约定：**依赖进 `third_party/` 并入库，缓存进 `logs/cache/` 不入库**。判据是「丢了能不能从别处重新弄出来」——能重建的算缓存，不能的算依赖。
 
 ---
 
-## 配置与常见问题
+## 数据与日志
 
-### 配置文件放在哪？
+程序的数据都放在安装目录下，安装目录不可写（比如装在 `Program Files` 又没权限）才回退到 `%LOCALAPPDATA%\TuPigVNC`。
 
-默认写在**安装目录的 `User` 文件夹**。如果安装目录不可写（例如装在 `Program Files` 且无权限），会自动回退到 `%LOCALAPPDATA%\TuPigVNC`。
-
-| 文件 | 用途 |
+| 位置 | 内容 |
 | :--- | :--- |
-| `User/history.json` | 连接历史（最多 250 台，按使用次数淘汰） |
-| `User/` 目录 | 配置与状态数据根目录，由程序启动时自动创建 |
+| `User\history.json` | 连接历史（最多 250 条） |
+| `User\` | 配置、加密后的凭据 |
+| `logs\TuPigVNC-yyyyMMdd.log` | 运行日志，按天一个文件，只留最近 14 天 |
+| `logs\install.log` | 静默安装的记录 |
+| `logs\crash-*.log` | 崩溃记录，只写本地、从不自动上传；要反馈问题时点「准备反馈摘要」才生成脱敏版 |
 
-> Windows 上查看器的连接参数同时会写入注册表 `HKEY_CURRENT_USER\Software\TuPigVNC\vncviewer`。
+`User\` 和 `logs\` 默认保留：图形界面卸载时会问一句「是否同时删除用户数据和日志」，默认答「否」。静默卸载（`/SILENT`）不弹框，一律保留。绿色版则全部跟着 exe 目录走，整个文件夹搬走历史也一起搬。
 
-### 日志在哪里？
+排查问题时，把对应那天的 `TuPigVNC-*.log` 贴进 issue 就很有用。
 
-日志写入 **`安装目录/logs/年月日时分秒.log`**。跨日或单个文件超过 20 MB 时自动切换新文件，不会无限膨胀。
+---
 
-> 排查连接问题时，把对应时间点的日志文件发到 issue 里会很有帮助。
+## 常见问题
 
-### 为什么只有 64 位？
+**要装 .NET 运行时吗？**
+不用。发布版是自包含的，.NET 运行时已经打包在里面；静态 CRT，也不依赖 VC++ 运行库。
 
-项目已彻底移除 32 位目标与 Java 客户端，构建、CI 与安装包均只面向 **Windows x64**（Linux / macOS 可编译源码，但非主要分发目标）。
+**只有 64 位吗？**
+是。32 位目标已彻底移除，CMake 里检测到非 64 位会直接报错。Linux / macOS 理论上能编核心，但不是分发目标，也没在 CI 里验证。
 
-### 需要装 VC++ 运行库吗？
+**连 macOS 的屏幕共享，剪贴板是好的吗？**
+是，走专门的 Apple 私有通道。如果通道没协商成功，2 秒后自动降级回标准路径并提示「已降级」，不会断连。
 
-不需要。发布版采用**静态 CRT** 链接，安装包为单文件，目标机器无需额外安装任何运行库。
+**自动更新卡住了？**
+更新走 GitHub Releases，先试国内镜像，失败回退直连。网络实在不行就手动下最新安装包覆盖装——安装器会先关掉正在运行的旧实例，`User` 里的数据保留。
 
-### 自动更新卡住了怎么办？
+**为什么 WinUI 3 不用，用 WPF？**
+开发机上 WinUI 3 的渲染管线是坏的，只能软件渲染；WPF 在同环境正常。
 
-自动更新走 GitHub Releases。若网络无法直连 GitHub，可手动下载最新 `TuPigVNC_x64.exe` 覆盖安装。安装程序会保留 `User` 之外的程序文件，并自动处理正在运行的实例。
-
-### 「监听模式」是干什么的？
-
-监听模式（`vncviewer -listen`）让本机作为服务端等待他人连接，适合需要被远程协助的场景。
+**日志里那个 `Fence` 是什么？**
+RFB 协议里用来测一次往返延迟的机制，浮层上的「Fence」就是它量出来的毫秒数。
 
 ---
 
 ## 许可证
 
-TuPigVNC 依据 **GNU 通用公共许可证第 3 版（GPL-3.0）** 发布，完整条款见 [LICENCE.TXT](LICENCE.TXT)。
+TuPigVNC 按 **GNU 通用公共许可证第 3 版（GPL-3.0）** 发布，完整条款见 [LICENCE.TXT](LICENCE.TXT)。
 
-提交代码即表示同意以同一许可证发布你的贡献。
-
-本项目基于 TigerVNC 上游代码与众多贡献者的成果（上游为 GPL-2.0-or-later，与本项目升到 GPL-3.0 兼容），完整版权声明见 [LICENCE.TXT](LICENCE.TXT) 及各源文件头部。
+上游 TigerVNC 是 GPL-2.0-or-later，与本项目的 GPL-3.0 兼容，版权声明见 [LICENCE.TXT](LICENCE.TXT) 和各源文件头部。提交代码即表示同意以同一许可证发布。
 
 ---
 
-## 贡献指南
+## 贡献
 
-欢迎参与！动手前请先看 [CONTRIBUTING.md](.github/CONTRIBUTING.md)：
+动手前先看 [CONTRIBUTING.md](.github/CONTRIBUTING.md)：
 
-1. 先在 [Issues](https://github.com/TuPig/TuPigVNC/issues) 搜索是否已有相同问题；
-2. Fork 仓库，从 `main` 拉特性分支：`git checkout -b feat/your-feature`；
-3. 按代码规范（2 空格缩进、C++20、中文注释）编写，并补充测试；
-4. 提交 Pull Request。
+1. 先在 [Issues](https://github.com/TuPig/TuPigVNC/issues) 里搜一下，别重复提；
+2. Fork，从 `main` 拉分支：`git checkout -b feat/your-feature`；
+3. 按规范写（2 空格缩进、C++20、中文注释），改完跑 `build.cmd` 确认能编；
+4. 提 Pull Request。
 
-**提交信息格式**（中文）：
+提交信息用中文，格式 `type: 简短说明`，`type` 取 `feat` / `fix` / `docs` / `style` / `refactor` / `perf` / `test` / `build` / `ci` / `chore`。
 
-```text
-type: 简短说明
-```
-
-`type` 取值：`feat`、`fix`、`docs`、`style`、`refactor`、`perf`、`test`、`build`、`ci`、`chore`。
-
-> 发现安全漏洞请**不要**公开提 issue，按 [SECURITY.md](.github/SECURITY.md) 的说明私下报告。
+安全漏洞**不要**公开提 issue，按 [SECURITY.md](.github/SECURITY.md) 私下报告。
 
 ---
 
 <div align="center">
 
-**TuPigVNC** · 用 C++ 写的远程桌面，干净、直接、够用。
+**TuPigVNC** · 连上就行，别的少折腾。
 
 [项目主页](https://github.com/TuPig/TuPigVNC) · [问题反馈](https://github.com/TuPig/TuPigVNC/issues) · [版本发布](https://github.com/TuPig/TuPigVNC/releases) · [更新日志](doc/CHANGELOG.md)
 
