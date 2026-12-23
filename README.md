@@ -53,7 +53,7 @@ TuPigVNC 是一个 **Windows x64 远程桌面客户端**，基于 [TigerVNC](htt
 > 顺手说一句：仓库里还带着被控端 `TuPigVNCServer.exe`（我们自己写的 VNC 服务端），
 > 用于「本机共享」和「给别人装」两种场景。你自己连别人的机器，不用管它。
 
-当前版本 **1.1.90**。版本号唯一来源是 `CMakeLists.txt` 里的 `set(VERSION ...)`，其它地方都引用它。
+版本号看页面顶部的 **最新版本** 徽章（自动同步 Releases）。源码里唯一来源是 `CMakeLists.txt` 的 `set(VERSION ...)`，其它地方都引用它。
 
 ---
 
