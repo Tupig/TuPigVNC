@@ -241,7 +241,13 @@
                         <StackPanel DockPanel.Dock="Bottom">
                             <Button x:Name="LoadButton" Style="{StaticResource NavToolButton}" Click="LoadConfig_Click"/>
                             <Button x:Name="SaveButton" Style="{StaticResource NavToolButton}" Click="SaveAs_Click"/>
-                            <RadioButton x:Name="NavShare" GroupName="Navigation" Tag="share" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
+                            <!--
+                              本机共享入口暂时隐藏（猪哥 2026-12-23）：被控端
+                              功能还在（SharePage 与后端代码都保留），只是
+                              入口不露出。用 Collapsed 而不是删除元素——
+                              恢复时改回 Visibility 即可，不用重写接线。
+                            -->
+                            <RadioButton x:Name="NavShare" GroupName="Navigation" Tag="share" Style="{StaticResource NavButton}" Checked="Navigation_Checked" Visibility="Collapsed"/>
                             <RadioButton x:Name="NavSettings" GroupName="Navigation" Tag="settings" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
                             <RadioButton x:Name="NavAbout" GroupName="Navigation" Tag="about" Style="{StaticResource NavButton}" Checked="Navigation_Checked"/>
                         </StackPanel>
