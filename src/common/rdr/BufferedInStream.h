@@ -52,11 +52,19 @@ namespace rdr {
     size_t offset;
     uint8_t* start;
 
-    struct timeval lastSizeCheck;
-    size_t peakUsage;
-
   protected:
     BufferedInStream();
+
+    /// 上次检查缓冲区大小的时刻（缩容判定用，秒级）。
+    ///
+    /// 为什么改成 protected：缩容分支有一个「距上次检查超过 5 秒」的
+    /// 条件，测试要稳定地命中它就必须能**拨动这个时钟**——等真实时间
+    /// 5 秒既慢又不稳（机器负载一变就飘）。
+    /// 派生类（测试替身）可以直接把它设成过去的时间。
+    struct timeval lastSizeCheck;
+
+    /// 缓冲区历史峰值用量（缩容判据之一：峰值不到当前大小的一半才缩）。
+    size_t peakUsage;
   };
 
 } // end of namespace rdr
