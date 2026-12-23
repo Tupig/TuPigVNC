@@ -47,6 +47,23 @@
 
 namespace network {
 
+/// 把 size_t 长度安全窄化为 socklen_t（32 位）。
+///
+/// 契约：对所有 ≤ socklen_t 最大值的长度，返回值必须**逐位相等**；
+/// 对超出该范围的长度，必须抛异常，绝不返回被截断的值。
+///
+/// 不变量（可判定）：返回值转回 size_t 后必须与入参完全相等；
+/// 若抛出异常，则入参本就超出 socklen_t 范围。
+///
+/// 为什么公开（而不是留在 .cxx 里当 static）：宽度窄化这类错误
+/// **静默截断**，编译器不报错、运行时也不炸——只有把它变成可测的
+/// 公开函数，才能用属性测试穷举「漏掉检查」这类错误。
+/// 这与 socketHandleToInt（Socket.h）是同一思路。
+///
+/// 参数用 size_t 而非 socklen_t：调用点传的都是 ai_addrlen（size_t）。
+socklen_t toSockLen(size_t len);
+
+
   /* 隧道支持。 */
   int findFreeTcpPort (void);
 

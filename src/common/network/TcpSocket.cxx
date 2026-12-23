@@ -87,7 +87,7 @@ static core::LogWriter vlog("TcpSocket");
 /// 函数的参数是 socklen_t（32 位）。地址结构的长度最多几百字节，实际
 /// 永远够得下，但直接窄化会让编译器报 C4267，也掩盖了「万一有别处
 /// 传了垃圾长度」的可能。显式转换 + 上限检查更诚实。
-static socklen_t toSockLen(size_t len)
+socklen_t network::toSockLen(size_t len)
 {
   if (len > static_cast<size_t>(std::numeric_limits<socklen_t>::max()))
     throw core::socket_error(
