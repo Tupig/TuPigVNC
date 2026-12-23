@@ -596,6 +596,21 @@ static class Program
         // 产品构建只编 TuPigVNCCore，不含任何测试目标。
         // Visual Studio 生成器是多配置的，必须显式 --config Release
         // （Ninja 生成器靠 CMAKE_BUILD_TYPE，VS 生成器不认那个变量）。
+        //
+        // ⚠️ 注意：**这里不编被控端 TuPigVNCServer**。
+        // 改了 src/platform/windows/ 下的代码后跑 build.cmd，被控端 exe
+        // 不会重编（实测踩过：exe 时间戳还是老的，改动没进二进制，
+        // 却以为「改了没生效」）。要单独编：
+        //
+        //   third_party\cmake\bin\cmake.exe --build logs\cache\build\native ^
+        //     --config Release --target TuPigVNCServer
+        //
+        // 为什么不在这里一起编：被控端 exe **不进 WPF 发布目录**
+        // （见 build.cs 里 installedSeparately 那段），它只由安装器提供；
+        // 而 installer 目标本来就 DEPENDS TuPigVNCServer
+        // （src/build/release/CMakeLists.txt），所以 build.cmd -Installer
+        // 出的安装包**一定**含最新被控端——正式发包走的就是这条，
+        // 不受影响。
         RunProcess(CmakeExe,
             ["--build", NativeBuildDir, "--config", "Release", "--target", "TuPigVNCCore", "--parallel"],
             "原生核心编译失败");
