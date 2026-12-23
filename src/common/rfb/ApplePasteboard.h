@@ -233,6 +233,37 @@ namespace rfb {
     /// flavour 列表里是否声明了任何一种受支持的图片 flavour。
     bool hasImageFlavour(const std::vector<uint8_t>& flavourData);
 
+    /// 只读探测：列出 flavour 包里声明的**全部** flavour 名字，
+    /// 并标出其中哪些是文件类（#47-A 的对端支持度实测）。
+    ///
+    /// <para><b>不变量</b>：本函数**只读**，不产生任何发往对端的消息，
+    /// 不请求正文——往 Apple 对端发 TigerVNC 扩展剪贴板消息会直接断连
+    /// （实测，logs/apple-raw-20261215.log），所以探针必须只读。</para>
+    ///
+    /// <para><b>为什么需要</b>：文件传输只有 Apple 私有 flavour 这条路
+    /// 可走（Mac 从不发 ClipboardCaps，不用扩展剪贴板协议），而
+    /// 文件类 flavour 的 UTI 组包**没有公开规范可抄**。先确认 Mac 的
+    /// promises 里**到底会不会列文件 flavour**，才知道这条路存不存在。
+    /// 探测结果写进日志，供排查与决策。</para>
+    ///
+    /// <para>flavourNames 出参：按出现顺序的 flavour 名（可空）。
+    /// hasFileFlavour 出参：是否含文件类 flavour。</para>
+    bool listFlavourNames(const std::vector<uint8_t>& flavourData,
+                          std::vector<std::string>* flavourNames,
+                          bool* hasFileFlavour);
+
+    /// 是否是「文件类」flavour 名（macOS 上承载文件内容的 UTI）。
+    ///
+    /// <para>候选名（macOS 公开惯例）：
+    ///   · \`com.apple.flatfile\` —— 带内容的 UTI（文件名+内容+MIME 打包）
+    ///   · \`public.file-url\`   —— 文件 URL 列表（**只有路径，没有内容**）
+    ///   · \`NSFilenamesPboardType\` —— 传统文件名列表（只有路径）
+    /// </para>
+    ///
+    /// <para>注意：后两个只有路径，跨机复制时远端路径在本地不存在，
+    /// 不能直接用——真正的内容通道只有 \`com.apple.flatfile\`。</para>
+    static bool IsFileFlavourName(const std::string& name);
+
     /// 内容指纹（不变量 I4 回环防护用）：返回一个稳定的 64 位散列。
     /// 只用于比较「是不是同一份内容」，不做安全用途。
     uint64_t fingerprint(const std::vector<uint8_t>& data);

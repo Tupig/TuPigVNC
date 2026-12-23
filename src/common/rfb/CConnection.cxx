@@ -894,6 +894,31 @@ void CConnection::applePasteboardFormats(const uint8_t* raw, int rawLen)
     return;
 
   const std::vector<uint8_t> data(raw, raw + rawLen);
+
+  /* #47-A 只读探测：把 promises 里声明的全部 flavour 名记进日志。
+     动机：文件传输只有 Apple 私有 flavour 这条路可走（Mac 从不发
+     ClipboardCaps、不用扩展剪贴板协议），而文件类 flavour 的 UTI
+     组包没有公开规范可抄——先确认 Mac **到底会不会列文件 flavour**，
+     才知道这条路存不存在。
+
+     不变量：本探测**只读**——不发任何消息、不请求正文。往 Apple 对端
+     发 TigerVNC 扩展剪贴板消息会直接断连（实测），探针必须无副作用。 */
+  {
+    std::vector<std::string> names;
+    bool hasFile = false;
+    applePasteboard::listFlavourNames(data, &names, &hasFile);
+    std::string joined;
+    for (size_t i = 0; i < names.size(); i++) {
+      if (i) joined += ", ";
+      joined += names[i];
+    }
+    vlog.info(_("Apple Pasteboard：promises 声明的格式：%s"),
+              joined.empty() ? "(空)" : joined.c_str());
+    vlog.info(_("Apple Pasteboard：%s"),
+              hasFile ? _("对端声明了文件类格式（文件传输有此可能）")
+                      : _("对端未声明文件类格式"));
+  }
+
   /* #38：只看「声明了哪些格式」，不看数据长度。promises 阶段数据段为空，
      用 extractUtf8Text 判断会把「声明了文本」误判成「没有文本」。 */
   /* #48：RTF 也算「有内容」——macOS 带格式的文本会同时声明

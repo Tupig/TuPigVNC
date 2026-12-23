@@ -509,6 +509,43 @@ bool rfb::applePasteboard::hasImageFlavour(const std::vector<uint8_t>& flavourDa
   });
 }
 
+bool rfb::applePasteboard::IsFileFlavourName(const std::string& name)
+{
+  /* 文件类 flavour（macOS 公开惯例）：
+     · com.apple.flatfile      —— 带内容的 UTI（文件名+内容+MIME 打包）
+     · public.file-url        —— 文件 URL 列表（只有路径）
+     · NSFilenamesPboardType  —— 传统文件名列表（只有路径）
+     后两个只有路径，跨机复制时远端路径在本地不存在，不能直接用——
+     真正的内容通道只有 com.apple.flatfile。 */
+  return name == "com.apple.flatfile" ||
+         name == "public.file-url" ||
+         name == "NSFilenamesPboardType";
+}
+
+bool rfb::applePasteboard::listFlavourNames(
+  const std::vector<uint8_t>& flavourData,
+  std::vector<std::string>* flavourNames,
+  bool* hasFileFlavour)
+{
+  if (flavourNames != nullptr)
+    flavourNames->clear();
+  if (hasFileFlavour != nullptr)
+    *hasFileFlavour = false;
+
+  /* 只读遍历：把每个 flavour 的名字记下来。walkFlavours 的 visit 返回
+     false 时继续遍历下一个，所以这里永远返回 false —— 不能提前停，
+     否则就只看到第一个 flavour。 */
+  walkFlavours(flavourData, [&](const std::string& name,
+                                const uint8_t* /*data*/, uint32_t /*len*/) {
+    if (flavourNames != nullptr)
+      flavourNames->push_back(name);
+    if (hasFileFlavour != nullptr && IsFileFlavourName(name))
+      *hasFileFlavour = true;
+    return false;   // 继续遍历
+  });
+  return true;
+}
+
 bool rfb::applePasteboard::hasRtfFlavour(const std::vector<uint8_t>& flavourData)
 {
   return walkFlavours(flavourData, [](const std::string& name,
