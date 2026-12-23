@@ -551,7 +551,7 @@ public partial class MainWindow : Window
         // TryParseConnectionAddress；历史/凭据存的地址串原样不动。
         if (!HistoryStore.TryParseConnectionAddress(server, out string host, out int port))
         {
-            ShowError("请输入有效地址，例如 192.168.1.20、host:1 或 [::1]::5900；端口范围为 1–65535。");
+            ShowError("请输入有效地址，例如 主机、主机:1 或 [::1]::5900；端口范围为 1–65535。");
             ServerInput.Focus();
             return;
         }
@@ -1334,7 +1334,7 @@ public partial class MainWindow : Window
         /* 不变量（可判定）：地址框与端口框显示的端口必须一致——
            地址带端口时端口框显示它；地址不带端口时端口框**必须为空**
            （空 = 5900）。残留旧值会让用户以为连的是那个端口，实际连的
-           是 5900——「端口没清理掉」就是这么来的（猪哥 2026-12-23 反馈：
+           是 5900——「端口没清理掉」就是这么来的（2026-12-23 反馈：
            把 host::5 删成 host::，端口框还留着 5）。
 
            例外：用户刚在端口框里手动填过值时，地址框的变化不覆盖它
@@ -1874,7 +1874,7 @@ public partial class MainWindow : Window
         // 记录页（recent/all）中间栏只有 3 条记录，高度远小于左导航/右详情。
         // 按 Max(navigation, content) 收窗口的话，中间栏 RecordsPage 会
         // 被主区第 3 行（*）拉到和导航一样高——分页器下面留一大块死白
-        // （老板截图 2026-12-10）。记录页改按「中间栏真实内容高度」收。
+        // （用户截图 2026-12-10）。记录页改按「中间栏真实内容高度」收。
         //
         // 关键：不能拿 RecordsPage.ActualHeight 当内容高——它在主区里被
         // 拉伸到「父容器分给它的全部高度」，窗口多高它就多高，拿它算
@@ -1889,7 +1889,7 @@ public partial class MainWindow : Window
             // 不扣右栏 176 会量得偏宽，记录名换行少一行、窗口收小后挤到列表。
             // DesiredSize 已含 Margin，不再手动加——之前重复加了
             // Top 15 + Bottom 4，窗口虚高 19 DIP，中栏/右栏底部空出一截
-            // （老板截图红框 2026-12-10）。
+            // （用户截图红框 2026-12-10）。
             double recordsHeight = Measure(RecordsPage, innerWidth - navWidth - inspectorWidth);
             pageContent = Math.Max(navigation, Math.Max(recordsHeight, content));
             // content 在记录页就是 Inspector 的测量高度；三个取最大，
@@ -1992,7 +1992,7 @@ public partial class MainWindow : Window
             double available = limit - chrome - AboutPage.Margin.Top - AboutPage.Margin.Bottom
                 - header - download - pager;
             // 封顶 220 DIP：可用空间再大，一页也只装这么多，剩下的翻页看。
-            // 不封顶的话 15 条更新说明 1 页全塞、窗口被撑满半屏（老板截图
+            // 不封顶的话 15 条更新说明 1 页全塞、窗口被撑满半屏（用户截图
             // 2026-12-10，实测关于页撑到 889 DIP）。
             return Math.Min(MaxReleaseNotesHeight, Math.Max(120, available));
         }
@@ -2336,12 +2336,12 @@ public partial class MainWindow : Window
         }
     }
 
-    /* 记录列表分页：按可用高度算每页几条，不用滚动条（老板明确不要）。
+    /* 记录列表分页：按可用高度算每页几条，不用滚动条（明确不要）。
        每页条数只在窗口尺寸变化时重算，翻页用缓存——避免渲染状态影响分页。 */
     private const double DefaultRecordItemHeight = 56;
     private const int MinHistoryPageSize = 3;
 
-    /* 中间栏一屏最多摆 3 条（老板 2026-12-10 拍板：上限 3，显示也 3），
+    /* 中间栏一屏最多摆 3 条（2026-12-10 定：上限 3，显示也 3），
        其余靠分页器收纳。
        为什么不干脆去掉高度计算：窗口被拉矮时 3 条也会撑出可视区，
        列表底边裁切、最后一条点不到。所以取「按高度算出来的值」和 3
@@ -2350,7 +2350,7 @@ public partial class MainWindow : Window
        所以上限=3 时每页恒为 3 条。 */
     private const int MaxHistoryPageSize = 3;
 
-    /* 「最近连接」页数据池上限（老板 2026-12-10：上限是 3，显示也最多 3——
+    /* 「最近连接」页数据池上限（2026-12-10 定：上限是 3，显示也最多 3——
        与 MaxHistoryPageSize 一致）。分页按 3 条一页，10 条历史里剩下的
        在「全部记录」页看。 */
     private const int MaxRecentEntries = 3;
@@ -2413,7 +2413,7 @@ public partial class MainWindow : Window
     /// 测试里窗口设多大都会被 QueueWindowFit 压回来，测不到上限那一段。
     ///
     /// 规则：能摆几条摆几条，但不超过 <see cref="MaxHistoryPageSize"/>
-    /// （老板要的「最多四个，其余收纳」），也不少于
+    /// （要求的「最多四个，其余收纳」），也不少于
     /// <see cref="MinHistoryPageSize"/>（再矮也得让用户翻得了页）。
     /// </summary>
     internal static int ComputeHistoryPageSize(double listHeight, double itemHeight)
@@ -3214,7 +3214,7 @@ public partial class MainWindow : Window
            且可点（Visible + IsEnabled=true）；下载完成/取消/失败/入队
            失败后立即不可见。按钮的 IsEnabled 变化不得被当作可见性的
            替代（历史上只改 IsEnabled，取消后按钮灰着但杵在界面上，
-           猪哥 2026-12-15 亲报）。状态真源是 _isUpdateDownloading，
+           2026-12-15 实测发现）。状态真源是 _isUpdateDownloading，
            可见性判定收敛在 CancelUpdateVisibility 属性，四处赋值不得
            绕过；此处是「下载开始 → 按钮出现」的唯一置位点。 */
         SetUpdateDownloadingState(true);
@@ -4118,7 +4118,7 @@ public partial class MainWindow : Window
 
                红点本体在**模板里**（NavButton 模板的 UpdateBadge 槽，
                Grid 绝对定位在按钮右上角），不在内容里——放内容里会压住
-               「更新与关于」的最后一个字（猪哥 2026-12-23 反馈）。
+               「更新与关于」的最后一个字（2026-12-23 反馈）。
 
                模板槽在**首次调用 SetLabel 时还没应用**（构造函数早于
                模板展开），所以这里不急着取——由 ShowUpdateBadge 在

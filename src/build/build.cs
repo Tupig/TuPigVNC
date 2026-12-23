@@ -995,7 +995,7 @@ static class Program
                 throw new BuildException($"deps.json runtime 段里 {coreLibFlat} 的声明必须是 runtime/{coreLibFlat}");
         }
 
-        // ⚠️ runtime 段的文件存在性验证（协助员 2026-12-20 建议）：
+        // ⚠️ runtime 段的文件存在性验证（2026-12-20 建议）：
         // native 段每条都验了「声明的文件真的在」，runtime 段原来没验——
         // 某个文件移动漏了，声明还在、文件缺失，要到用户装完启动才炸
         // （和 #60 同类症状：构建绿、装完崩）。三种前缀各自对应一个目录：

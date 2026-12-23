@@ -212,7 +212,7 @@ jobs:
         run: cmake --build logs/cache/build/ci-native --config Release
 
       - name: Setup .NET
-        # ⚠️ **不用 actions/setup-dotnet**（2026-12-21 猪哥拍板：「都用库里的」）。
+        # ⚠️ **不用 actions/setup-dotnet**（2026-12-21 定：都用库里的）。
         #
         # 原来这里联网装官方 .NET SDK，CI 和本地用的**不是同一份 SDK**：
         # · 本地：third_party\dotnet 固定在 11.0.100-rtm.26529.118
@@ -395,7 +395,7 @@ jobs:
           # 注册表防污染：安装会写 HKLM Uninstall\TuPigVNC_is1 的
           # InstallLocation 等值；若不还原，真实用户点更新时 Inno 读到被
           # 污染的 InstallLocation 就会把升级装去 CI 的临时目录（2026-12-19
-          # 猪哥 1.1.59→1.1.60 失败的根因之一）。安装前整体备份（reg export
+          # 1.1.59→1.1.60 失败的根因之一）。安装前整体备份（reg export
           # 比逐字段记录稳，不漏字段），装完在 finally 里先删安装写入的项、
           # 再恢复备份；原本不存在就只删——CI 机器本就不该留 TuPigVNC 注册信息。
           #
@@ -533,7 +533,7 @@ jobs:
             #
             # ⚠️ 还原必须**查退出码 + 复验**，不能只打一句「已还原」：
             #   · reg.exe import 失败时退出码非 0，但照样会打日志——
-            #     不查就是「假成功」（2026-12-20 协助员复核指出）。
+            #     不查就是「假成功」（2026-12-20 复核指出）。
             #   · 注释承诺「复验」就必须真跑 Test-Path + 值比对，
             #     否则判据只是写在注释里。
             # 还原失败时 job 本来就该红——CI 机器上残留注册项会污染后续

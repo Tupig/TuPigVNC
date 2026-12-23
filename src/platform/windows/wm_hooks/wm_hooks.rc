@@ -29,7 +29,7 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_UK
 // remains consistent on all systems.
 //
 // ⚠️ 统一用 src\assets\icons\tupigvnc.ico——产品里所有 exe/dll 共用同一张
-// 图标（2026-12-20 猪哥要求：所有 exe 必须统一图标）。
+// 图标（2026-12-20 要求：所有 exe 必须统一图标）。
 // 之前 wm_hooks.dll 完全没有图标资源，资源管理器里显示的是空白通用图标。
 IDI_ICON                ICON    DISCARDABLE     "../../../assets/icons/tupigvnc.ico"
 

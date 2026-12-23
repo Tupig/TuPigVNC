@@ -907,7 +907,7 @@ bool UpdateChecker::downloadAndInstall(const std::string& url,
   script += "if not exist \"" + exePath + "\" goto cleanup\r\n";
   script += "set \"_tupig_ok=1\"\r\n";
   /* 不变量（#56，可判定）：**更新装完后新程序必须可见**。
-     2026-12-21 实测踩到（猪哥：「自动安装之后没有自动重启」）：
+     2026-12-21 实测踩到（现象：「自动安装之后没有自动重启」）：
      脚本本身是 SW_HIDE 启动的（见下面 ShellExecuteExW 的 sei.nShow），
      而 `start "" "<exe>"` **会继承父进程的窗口显示状态** ——
      新程序进程确实起来了（实测两个 PID 都是脚本拉起的、父进程已退出），

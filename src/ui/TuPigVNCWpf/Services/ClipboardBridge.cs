@@ -69,7 +69,7 @@ internal sealed class ClipboardBridge : IDisposable
     /* 不变量（可判定，活 2）：本机剪贴板变化因「会话窗口不在前台」被跳过
        时，此标志必须被置位且到下次成功推送前保持置位；任何其它跳过原因
        （viewOnly/关发送/disposed）不得置位它。UI 用它提示「复制了但没发
-       过去」，静默丢弃=用户以为产品坏了（2026-12-14 猪哥实撞）。 */
+       过去」，静默丢弃=用户以为产品坏了（2026-12-14 实测撞到）。 */
     private bool _skippedPushWhileBlurred;
 
     /// <summary>失焦期间本机复制被跳过后置位；UI 读取并显示提示。
