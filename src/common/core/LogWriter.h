@@ -59,6 +59,15 @@ namespace core {
     void setLevel(int level);
     int getLevel(void) { return m_level; }
 
+    /*
+     * 取当前挂着的 logger（没挂就是 nullptr）。
+     *
+     * 为什么公开：属性测试要验证「一次失败的日志配置不得改变任何日志
+     * 写入器的目标与级别」——级别能从 getLevel() 看，目标只能从这里看。
+     * 只读访问器，不提供 setter。
+     */
+    Logger* getLog(void) { return m_log; }
+
     inline void write(int level, const char* format, ...)
       __attribute__((__format__ (__printf__, 3, 4)))
     {
@@ -89,6 +98,23 @@ namespace core {
     static LogWriter* getLogWriter(const char* name);
 
     static bool setLogParams(const char* params);
+
+    /*
+     * 只做「检查」不做「应用」。
+     *
+     * 供 LogParameter::setParam 用：先把整串配置里每一条都验证一遍
+     * （logger 名字存在、日志名字存在），全部通过后才真正应用。
+     *
+     * 为什么要有这个：老实现是一上来就 setLogParams("*::0") 把所有日志
+     * 写入器清空，再逐条应用；**中途任何一条失败就直接返回**，
+     * 于是「清空」已经生效、后面的配置却没应用上——整个日志系统被
+     * 静默关掉。实测踩到过：被控端 Release 分支写 "*:stderr:0"，
+     * 而 stderr logger 只在 Debug 分支注册 → 这行失败 → 被控端的
+     * 文件日志和事件日志全部哑掉（日志文件 0 字节）。
+     *
+     * 检查和应用的分离让「失败不留痕迹」成为可能。
+     */
+    static bool checkLogParams(const char* params);
 
   private:
     const char* m_name;

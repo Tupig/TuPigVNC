@@ -111,6 +111,18 @@ bool LogWriter::setLogParams(const char* params) {
   return false;
 }
 
+bool LogWriter::checkLogParams(const char* params) {
+  std::vector<std::string> parts;
+  parts = split(params, ':');
+  if (parts.size() != 3)
+    return false;
+  if (!parts[1].empty() && !Logger::getLogger(parts[1].c_str()))
+    return false;
+  if (parts[0] != "*" && !getLogWriter(parts[0].c_str()))
+    return false;
+  return true;
+}
+
 
 LogParameter::LogParameter()
   : StringListParameter("Log",
@@ -121,12 +133,43 @@ LogParameter::LogParameter()
 
 bool LogParameter::setParam(const char* v) {
   if (immutable) return true;
-  LogWriter::setLogParams("*::0");
   if (!StringListParameter::setParam(v))
     return false;
+
+  /*
+   * 先把整串配置全部验证一遍，通过了才应用。
+   *
+   * 不变量（与 src/common/core/LogWriter.h 的 checkLogParams 注释同口径）：
+   * **一次失败的日志配置不得改变任何日志写入器的目标与级别。**
+   *
+   * 老实现是一上来就 setLogParams("*::0") 把所有日志写入器清空，
+   * 再逐条 setLogParams 应用；中途任何一条失败就直接 return false，
+   * 于是「清空」已经生效、后面的配置却没应用上——整个日志系统被
+   * **静默关掉**，而且没有任何报错能说明「日志为什么没了」。
+   *
+   * 实测踩到过：被控端 Release 分支写 `*:stderr:0`，而 stderr logger
+   * 只在 Debug 分支注册 → 这行失败 → 被控端的文件日志和事件日志
+   * 全哑（TuPigVNCServer.log 是 0 字节）。
+   *
+   * 现在改成：先 checkLogParams 全过 → 才执行 setLogParams。
+   * 失败时保持原状态，调用方可以重试或换配置。
+   */
   for (const char* part : *this) {
     if (part[0] == '\0')
-        continue;
+      continue;
+    if (!LogWriter::checkLogParams(part)) {
+      fprintf(stderr, _("参数 %s：无效值“%s”"),
+              getName(), v);
+      fprintf(stderr, "\n");
+      return false;
+    }
+  }
+
+  // 全部验证通过，现在才真正应用：先关掉全部，再按配置逐条打开。
+  LogWriter::setLogParams("*::0");
+  for (const char* part : *this) {
+    if (part[0] == '\0')
+      continue;
     if (!LogWriter::setLogParams(part)) {
       fprintf(stderr, _("参数 %s：无效值“%s”"),
               getName(), v);
