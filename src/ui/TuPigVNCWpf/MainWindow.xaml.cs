@@ -4098,6 +4098,7 @@ public partial class MainWindow : Window
            找不到就说明模板被改过——这时不该崩，只是不显示红点，
            用户仍能从「更新与关于」页里看到版本信息。 */
         _updateBadge ??= NavAbout.Template?.FindName("UpdateBadge", NavAbout) as System.Windows.Shapes.Ellipse;
+        RunLog.Info($"[update] ShowUpdateBadge({show}): 模板槽={(_updateBadge is not null ? "找到" : "**没找到**")} template={NavAbout.Template?.ToString() ?? "null"}");
         if (_updateBadge is null) return;
         if (_updateBadge.Visibility != Visibility.Visible)
             AutomationProperties.SetName(_updateBadge, "有可用更新");
