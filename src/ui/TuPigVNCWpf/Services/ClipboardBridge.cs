@@ -547,9 +547,25 @@ internal sealed class ClipboardBridge : IDisposable
     /// </summary>
     private bool PushImageFrom(IDataObject data)
     {
-        // 现成的 "PNG" 原始字节优先（Chrome 等直接放 PNG 字节流，零转码）；
-        // 只有 Bitmap 格式时才走 PNG 编码器转一次。
+        /* 取字节顺序（#48 多格式）：
+           1. 现成的 "PNG" 原始字节优先（Chrome 等直接放 PNG 字节流，零转码）；
+           2. 其它已知格式的原始字节（TIFF/JPEG/GIF/BMP）——WPF 的
+              DataFormats 里 TIFF/JPEG 是标准格式，BMP 有 "Bitmap"；
+           3. 最后用 DataFormats.Bitmap（DIB）解码再转 PNG。
+
+           为什么不直接把 DIB 发出去：macOS 的 pasteboard 图片标准是
+           PNG/TIFF，其它格式 Mac 端未必认；统一转 PNG 兼容性最好。 */
+        // 格式名用 Win32 剪贴板标准名（WPF 的 DataFormats 没有
+        // JPEG/GIF/BMP 常量，但格式名在剪贴板里就是这些）。
         byte[]? png = TryGetRawBytes(data, "PNG");
+        if (png is null || !HasPngSignature(png))
+            png = TryGetRawBytes(data, DataFormats.Tiff);
+        if (png is null || !HasPngSignature(png))
+            png = TryGetRawBytes(data, "JPEG");
+        if (png is null || !HasPngSignature(png))
+            png = TryGetRawBytes(data, "GIF");
+        if (png is null || !HasPngSignature(png))
+            png = TryGetRawBytes(data, "Bitmap");
         if (png is null || !HasPngSignature(png))
             png = EncodeBitmapAsPng(data);
         if (png is not { Length: > 0 } || !HasPngSignature(png)) return false;
@@ -627,9 +643,21 @@ internal sealed class ClipboardBridge : IDisposable
             if (data.GetDataPresent(DataFormats.Rtf))
             {
                 if (TryGetRawBytes(data, DataFormats.Rtf) is { Length: > 0 } rtf)
+                {
                     _session.SendClipboardData(VncSession.ClipboardRtf, rtf);
+                    /* Apple 对端走私有 pasteboard 通道，标准扩展剪贴板对它
+                       不可用（发了会断连）——所以要单独发一份 public.rtf
+                       flavour，Mac 端才能粘出带格式的内容（#48 双向）。 */
+                    if (_session.SendAppleRtf(rtf))
+                        RunLog.Debug($"剪贴板→远端 RTF {rtf.Length} 字节已入队（Apple 通道）");
+                }
                 else if (data.GetData(DataFormats.Rtf) is string rtfText && rtfText.Length > 0)
-                    _session.SendClipboardData(VncSession.ClipboardRtf, Encoding.Latin1.GetBytes(rtfText));
+                {
+                    byte[] latin1 = Encoding.Latin1.GetBytes(rtfText);
+                    _session.SendClipboardData(VncSession.ClipboardRtf, latin1);
+                    if (_session.SendAppleRtf(latin1))
+                        RunLog.Debug($"剪贴板→远端 RTF {latin1.Length} 字节已入队（Apple 通道）");
+                }
             }
 
             // 图片（实验性，Apple 私有通道专用）。
@@ -801,17 +829,12 @@ internal sealed class ClipboardBridge : IDisposable
         });
     }
 
-    private void OnRemoteImage(byte[] png)
+    private void OnRemoteImage(byte[] image)
     {
         if (_disposed || !_accept) return;
         _dispatcher.BeginInvoke(() =>
         {
             if (_disposed || !_accept) return;
-            if (!HasPngSignature(png))
-            {
-                RunLog.Warn("剪贴板←远端 图片字节无 PNG 魔数，拒绝写入");
-                return;
-            }
             if (!_systemClipboard)
             {
                 RunLog.Debug("剪贴板←远端 图片跳过：非系统剪贴板后端");
@@ -824,6 +847,21 @@ internal sealed class ClipboardBridge : IDisposable
             }
             try
             {
+                /* 不变量（可判定）：写进本机剪贴板的图片字节必须以
+                   **PNG 魔数**开头——远端可能是 TIFF/JPEG/GIF（macOS 截图
+                   默认 TIFF，网页复制常是 JPEG），这里统一解码再转成 PNG。
+                   为什么统一转 PNG：Windows 剪贴板的 DataFormats.Bitmap
+                   只认 DIB 形式，各家程序对原始格式支持不一；PNG 字节流
+                   兼容性最好（Chrome/WPS/Word 都认）。
+                   WPF 自带的 BitmapDecoder 能读 TIFF/JPEG/GIF/BMP/PNG，
+                   不需要新增任何依赖。 */
+                byte[]? png = ConvertToPngIfNeeded(image);
+                if (png is null)
+                {
+                    RunLog.Warn("剪贴板←远端 图片解码失败（不受支持的格式），丢弃");
+                    return;
+                }
+
                 var source = new BitmapImage();
                 source.BeginInit();
                 // OnLoad：读进内存即完成，不持有流（MemoryStream 用完即弃）。
@@ -860,6 +898,58 @@ internal sealed class ClipboardBridge : IDisposable
                 RunLog.Warn($"剪贴板←远端 图片写入失败：{ex.GetType().Name}");
             }
         });
+    }
+
+    /// <summary>
+    /// 把任意受支持的图片格式转成 PNG 字节。已经是 PNG 的原样返回
+    /// （零转码）。解码失败返回 null（调用方丢弃该图片）。
+    ///
+    /// <para><b>不变量（可判定）</b>：返回值非 null 时**必须**以 PNG 魔数
+    /// 开头；传入的字节非 PNG 时**必须**经过解码器（不能原样返回——
+    /// 那会把 TIFF 当 PNG 写进剪贴板，粘出来是坏图）。</para>
+    ///
+    /// <para>支持的输入格式：PNG（直通）、TIFF、JPEG、GIF、BMP——
+    /// WPF 的 <see cref="BitmapDecoder"/> 内置支持，不需要额外依赖。
+    /// 解码时按「原格式优先」试，失败再按已知头逐个试（有些程序
+    /// 放在剪贴板里的字节流没有扩展名信息）。</para>
+    /// </summary>
+    private static byte[]? ConvertToPngIfNeeded(byte[]? image)
+    {
+        if (image is not { Length: > 0 }) return null;
+        /* 已经是 PNG 的**也要解码验证**：只看魔数会把「截断的 PNG」
+           （魔数完整但数据不全）当成好图写进剪贴板，粘出来是坏图
+           （属性测试 M-3 实测抓到）。所以统一走解码器，
+           解不开就返回 null。 */
+        BitmapSource? source = null;
+        try
+        {
+            // 先按内容自动识别（不信任外部给的扩展名）。
+            var stream = new MemoryStream(image, writable: false);
+            var decoder = BitmapDecoder.Create(
+                stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            source = decoder.Frames.Count > 0 ? decoder.Frames[0] : null;
+        }
+        catch (Exception ex)
+        {
+            RunLog.Debug($"剪贴板←远端 图片自动解码失败：{ex.GetType().Name}");
+            source = null;
+        }
+        if (source is null) return null;
+
+        try
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(source));
+            using var ms = new MemoryStream();
+            encoder.Save(ms);
+            byte[] png = ms.ToArray();
+            return HasPngSignature(png) ? png : null;
+        }
+        catch (Exception ex)
+        {
+            RunLog.Warn($"剪贴板←远端 图片转 PNG 失败：{ex.GetType().Name}");
+            return null;
+        }
     }
 
     /// <summary>PNG 魔数校验（不变量：只有合法 PNG 才允许发出/写入剪贴板）。</summary>

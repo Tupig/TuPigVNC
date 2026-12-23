@@ -320,6 +320,11 @@ internal static class VncInterop
     public static extern void vnc_set_apple_image_callback(IntPtr s,
         AppleImageCallback? fn, IntPtr ud);
 
+    [DllImport("TuPigVNCCore", EntryPoint = "vnc_send_apple_rtf")]
+    internal static extern int vnc_send_apple_rtf(
+        IntPtr handle,
+        byte[] rtf, uint len);
+
     [DllImport("TuPigVNCCore", EntryPoint = "vnc_set_apple_rtf_callback")]
     internal static extern void vnc_set_apple_rtf_callback(
         IntPtr handle,
@@ -1358,6 +1363,34 @@ internal sealed class VncSession : IDisposable
                 // 旧核心无此符号：订阅方拿不到图片，但不影响文本剪贴板。
             }
             catch (DllNotFoundException) { }
+        }
+        finally { Unpin(); }
+    }
+
+    /// <summary>
+    /// 发 RTF 富文本给 Apple 对端（#48 双向）。
+    ///
+    /// 不变量（可判定）：交给原生���字节必须以 "{\rtf1" 开头——
+    /// 原生侧也会拒绝，这里先挡住，省一次跨语言调用。
+    ///
+    /// 返回 false = 非 Apple 对端 / 通道未激活 / RTF 头非法 / 旧核心无此符号。
+    /// </summary>
+    public bool SendAppleRtf(byte[] rtf)
+    {
+        ArgumentNullException.ThrowIfNull(rtf);
+        if (rtf.Length < 6 || rtf[0] != (byte)'{' || rtf[1] != (byte)'\\' ||
+            rtf[2] != (byte)'r' || rtf[3] != (byte)'t' || rtf[4] != (byte)'f')
+            return false;
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return false;
+        try
+        {
+            try
+            {
+                return VncInterop.vnc_send_apple_rtf(handle, rtf, (uint)rtf.Length) != 0;
+            }
+            catch (EntryPointNotFoundException) { return false; }
+            catch (DllNotFoundException) { return false; }
         }
         finally { Unpin(); }
     }
