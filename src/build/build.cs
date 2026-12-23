@@ -1254,6 +1254,27 @@ static class Program
         }
         if (Directory.Exists(previous)) Log($"  上一版：{previous}", ConsoleColor.Gray);
 
+        // 清理上一版备份与构建暂存目录（2026-12-23 加）。
+        //
+        // 为什么需要：previous（回滚备份）和 publish-stage-*（构建暂存）
+        // 每次构建都产生一个，从来没人删——实测累积到 30 个 previous
+        // （每个 166 MB）和 29 个 stage，共占 4.9 GB，logs/ 整个涨到 7.3 GB。
+        //
+        // 保留策略：previous 留最近 1 份（构建刚失败时还能回滚），
+        // 多余的全删；stage 用完即删（它只是搬运的中转，发布完成就没用了）。
+        //
+        // 不变量：只删 logs/ 下名字以 publish-previous- / publish-stage- 开头的
+        // 目录，且**不碰当前这次的 previous**。
+        try
+        {
+            CleanupBuildScratchDirs(logs, previous);
+        }
+        catch (Exception ex)
+        {
+            // 清理失败不该让整个构建失败——发布已经成功，残留只是占空间。
+            Log($"  [警告] 清理构建临时目录失败：{ex.Message}", ConsoleColor.Yellow);
+        }
+
         // 切换后再校验一次发布目录。
         //
         // 不变量（可判定）：发布目录 bin\、lib\、runtime\ 三者的**文件集合**
@@ -1267,6 +1288,40 @@ static class Program
         // File.Move（移动不是复制），搬完 stage 已经被搬空了——现查会得到
         // 空集合，把正常的发布也判成不一致。
         VerifyPromotedMatchesSnapshot(snapshot);
+    }
+
+    /// <summary>
+    /// 清理构建产生的临时目录：publish-previous-*（回滚备份）与
+    /// publish-stage-*（搬运中转目录）。
+    ///
+    /// 不变量（可判定）：
+    /// ① 只删 logs\ 下名字以 "publish-previous-" 或 "publish-stage-" 开头的目录；
+    /// ② **本次的 previous 不删**（构建刚完成，留着以便人工回滚）；
+    /// ③ previous 只保留最近 1 份（按修改时间），其余全删；
+    /// ④ stage 目录一律删（发布完成后中转目录就没用了）。
+    /// </summary>
+    static void CleanupBuildScratchDirs(string logs, string currentPrevious)
+    {
+        // stage：发布完成即无用，全部删。
+        foreach (var dir in Directory.EnumerateDirectories(logs, "publish-stage-*"))
+        {
+            try { Directory.Delete(dir, recursive: true); }
+            catch (IOException) { /* 被占用就留着，下次构建再清 */ }
+        }
+
+        // previous：保留最近 1 份 + 本次那份。
+        var previousDirs = Directory.EnumerateDirectories(logs, "publish-previous-*")
+            .Select(d => new { Path = d, Time = Directory.GetLastWriteTimeUtc(d) })
+            .OrderByDescending(d => d.Time)
+            .ToList();
+        for (int i = 0; i < previousDirs.Count; i++)
+        {
+            var dir = previousDirs[i].Path;
+            if (i == 0) continue;                       // 最近 1 份保留
+            if (string.Equals(dir, currentPrevious, StringComparison.OrdinalIgnoreCase)) continue;
+            try { Directory.Delete(dir, recursive: true); }
+            catch (IOException) { /* 同上 */ }
+        }
     }
 
     /// <summary>
