@@ -215,9 +215,14 @@ public partial class MainWindow : Window
         SetButton(TrustReject, "停止连接", "cancel");
         // 下载默认走国内镜像加速，失败自动回退直连——不再让用户选。
         // 镜像前缀由 DownloadMirrorPrefix 提供，见下方实现说明。
+        /* 设置读回（#68 补修）：此前设置只存在内存里，重启即丢。
+           从用户数据目录的 settings.tigervnc 读回，读不到就用默认值
+           （文件不存在/损坏都不影响启动）。 */
+        _configuration = SettingsStore.Load();
         _history.Load();
         ReadMonitors();
         BuildSettingsTabs();
+        SyncDraftFromConfiguration();
         NavRecent.IsChecked = true;
         RefreshHistory();
         // #69 更新通知：启动 8 秒后后台静默查一次更新（不挡使用、不弹窗打断），
@@ -3426,9 +3431,12 @@ public partial class MainWindow : Window
         public bool AuthPlain { get; set; } = true;
         public bool ViewOnly { get; set; }
         public bool EmulateMiddle { get; set; }
-        public bool AlwaysCursor { get; set; }
+        /// <summary>本地光标。默认值必须与连接时的读法一致（?? true），
+        /// 否则界面显示「关」而实际连接时是「开」——用户改一次就关不掉了。</summary>
+        public bool AlwaysCursor { get; set; } = true;
         public string Cursor { get; set; } = "圆点";
-        public bool SystemKeys { get; set; } = true;
+        /// <summary>全屏系统组合键。默认值必须与连接时的读法一致（?? false）。</summary>
+        public bool SystemKeys { get; set; }
         public bool ForegroundRawInput { get; set; }
         /// <summary>把 Ctrl 当 Mac 的 Command 发给被控端（连 macOS 时用）。</summary>
         public bool MacShortcuts { get; set; }
@@ -3817,12 +3825,23 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (applied.Count == 0)
+        /* 落盘（#68 补修）：设置此前只改内存，重启即丢——用户以为存好了，
+           下次启动又回到默认值。现在写进用户数据目录的 settings.tigervnc。
+           不变量：保存成功 ⇒ 文件内容 == 当前内存配置（SettingsStore 内
+           用同一份 Serialize，不另算一遍，避免两处逻辑漂移）。
+           保存失败必须告诉用户「没存上，重启会丢」，不能静默。 */
+        bool saved = TrySaveSettings();
+        string changedText = applied.Count == 0
+            ? "界面值和已保存的配置一致，没有需要应用的改动。"
+            : string.Join("、", applied);
+        if (!saved)
+            SettingsNotice.Text = $"已应用到本次会话（{changedText}），但**保存到磁盘失败**：重启后这些设置会丢失。请检查安装目录是否可写。";
+        else if (applied.Count == 0)
             SettingsNotice.Text = "界面值和已保存的配置一致，没有需要应用的改动。";
         else if (_sessionWindow is not null)
-            SettingsNotice.Text = $"已保存 {string.Join("、", applied)}。编码、音频和安全类型需要重新连接才会重新协商。";
+            SettingsNotice.Text = $"已保存 {changedText}。编码、音频和安全类型需要重新连接才会重新协商。";
         else
-            SettingsNotice.Text = $"已应用 {string.Join("、", applied)}，下一次连接生效；可另存为配置。";
+            SettingsNotice.Text = $"已应用并保存 {changedText}，下一次连接生效；可另存为配置。";
 
         void ApplyBool(string key, bool value, List<string> changed, string label)
         {
@@ -3906,6 +3925,26 @@ public partial class MainWindow : Window
         if (_monitors.Count > 0) _draft.SelectedMonitors.Add(_monitors[0].Device);
         RenderSettings();
         SettingsNotice.Text = "默认值已填入界面；实际连接设置未改变。";
+    }
+
+    /// <summary>
+    /// 把当前配置落盘到用户数据目录。成功返回 true。
+    ///
+    /// <para>失败时<b>只记日志不抛</b>——设置保存失败不该让程序崩，
+    /// 但必须让调用方知道（界面要提示「没存上，重启会丢」）。</para>
+    /// </summary>
+    private bool TrySaveSettings()
+    {
+        try
+        {
+            SettingsStore.Save(_configuration);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            RunLog.Error("[settings] 保存设置失败：" + ex.GetType().Name + " " + ex.Message);
+            return false;
+        }
     }
 
     private sealed record MonitorInfo(string Device, int X, int Y, int Width, int Height);
