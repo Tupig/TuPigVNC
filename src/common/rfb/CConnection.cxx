@@ -917,6 +917,12 @@ void CConnection::applePasteboardFormats(const uint8_t* raw, int rawLen)
     vlog.info(_("Apple Pasteboard：%s"),
               hasFile ? _("对端声明了文件类格式（文件传输有此可能）")
                       : _("对端未声明文件类格式"));
+
+    /* 记成能力状态（#47）。只读探测的结果，供上层决定文案。
+       不变量：探测到就定死（后续 promises 不会推翻）——同一会话里
+       对端声明过的 flavour 集合是稳定的，反复改写会让状态抖动。 */
+    if (filePasteCapability_ == 0)
+      filePasteCapability_ = hasFile ? 1 : 2;
   }
 
   /* #38：只看「声明了哪些格式」，不看数据长度。promises 阶段数据段为空，

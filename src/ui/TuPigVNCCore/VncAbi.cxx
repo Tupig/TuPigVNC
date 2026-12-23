@@ -605,6 +605,22 @@ VNC_API void vnc_get_apple_channel(VncSession* s,
   }
 }
 
+/* #47：文件粘贴能力（只读探测结论）。
+   0=Unknown、1=Supported、2=NotSupported。
+   托管层据此区分「对端不支持文件」与「还没探测到」——对未知情况说
+   「不支持」是没有依据的。 */
+VNC_API void vnc_get_file_paste_capability(VncSession* s,
+                                           unsigned* capability)
+{
+  try {
+    if (s == nullptr)
+      return;
+    const VncSession::Stats stats = s->copyStats();
+    if (capability != nullptr) *capability = stats.filePasteCapability;
+  } catch (...) {
+  }
+}
+
 VNC_API void vnc_get_frame_timing(VncSession* s, unsigned long long* decodeUs,
                                   unsigned long long* copyUs,
                                   unsigned long long* frameUs,

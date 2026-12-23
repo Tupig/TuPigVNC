@@ -413,12 +413,26 @@ internal sealed class ClipboardBridge : IDisposable
         {
             var data = _getRichData();
             if (data?.GetDataPresent(DataFormats.FileDrop) == true)
-                report("此会话不支持直接粘贴文件，可用工具栏的「传文件」。");
+                report(FilePasteUnsupportedText());
             else if (data?.GetDataPresent(DataFormats.Bitmap) == true || data?.GetDataPresent("PNG") == true)
                 report("此会话不支持直接粘贴图片，可先保存为文件，再用「传文件」。");
         }
         catch (COMException) { /* 剪贴板被占用，不影响会话。 */ }
     }
+
+    /// <summary>
+    /// 「不支持粘贴文件」该怎么说（#47 的能力探测）。
+    ///
+    /// 不变量（可判定）：**只陈述可观测的事实**——
+    /// 探测结论是 Unknown（还没探测到）时，**不得说「不支持」**，
+    /// 因为那是没有依据的断言；只有明确探测到 NotSupported 才这么说。
+    /// Unknown 时说「暂时无法粘贴文件」，是诚实的降级。
+    ///
+    /// 依据：<see cref="VncSession.GetFilePasteCapability"/> 的三态结论
+    /// （对端在 promises 里声明了什么），不是「我们能不能传」的承诺。
+    /// </summary>
+    private string FilePasteUnsupportedText() =>
+        FilePasteCapabilityText.UnsupportedText(_session.GetFilePasteCapability());
 
     /// <summary>
     /// 手动发送本机剪贴板到远端（活 2D，2026-12-14；活 10 诚实反馈改版）。

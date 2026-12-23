@@ -391,6 +391,11 @@ internal static class VncInterop
     public static extern void vnc_get_apple_channel(IntPtr s,
         out uint channelState, out uint guardBlocked);
 
+    /// <summary>文件粘贴能力（#47）：0=Unknown 1=Supported 2=NotSupported。</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_get_file_paste_capability(IntPtr s,
+        out uint capability);
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_get_frame_timing(IntPtr s,
         out ulong decodeUs, out ulong copyUs, out ulong frameUs, out ulong completedFrames);
@@ -1045,6 +1050,39 @@ internal sealed class VncSession : IDisposable
             }
             catch (EntryPointNotFoundException) { return (0, 0); }
             catch (DllNotFoundException) { return (0, 0); }
+        }
+        finally { Unpin(); }
+    }
+
+    /// <summary>
+    /// 文件粘贴能力（#47 的只读探测结论）。
+    ///
+    /// 返回 0=Unknown（还没探测到，或对端不是 Apple）、1=Supported
+    /// （对端在 promises 里声明了文件类 flavour）、2=NotSupported
+    /// （对端是 Apple 但没声明文件类 flavour）。
+    ///
+    /// 不变量（可判定）：**探测不到时必须返回 Unknown（0）**，不得乐观地
+    /// 返回 Supported——上层据此决定文案，乐观会让用户以为能传文件。
+    /// 旧核心没有这个符号时退回 Unknown（0），是诚实的降级。
+    /// </summary>
+    public FilePasteCapability GetFilePasteCapability()
+    {
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return FilePasteCapability.Unknown;
+        try
+        {
+            try
+            {
+                VncInterop.vnc_get_file_paste_capability(handle, out uint cap);
+                return cap switch
+                {
+                    1 => FilePasteCapability.Supported,
+                    2 => FilePasteCapability.NotSupported,
+                    _ => FilePasteCapability.Unknown,
+                };
+            }
+            catch (EntryPointNotFoundException) { return FilePasteCapability.Unknown; }
+            catch (DllNotFoundException) { return FilePasteCapability.Unknown; }
         }
         finally { Unpin(); }
     }

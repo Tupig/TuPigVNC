@@ -1706,6 +1706,10 @@ VncSession::Stats VncSession::copyStats() const
       diagAppleChannelState.load(std::memory_order_relaxed);
   stats.appleGuardBlocked =
       diagAppleGuardBlockedCount.load(std::memory_order_relaxed);
+  /* #47：文件粘贴能力（只读探测结论）。基类的成员是普通 int，
+     事件循环线程写、这里读——用 relaxed 快照足够（不需要与其它字段
+     保持同一时刻的原子一致）。 */
+  stats.filePasteCapability = static_cast<unsigned>(getFilePasteCapability());
   FrameRequestSamples frameSnapshot;
   {
     std::lock_guard<std::mutex> lock(frameSamplesMutex_);

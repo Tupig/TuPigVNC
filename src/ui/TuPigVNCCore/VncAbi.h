@@ -280,6 +280,13 @@ VNC_API void vnc_get_extended_stats(VncSession* s, unsigned* rttMs,
 /* 剪贴板接收诊断计数（活 2，2026-12-14）。
    「未收到」判据 = 四个全 0。C ABI 参数按位置读，只许末尾追加。
    旧核心没有这个符号时，C# 侧须有 EntryPointNotFoundException 兜底。 */
+/* #47：文件粘贴能力（只读探测结论）。
+   0=Unknown（还没探测到 / 对端不是 Apple）、1=Supported（对端在
+   promises 里声明了文件类 flavour）、2=NotSupported（对端是 Apple
+   但没声明文件类 flavour）。 */
+VNC_API void vnc_get_file_paste_capability(VncSession* s,
+                                           unsigned* capability);
+
 VNC_API void vnc_get_clipboard_reception(VncSession* s,
                                          unsigned* serverCutTextCount,
                                          unsigned* notifyCount,

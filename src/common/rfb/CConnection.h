@@ -238,6 +238,25 @@ namespace rfb {
     /// Apple 私有消息（活 6）。MiscStatus 的 command=2 表示剪贴板变了。
     void appleMiscStatus(uint16_t command) override;
     void applePasteboardFormats(const uint8_t* raw, int rawLen) override;
+
+    /// 文件粘贴能力（#47）：0=Unknown 1=Supported 2=NotSupported。
+    /// 见 getFilePasteCapability()。
+    ///
+    /// protected：VncSession（子类）要读它做统计快照。
+    int filePasteCapability_ = 0;
+
+    /// 文件粘贴能力（#47 的能力探测）。
+    ///
+    /// 返回值：
+    ///   0 = Unknown（还没探测到，或对端不是 Apple）
+    ///   1 = Supported（对端在 promises 里声明了文件类 flavour）
+    ///   2 = NotSupported（对端是 Apple，但没声明文件类 flavour）
+    ///
+    /// 不变量（可判定）：这是**只读探测**的结果——来自对端 promises
+    /// 里声明的 flavour 名，本方法不发送任何消息、不改变连接状态。
+    /// 未知时必须返回 Unknown（0），**不得乐观地返回 Supported**——
+    /// 上层据此决定文案，乐观会让用户以为能传文件。
+    int getFilePasteCapability() const { return filePasteCapability_; }
     void applePasteboard(const uint8_t* raw, int rawLen) override;
 
     void setLEDState(unsigned int state) override;
