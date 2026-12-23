@@ -124,6 +124,10 @@ public:
      数据只在回调期间有效，实现必须立即拷贝。 */
   void setAppleImageHandler(std::function<void(const uint8_t*, size_t)> fn);
 
+  /// 发送 RTF 富文本给 Apple 对端（#48 双向）。
+  /// 返回 true = 已入队发出；false = 非 Apple 对端/通道未激活/RTF 头非法。
+  bool sendAppleRtf(const uint8_t* rtf, uint32_t len);
+
   /// 设置远端 RTF 回调（#48）：Apple 对端发来 public.rtf 时触发。
   void setAppleRtfHandler(std::function<void(const uint8_t*, size_t)> fn);
   void setEncoding(int encoding);

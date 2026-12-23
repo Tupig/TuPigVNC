@@ -195,6 +195,12 @@ namespace rfb {
     /// 于是不去请求正文，用户看到远端复制了文字却粘不过来（#38）。
     bool hasUtf8TextFlavour(const std::vector<uint8_t>& flavourData);
 
+    /// 构建 public.rtf flavour 包（发送侧，#48 双向）。
+    ///
+    /// 不变量（可判定）：包里的 data 段必须与传入字节**逐字节相同**——
+    /// 不转码不截断。RTF 头 "{\rtf1" 不合法时返回空包（不发）。
+    std::vector<uint8_t> buildPasteboardRtf(const uint8_t* rtf, uint32_t len);
+
     /// 从解压后的 flavour 包里取 public.rtf 的 RTF 字节。
     ///
     /// 不变量（可判定）：取出的字节必须**原样**是 flavour 包里
@@ -209,6 +215,23 @@ namespace rfb {
 
     /// flavour 列表里是否声明了 public.rtf（只看名字不看数据）。
     bool hasRtfFlavour(const std::vector<uint8_t>& flavourData);
+
+    /// 从解压后的 flavour 包里取图片字节（多格式，#48）。
+    ///
+    /// <para>支持的 flavour（按优先级）：public.tiff → public.png →
+    /// public.jpeg → com.compuserve.gif。macOS 截图默认是 TIFF，
+    /// 网页复制常是 PNG/JPEG——只认 PNG 会让「Mac 上截的图粘不出来」。</para>
+    ///
+    /// <para>不变量：取出的字节必须**原样**是 flavour 包里的 data 段，
+    /// 不转码不截断。转码由托管侧做（原生层没有图片编解码器）。</para>
+    ///
+    /// <para>flavourName 出参返回实际命中的 flavour 名（可为 null）。</para>
+    bool extractImage(const std::vector<uint8_t>& flavourData,
+                      std::vector<uint8_t>* out,
+                      const char** flavourName);
+
+    /// flavour 列表里是否声明了任何一种受支持的图片 flavour。
+    bool hasImageFlavour(const std::vector<uint8_t>& flavourData);
 
     /// 内容指纹（不变量 I4 回环防护用）：返回一个稳定的 64 位散列。
     /// 只用于比较「是不是同一份内容」，不做安全用途。

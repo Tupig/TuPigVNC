@@ -358,6 +358,10 @@ VNC_API void vnc_set_apple_image_callback(
   void (*fn)(void* ud, const uint8_t* data, size_t len),
   void* ud);
 
+/* Apple RTF 剪贴板（#48 双向）：发送 RTF 给 Apple 对端。
+   返回 1=已入队，0=非 Apple 对端/通道未激活/RTF 头非法/队列满。 */
+VNC_API int vnc_send_apple_rtf(VncSession* s, const uint8_t* rtf, uint32_t len);
+
 /* Apple RTF 剪贴板（#48）：注册远端 RTF 回调（事件循环线程触发，
    data 只在回调期间有效）。fn 可为 null（取消）。 */
 VNC_API void vnc_set_apple_rtf_callback(

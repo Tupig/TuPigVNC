@@ -899,7 +899,7 @@ void CConnection::applePasteboardFormats(const uint8_t* raw, int rawLen)
   /* #48：RTF 也算「有内容」——macOS 带格式的文本会同时声明
      public.rtf，只看文本会让「声明了 RTF 但正文没拉」，富文本到不了。 */
   if (applePasteboard::hasUtf8TextFlavour(data) ||
-      applePasteboard::hasPngFlavour(data) ||
+      applePasteboard::hasImageFlavour(data) ||
       applePasteboard::hasRtfFlavour(data))
     writer()->writeAppleMessage(applePasteboard::buildFetchPasteboard(false));
 }
@@ -934,17 +934,27 @@ void CConnection::applePasteboard(const uint8_t* raw, int rawLen)
      拿图片去比文本指纹，会在文本与图片交替时误判（图片永远不会等于文本哈希，
      于是回环照收），也会把收到的图片误记成「我们发过的图片」，导致下一次
      真正发送同一张图时被当成回环丢掉。 */
-  std::vector<uint8_t> png;
-  if (applePasteboard::extractPngImage(data, &png)) {
-    const uint64_t pngFingerprint = applePasteboard::fingerprint(png);
+  /* 图片路径（#48 多格式）：macOS 截图默认是 TIFF，网页复制常是
+     PNG/JPEG/GIF——只认 PNG 会让「Mac 上截的图粘不出来」。
+     提取时保留 flavour 名，托管侧据此选解码器（转成 PNG 再写本机剪贴板）。
+
+     不变量：交给托管侧的字节必须是 flavour 包里**原样**的 data 段——
+     原生层不做转码（没有编解码器），转码在托管侧做。
+     回环防护：与「刚发出的图片」比指纹（同类型比较）——图片指纹
+     与文本/RTF 各自独立，不能混用。 */
+  std::vector<uint8_t> image;
+  const char* flavourName = nullptr;
+  if (applePasteboard::extractImage(data, &image, &flavourName)) {
+    const uint64_t imageFingerprint = applePasteboard::fingerprint(image);
     if (appleSentPngFingerprint_ != 0 &&
-        pngFingerprint == appleSentPngFingerprint_) {
-      vlog.debug("Apple Pasteboard：PNG 与刚发出的相同，判定回环，忽略");
+        imageFingerprint == appleSentPngFingerprint_) {
+      vlog.debug("Apple Pasteboard：图片与刚发出的相同，判定回环，忽略");
       return;
     }
-    vlog.info(_("Apple Pasteboard：收到远端图片 %d 字节"), (int)png.size());
+    vlog.info(_("Apple Pasteboard：收到远端图片 %d 字节（flavour=%s）"),
+              (int)image.size(), flavourName != nullptr ? flavourName : "?");
     if (appleImageHandler_)
-      appleImageHandler_(png.data(), png.size());
+      appleImageHandler_(image.data(), image.size());
     return;
   }
 
@@ -1327,6 +1337,30 @@ bool CConnection::sendAppleImage(const uint8_t* png, uint32_t len)
     std::vector<uint8_t>(png, png + len));
   writer()->writeAppleMessage(applePasteboard::buildPasteboardPng(png, len));
   vlog.info("Apple 通道：已发送 pasteboard 图片 %u 字节", (unsigned)len);
+  return true;
+}
+
+bool CConnection::sendAppleRtf(const uint8_t* rtf, uint32_t len)
+{
+  /* 不变量：只有 Apple 对端且通道 Active 才发私有 RTF 消息；
+     RTF 字节必须以 "{\rtf1" 开头，否则拒绝（Mac 端解析器会丢弃）。 */
+  if (rtf == nullptr || len < 6)
+    return false;
+  if (rtf[0] != '{' || rtf[1] != '\\' ||
+      rtf[2] != 'r' || rtf[3] != 't' || rtf[4] != 'f')
+    return false;
+  if (len > applePasteboard::kMaxPasteboardBytes)
+    return false;
+  if (!server.isApplePeer() || !appleChannel_.maySendAppleMessage())
+    return false;
+
+  /* RTF 指纹独立于文本/图片（#48）：Mac 端把我们发的 RTF 再发回来时
+     要判定为回环。用同一个指纹会跟文本指纹撞——文本和 RTF 长度不同
+     但指纹相同就会误判回环，把真正的新内容也丢掉。 */
+  appleSentRtfFingerprint_ = applePasteboard::fingerprint(
+    std::vector<uint8_t>(rtf, rtf + len));
+  writer()->writeAppleMessage(applePasteboard::buildPasteboardRtf(rtf, len));
+  vlog.info("Apple 通道：已发送 pasteboard RTF %u 字节", (unsigned)len);
   return true;
 }
 

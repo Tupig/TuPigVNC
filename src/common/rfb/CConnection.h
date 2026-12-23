@@ -112,6 +112,10 @@ namespace rfb {
     /// 才真正发出，返回是否发出。非 Apple 对端返回 false（调用方回退）。
     bool sendAppleImage(const uint8_t* png, uint32_t len);
 
+    /// 发送 RTF 富文本到 Apple 对端（#48 双向）：通道 Active 且是 Apple
+    /// 对端才真正发出。RTF 字节必须以 "{\rtf1" 开头，否则拒绝。
+    bool sendAppleRtf(const uint8_t* rtf, uint32_t len);
+
     // sendKeyPress()/sendKeyRelease() 把键盘事件发给服务端
     void sendKeyPress(int systemKeyCode, uint32_t keyCode, uint32_t keySym);
     void sendKeyRelease(int systemKeyCode);

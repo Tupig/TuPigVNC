@@ -184,6 +184,26 @@ std::vector<uint8_t> rfb::applePasteboard::buildPasteboardPng(const uint8_t* png
   return compressPasteboard(raw);
 }
 
+std::vector<uint8_t> rfb::applePasteboard::buildPasteboardRtf(const uint8_t* rtf,
+                                                              uint32_t len)
+{
+  /* 不变量（可判定）：发出去的 RTF 字节必须**原样**是调用方给的那些——
+     不转码、不截断、不加壳。RTF 以 "{\rtf1" 开头是格式判据，
+     动了 macOS 的富文本解析就失败（#48 双向）。 */
+  if (rtf == nullptr || len == 0)
+    return {};
+  /* 大小上限与纯文本对称：整包上限 kMaxPasteboardBytes。 */
+  if (len > kMaxPasteboardBytes - kFlavourOverheadBytes)
+    return {};
+  /* RTF 头必须是 "{\rtf1"——不合法的不发（Mac 端解析器会直接丢弃）。 */
+  if (len < 6 || rtf[0] != '{' || rtf[1] != '\\' ||
+      rtf[2] != 'r' || rtf[3] != 't' || rtf[4] != 'f')
+    return {};
+  const std::vector<uint8_t> raw =
+    buildFlavourPayload("public.rtf", rtf, len);
+  return compressPasteboard(raw);
+}
+
 // zlib 压缩，**必须 sync flush**：Mac 无视以 final block 结束的流。
 // 所以用 deflate(Z_SYNC_FLUSH) 而非 Z_FINISH——压缩后追加 4 字节
 // 00 00 ff ff（sync flush 标记），这正是 Z_SYNC_FLUSH 的输出形态。
@@ -444,6 +464,48 @@ bool rfb::applePasteboard::extractRtf(const std::vector<uint8_t>& flavourData,
       return false;
     out->assign(data, data + len);
     return true;
+  });
+}
+
+bool rfb::applePasteboard::extractImage(const std::vector<uint8_t>& flavourData,
+                                        std::vector<uint8_t>* out,
+                                        const char** flavourName)
+{
+  /* 不变量：取出的字节必须是 flavour 包里**原样**的 data 段——
+     不转码不截断。调用方（托管侧）负责转成 PNG。
+     为什么原生不转：原生层没有图片编解码器，转码要引第三方依赖；
+     WPF 自带的 BitmapDecoder 能读 TIFF/JPEG/GIF/BMP/PNG，
+     转码放托管侧做更合适（#48 多格式图片）。 */
+  if (out == nullptr)
+    return false;
+  /* macOS 剪贴板常见的图片 flavour，按优先级排：
+     TIFF（macOS 截图默认格式，体积大但无损）→ PNG → JPEG → GIF。
+     顺序按「保真度优先」，同���有多个时取最接近原始的。 */
+  static const char* kImageFlavours[] = {
+    "public.tiff", "public.png", "public.jpeg", "com.compuserve.gif",
+  };
+  for (const char* flavour : kImageFlavours)
+  {
+    if (walkFlavours(flavourData, [&](const std::string& name,
+                                      const uint8_t* data, uint32_t len) {
+          if (name != flavour || len == 0)
+            return false;
+          out->assign(data, data + len);
+          if (flavourName != nullptr)
+            *flavourName = flavour;
+          return true;
+        }))
+      return true;
+  }
+  return false;
+}
+
+bool rfb::applePasteboard::hasImageFlavour(const std::vector<uint8_t>& flavourData)
+{
+  return walkFlavours(flavourData, [](const std::string& name,
+                                      const uint8_t* /*data*/, uint32_t /*len*/) {
+    return name == "public.tiff" || name == "public.png" ||
+           name == "public.jpeg" || name == "com.compuserve.gif";
   });
 }
 

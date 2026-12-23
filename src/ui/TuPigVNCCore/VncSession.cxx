@@ -1087,6 +1087,20 @@ void VncSession::setAppleImageHandler(
   });
 }
 
+bool VncSession::sendAppleRtf(const uint8_t* rtf, uint32_t len)
+{
+  /* 与 sendAppleImage 同一套纪律：真正写 socket 必须投到事件循环线程
+     （CMsgWriter 单线程设计、无锁），UI 线程直接写会和事件循环正在发的
+     帧请求交错，损坏协议流。 */
+  if (rtf == nullptr || len == 0)
+    return false;
+  std::vector<uint8_t> copy(rtf, rtf + len);
+  bool queued = enqueue([this, copy = std::move(copy)]() {
+    rfb::CConnection::sendAppleRtf(copy.data(), (uint32_t)copy.size());
+  });
+  return queued;
+}
+
 void VncSession::setAppleRtfHandler(
   std::function<void(const uint8_t*, size_t)> fn)
 {
