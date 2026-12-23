@@ -53,14 +53,17 @@ AppSupportURL=https://github.com/TuPig/TuPigVNC/issues
 ; 写 {pf} 会报 "Constant pf has been renamed" 警告。
 DefaultDirName={autopf}\TuPigVNC
 DefaultGroupName=TuPigVNC
-; 许可页用中文摘要纯文本（猪哥 2026-12-23 拍板）：此前用 doc/LICENCE.rtf
-; （GPL 全文居中排版），实测 Inno 7 对长 RTF 的渲染判定不稳定——同一份
-; 包时好时坏，露馅时把 {\rtf1 源码当纯文本显示（二分定位到长度相关但
-; 判据跳变，已止损不再猜）。改用一屏可读完的中文摘要 + 完整 GPL 全文
-; 随包安装（LICENCE.TXT 仍在 [Files] 里），正规安装器通行做法。
-; 摘要与 GPL-3.0 的关系见 LICENSE-SUMMARY.txt 头注；英文原文以
-; 安装目录内 LICENCE.TXT 为准。
-LicenseFile=@CMAKE_SOURCE_DIR@\src\build\release\LICENSE-SUMMARY.txt
+; 许可页用**中文摘要的 RTF**（#70）：纯文本没法表达「标题加粗居中、
+; 小标题与正文分层」，而且 ASCII 装饰线（====）会被当正文显示；
+; RTF 能精确控制这些排版。
+;
+; 为什么不是 GPL 全文的 RTF（doc/LICENCE.rtf）：实测 Inno 7 对**长** RTF
+; 的渲染判定不稳定——同一份包时好时坏，露馅时把 {\rtf1 源码当纯文本
+; 显示（二分定位到长度相关但判据跳变，已止损不再猜）。改成「短的中文
+; 摘要 RTF」既避开了长 RTF 的雷，又拿到了正规排版。
+; 完整 GPL-3.0 英文全文随包安装（LICENCE.TXT 仍在 [Files] 里），
+; 它才是具有法律效力的唯一版本。
+LicenseFile=@CMAKE_SOURCE_DIR@\src\build\release\LICENSE-SUMMARY.rtf
 SetupIconFile=@CMAKE_SOURCE_DIR@\src\assets\icons\tupigvnc.ico
 UninstallDisplayIcon={app}\bin\TuPigVNC.exe
 CloseApplications=yes
