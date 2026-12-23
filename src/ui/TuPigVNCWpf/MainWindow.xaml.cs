@@ -191,7 +191,7 @@ public partial class MainWindow : Window
         SetLabel(NavAll, "全部记录", "all");
         SetLabel(NavShare, "本机共享", "share");
         SetLabel(NavSettings, "设置", "settings");
-        SetLabel(NavAbout, "更新与关于", "info");
+        SetLabel(NavAbout, "更新与关于", "info", withUpdateBadge: true);
         SetButton(LoadButton, "载入配置", "file");
         SetButton(DetailConnect, "连接此设备", "connect");
         SetButton(OptionsButton, "连接选项", "settings");
@@ -220,7 +220,30 @@ public partial class MainWindow : Window
         BuildSettingsTabs();
         NavRecent.IsChecked = true;
         RefreshHistory();
+        // #69 更新通知：启动 8 秒后后台静默查一次更新（不挡使用、不弹窗打断），
+        // 发现新版本才亮红点 + 闪任务栏。走 CheckUpdateAsync 复用它的
+        // 注入点（测试可换假 fetcher）和 UI 状态机，不另写一套；区别只在
+        // 检查结果的呈现由 _startupCheck 标记控制（亮红点/闪任务栏）。
+        // 失败静默——没网/代理不通不该在启动时打扰用户。
         Loaded += (_, _) => { AdaptWindowHeight(); ServerInput.Focus(); };
+        if (AutoCheckUpdateOnAbout)   // 复用现有开关：测试环境关掉，不打真网
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(8000);
+                    await Dispatcher.InvokeAsync(async () =>
+                    {
+                        RunLog.Info("[update] 启动后台检查更新开始");
+                        _inStartupCheck = true;
+                        try { await CheckUpdateAsync(token => Task.Run(UpdateService.FetchLatest, token)); }
+                        finally { _inStartupCheck = false; }
+                    });
+                }
+                catch (Exception ex) { RunLog.Warn("[update] 启动后台检查异常: " + ex.Message); }
+            });
+        }
         SizeChanged += (_, e) => { if (e.WidthChanged) QueueWindowFit(); };
         DpiChanged += (_, _) => QueueWindowFit();
         LocationChanged += (_, _) => QueueWindowFitIfWorkAreaChanged();
@@ -1352,10 +1375,15 @@ public partial class MainWindow : Window
         // 进「更新与关于」页就自动查一次远端版本，别让用户先点「检查更新」
         // 才知道有没有新版本。只查一次：_autoCheckedUpdate 记住已经查过，
         // 来回切页面不重复打 GitHub 接口（有速率限制）。
-        if (page == "about" && AutoCheckUpdateOnAbout && !_autoCheckedUpdate)
+        if (page == "about")
         {
-            _autoCheckedUpdate = true;
-            _ = CheckUpdateAsync(token => Task.Run(UpdateService.FetchLatest, token));
+            // 进过更新页=用户已经看到更新信息，红点使命完成（#69）。
+            ShowUpdateBadge(false);
+            if (AutoCheckUpdateOnAbout && !_autoCheckedUpdate)
+            {
+                _autoCheckedUpdate = true;
+                _ = CheckUpdateAsync(token => Task.Run(UpdateService.FetchLatest, token));
+            }
         }
 
         QueueWindowFit();
@@ -2875,6 +2903,11 @@ public partial class MainWindow : Window
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e) =>
         await CheckUpdateAsync(token => Task.Run(UpdateService.FetchLatest, token));
 
+    /* 启动后台检查（#69）：正在进行的这次检查是不是「启动时的静默检查」。
+       只有它允许在发现新版本时亮红点 + 闪任务栏；用户主动点的检查
+       人已经在更新页，不需要额外提醒。 */
+    private bool _inStartupCheck;
+
     internal async Task CheckUpdateAsync(Func<CancellationToken, Task<ReleaseInfo>> fetchLatest)
     {
         if (_updateCancellation is not null) return;
@@ -2892,6 +2925,8 @@ public partial class MainWindow : Window
             cancellation.Token.ThrowIfCancellationRequested();
 
             bool hasUpdate = release.HasUpdate(CurrentVersion);
+            if (_inStartupCheck)
+                RunLog.Info($"[update] 启动检查完成: current={CurrentVersion} latest={release.Version} hasUpdate={hasUpdate}");
             _release = release;
             _canDownloadUpdate = hasUpdate && !string.IsNullOrWhiteSpace(release.ChecksumUrl);
             // 顶部标签显示「什么时候查的」，让用户知道这份信息是新拿的还是旧的。
@@ -2920,6 +2955,7 @@ public partial class MainWindow : Window
             {
                 UpdateNotice.Text = $"已经是最新版本（v{CurrentVersion}）。";
                 DownloadArea.Visibility = Visibility.Collapsed;
+                ShowUpdateBadge(false);   // 检查确认无更新，红点必须灭（防误亮）
             }
             else
             {
@@ -2936,6 +2972,14 @@ public partial class MainWindow : Window
                 DownloadRemaining.Text = string.IsNullOrWhiteSpace(release.ChecksumUrl)
                     ? "缺少校验文件，自动更新已禁用。"
                     : "下载完成后校验 SHA-256，通过才安装。";
+                // 用户此刻就在更新页看着，红点无需再亮（#69：进页即灭）。
+                ShowUpdateBadge(false);
+                // 启动后台检查发现新版本：亮红点 + 闪任务栏引导（不打断当前操作）。
+                if (_inStartupCheck)
+                {
+                    ShowUpdateBadge(true);
+                    ShowUpdateToast(release);
+                }
                 // 检查结束后由 finally 统一恢复按钮状态。
             }
         }
@@ -2945,6 +2989,8 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            if (_inStartupCheck)
+                RunLog.Warn("[update] 启动检查失败（静默，不打扰用户）: " + ex.Message);
             UpdateNotice.Text = "无法检查更新：" + ex.Message + " 当前版本仍可正常使用。";
         }
         finally
@@ -2964,6 +3010,31 @@ public partial class MainWindow : Window
             if (_page == "about")
                 QueueWindowFit();
         }
+    }
+
+    /// <summary>
+    /// 「发现新版本」的通知（#69）：FlashWindow 让任务栏图标闪烁吸引注意
+    /// （不抢焦点、不弹窗打断），配合导航上的红点。真正的更新入口永远在
+    /// 更新与关于页。不用 WinForms NotifyIcon：csproj 未启用 WinForms，
+    /// 为一个气泡引入整个 WinForms 运行时不值得。
+    /// </summary>
+    private void ShowUpdateToast(ReleaseInfo release)
+    {
+        FlashWindow(this);
+        AutomationProperties.SetName(this, $"TuPigVNC 有新版本 {FormatVersionTag(release.Version)}，左侧导航更新与关于上有红点标记");
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool FlashWindow(IntPtr hWnd, ref bool bInvert);
+
+    private static void FlashWindow(System.Windows.Window window)
+    {
+        if (window.WindowState == WindowState.Minimized) return;   // 最小化交给系统自身行为
+        bool invert = false;
+        IntPtr handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        // 连闪两次：一次常被用户忽略，两次的节奏更接近「有事情」的暗示。
+        FlashWindow(handle, ref invert);
+        FlashWindow(handle, ref invert);
     }
 
     /// <summary>
@@ -3922,6 +3993,12 @@ public partial class MainWindow : Window
     };
     private void SetButton(Button button, string label, string icon) => SetLabel(button, label, icon);
     private void SetLabel(ContentControl control, string label, string icon)
+        => SetLabel(control, label, icon, withUpdateBadge: false);
+
+    /// <summary>导航项上的更新红点（#69）：有新版本时给「更新与关于」亮红点。</summary>
+    private System.Windows.Shapes.Ellipse? _updateBadge;
+
+    private void SetLabel(ContentControl control, string label, string icon, bool withUpdateBadge)
     {
         // 图标和文字必须显式垂直居中，否则两者基线不一致——按不同字体
         // 度量算出来的行高不同，看起来就是「文字没和图标对齐」。
@@ -3953,7 +4030,37 @@ public partial class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Left,
         });
+        if (withUpdateBadge)
+        {
+            /* 不变量（可判定）：红点只在「已确认存在更新且用户尚未看过更新页」时
+               可见；进过更新与关于页后红点消失。红点是提示入口，不是状态存储——
+               真正的「是否更新过」判断永远以版本比较（HasUpdate）为准。
+               叠在图标右上角（角标惯例）：导航项可用内容宽 89px，图标16+间距6+
+               文字65 已占 87，红点若排正常流（+3+8=98）会溢出被裁——2026-12-23
+               实测 RenderSize=0、像素/UIA 双证不可见。负左 margin -10 让它
+               叠回图标右上，不占横向空间。 */
+            _updateBadge = new System.Windows.Shapes.Ellipse
+            {
+                Width = 8, Height = 8,
+                Fill = (System.Windows.Media.Brush)FindResource("ErrBrush"),
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(-10, -2, 0, 0),
+                Visibility = Visibility.Collapsed,
+            };
+            AutomationProperties.SetName(_updateBadge, "有可用更新");
+            panel.Children.Add(_updateBadge);
+        }
         control.Content = panel;
         AutomationProperties.SetName(control, label);
+    }
+
+    /// <summary>
+    /// 亮/灭更新红点。show=true 只在真的有新版本时由更新检查结果调用；
+    /// 进入更新与关于页时清掉（用户已经看到了）。
+    /// </summary>
+    internal void ShowUpdateBadge(bool show)
+    {
+        if (_updateBadge is not null)
+            _updateBadge.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 }
