@@ -57,6 +57,12 @@ internal sealed class ClipboardBridge : IDisposable
     private WindowsClipboard.Ownership? _ownership;
     private bool _hasFocus = true;
 
+    /// <summary>
+    /// 失焦暂存的远端富格式（RTF / HTML 字节），与 <c>_pendingRemoteText</c> 配套。
+    /// null = 远端没给富格式（纯文本）。
+    /// </summary>
+    private (byte[]? Rtf, byte[]? Html)? _pendingRemoteRich;
+
     /* 不变量（可判定，活 2）：本机剪贴板变化因「会话窗口不在前台」被跳过
        时，此标志必须被置位且到下次成功推送前保持置位；任何其它跳过原因
        （viewOnly/关发送/disposed）不得置位它。UI 用它提示「复制了但没发
@@ -272,9 +278,12 @@ internal sealed class ClipboardBridge : IDisposable
         if (_pendingRemoteText is { } pending)
         {
             _pendingRemoteText = null;
+            // 富格式和文本配套暂存，一起落地（或一起丢掉）。
+            var rich = _pendingRemoteRich;
+            _pendingRemoteRich = null;
             if (_systemClipboard
-                ? ApplyRemoteText(pending, _sequenceAtBlur ?? 0)
-                : ClipboardUnchangedSinceBlur() && ApplyRemoteText(pending))
+                ? ApplyRemoteText(pending, _sequenceAtBlur ?? 0, rich)
+                : ClipboardUnchangedSinceBlur() && ApplyRemoteText(pending, null, rich))
                 return;
         }
 
@@ -286,15 +295,20 @@ internal sealed class ClipboardBridge : IDisposable
     /// <summary>
     /// 把远端文本写进本机剪贴板，并打好防回环标记。
     /// 失焦暂存后的补写和正常接收共用这一份逻辑。
+    ///
+    /// <para><paramref name="rich"/> 是远端提供的富格式（可空）。
+    /// 为 null 时按纯文本落地（回退路径）。</para>
     /// </summary>
-    private bool ApplyRemoteText(string text, uint? expectedSequence = null)
+    private bool ApplyRemoteText(string text, uint? expectedSequence = null,
+        (byte[]? Rtf, byte[]? Html)? rich = null)
     {
         try
         {
             byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(NormalizeLineEndings(text)));
             if (_systemClipboard)
             {
-                if (_source is null || !WindowsClipboard.TryWrite(_source.Handle, text, expectedSequence, out var ownership))
+                if (_source is null || !WindowsClipboard.TryWrite(_source.Handle, text,
+                        rich?.Rtf, rich?.Html, expectedSequence, out var ownership))
                     return false;
                 _ownership = ownership;
                 _remoteSequence = ownership?.Sequence;
@@ -668,12 +682,54 @@ internal sealed class ClipboardBridge : IDisposable
                 // 但也不能扔——用户很可能正要从远端粘到别的程序去。
                 // 暂存最新一份，等窗口回到前台再落地。
                 _pendingRemoteText = text;
+                _pendingRemoteRich = TakeRemoteRichFormats();
                 RunLog.Debug("剪贴板←远端 暂存待落地：会话窗口未获焦点（_hasFocus=false）");
                 return;
             }
             RunLog.Debug($"剪贴板←远端 收到 {text.Length} 字符");
-            ApplyRemoteText(text);
+            ApplyRemoteText(text, null, TakeRemoteRichFormats());
         });
+    }
+
+    /// <summary>
+    /// 取远端提供的富格式（RTF / HTML）。
+    ///
+    /// <para><b>不变量（可判定）：</b>返回的每一份字节都必须是从
+    /// <c>vnc_get_clipboard_data</c> 完整读出的、长度与核心报告的一致
+    /// 的原始字节——**不做任何转码、不截断、不拼接**。
+    /// 理由：RTF 和 HTML 都有严格的格式约定，转码会破坏格式头
+    /// （HTML Format 格式要求以 <c>&lt;html&gt;</c> 开头、
+    /// 以版本标记结尾，截断会让 Word/浏览器解析失败）。</para>
+    ///
+    /// <para><b>纯文本回退</b>：远端没提供某种格式时返回 null，
+    /// 由调用方按纯文本落地。绝不用「猜」的内容补齐。</para>
+    ///
+    /// <para><b>边界</b>：只有<b>系统剪贴板</b>后端能写多格式
+    /// （注入式测试后端只有文本接口）。</para>
+    /// </summary>
+    private (byte[]? Rtf, byte[]? Html)? TakeRemoteRichFormats()
+    {
+        if (!_systemClipboard) return null;
+        try
+        {
+            uint mask = _session.GetClipboardFormats();
+            // mask 为 0 = 旧协议，只支持纯文本。
+            if (mask == 0) return null;
+            byte[]? rtf = null, html = null;
+            if ((mask & VncSession.ClipboardRtf) != 0)
+                rtf = _session.GetClipboardData(VncSession.ClipboardRtf);
+            if ((mask & VncSession.ClipboardHtml) != 0)
+                html = _session.GetClipboardData(VncSession.ClipboardHtml);
+            if (rtf is null && html is null) return null;
+            RunLog.Debug($"剪贴板←远端 富格式: rtf={rtf?.Length ?? 0} html={html?.Length ?? 0}");
+            return (rtf, html);
+        }
+        catch (Exception ex)
+        {
+            // 取富格式失败不能连带纯文本一起失败——纯文本是保底。
+            RunLog.Warn($"[剪贴板] 取远端富格式失败，回退纯文本：{ex.GetType().Name}");
+            return null;
+        }
     }
 
     /// <summary>
@@ -866,8 +922,15 @@ internal sealed class ClipboardBridge : IDisposable
     /// 单独 CR（老 Mac 风格）也一并转成 LF：协议层只认 LF，留 CR
     /// 一样会触发上面的异常。
     /// </summary>
-    internal static string NormalizeLineEndings(string text) =>
-        text.Replace("\r\n", "\n").Replace('\r', '\n');
+    /// </summary>
+    /// 转发到 <see cref="LineEndings.Normalize"/>。
+    ///
+    /// 为什么不直接把实现放这里：<c>WindowsClipboard</c> 只依赖这一个方法，
+    /// 但本类依赖 <c>VncSession</c>（另一个程序集）——把实现独立出去，
+    /// 「只测剪贴板写入」的测试工程就能只编译真正要测的部分，
+    /// **不必复制逻辑**。
+    /// </summary>
+    internal static string NormalizeLineEndings(string text) => LineEndings.Normalize(text);
 
     /// <summary>OpenClipboard 被别的程序占用（ERROR_ACCESS_DENIED）的 HRESULT。</summary>
     /// 用 static readonly 而非 const：const 会被内联进调用方程序集，
