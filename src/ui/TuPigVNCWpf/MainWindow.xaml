@@ -179,7 +179,8 @@
                             <TextBox x:Name="PortInput" Width="76" Style="{StaticResource DarkTextBox}"
                                      AutomationProperties.Name="端口"
                                      ToolTip="VNC 默认端口 5900；留空按 5900 处理"
-                                     MaxLength="5" TextChanged="PortInput_TextChanged"/>
+                                     MaxLength="5" TextChanged="PortInput_TextChanged"
+                                     GotFocus="PortInput_GotFocus" LostFocus="PortInput_LostFocus"/>
                             <TextBlock x:Name="PortHint" Visibility="Collapsed" VerticalAlignment="Center"
                                        Margin="6,0,0,0" FontSize="12" Foreground="{StaticResource ErrBrush}"/>
                         </StackPanel>

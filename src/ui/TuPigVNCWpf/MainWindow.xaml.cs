@@ -1311,13 +1311,54 @@ public partial class MainWindow : Window
     private void Connect_Click(object sender, RoutedEventArgs e) => _ = ConnectAsync();
     private void ServerInput_KeyDown(object sender, KeyEventArgs e)
     { if (e.Key == Key.Enter) { e.Handled = true; _ = ConnectAsync(); } }
+    /// <summary>
+    /// 「谁最后被编辑」标记：地址框 vs 端口框。
+    ///
+    /// <para><b>为什么需要</b>：端口框既是对地址里端口的**回显**，又是用户
+    /// 可以**覆盖**的输入框。两种意图会打架：
+    /// 地址框写 <c>host:5901</c> → 端口框该显示 5901；
+    /// 用户随后在端口框填 5902 → 地址框不该被覆盖；
+    /// 用户再改地址框成 <c>host</c> → 端口框该**清空**（回到 5900），
+    /// 而不是留着上一次的 5902 显示一个「实际不会用」的数字。</para>
+    ///
+    /// <para><b>判定方式</b>：用焦点——谁最后获得焦点谁说了算。
+    /// 用户在端口框打字时焦点在端口框，地址框的 TextChanged 不动端口框；
+    /// 用户改地址框时焦点在地址框，端口框跟随地址。</para>
+    /// </summary>
+    private bool _portEditedByUser;
+
     private void ServerInput_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (ServerPlaceholder is null) return;
         ServerPlaceholder.Visibility = ServerInput.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        // 地址框带端口时，端口框即时回显（用户能看到实际用的端口）。
-        if (PortInput is not null && TryExtractExplicitPort(ServerInput.Text.Trim(), out int p))
+        /* 不变量（可判定）：地址框与端口框显示的端口必须一致——
+           地址带端口时端口框显示它；地址不带端口时端口框**必须为空**
+           （空 = 5900）。残留旧值会让用户以为连的是那个端口，实际连的
+           是 5900——「端口没清理掉」就是这么来的（猪哥 2026-12-23 反馈：
+           把 host::5 删成 host::，端口框还留着 5）。
+
+           例外：用户刚在端口框里手动填过值时，地址框的变化不覆盖它
+           （用户的显式指定优先）——用焦点判定。 */
+        if (PortInput is null) return;
+        if (!PortInput.IsKeyboardFocusWithin && !ServerInput.IsKeyboardFocusWithin
+            && _portEditedByUser)
+            return;
+        if (TryExtractExplicitPort(ServerInput.Text.Trim(), out int p))
             PortInput.Text = p.ToString();
+        else if (PortInput.Text.Length > 0)
+            PortInput.Text = "";   // 地址不带端口 → 端口框回到「空 = 5900」
+    }
+
+    /// <summary>端口框被用户编辑 → 记下「端口是用户说了算」。</summary>
+    private void PortInput_GotFocus(object sender, RoutedEventArgs e)
+    {
+        _portEditedByUser = PortInput.Text.Trim().Length > 0;
+    }
+
+    /// <summary>端口框失去焦点且内容为空 → 恢复「地址说了算」。</summary>
+    private void PortInput_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (PortInput.Text.Trim().Length == 0) _portEditedByUser = false;
     }
 
     /// <summary>
