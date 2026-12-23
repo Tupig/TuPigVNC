@@ -224,6 +224,36 @@ internal sealed class ShortcutHandler
     public static string ModifierString(Modifier mask) => string.Join("+", ModifierNames(mask));
 
     /// <summary>
+    /// 界面显示用的修饰键串：Super 显示成 <c>Win</c>。
+    ///
+    /// <para><b>为什么单独一套</b>：设置页的复选框标签是「Win」
+    /// （<c>MainWindow.xaml.cs</c> 的 Check("Win", ...)），
+    /// 而 <see cref="ModifierNames"/> 输出的是「Super」——同一个东西
+    /// 在设置页叫 Win、回到摘要里变成 Super，用户看到自相矛盾
+    /// （2026-12-23 界面文案盘点发现）。
+    ///
+    /// <para><b>为什么不直接改 <see cref="ModifierNames"/></b>：它同时
+    /// 喂给 <see cref="ModifierConfigValue"/> 写进配置文件的
+    /// <c>ShortcutModifiers</c> 键。改成 "Win" 会让配置值变成中文/别名，
+    /// 与原生 <c>parameters.cxx</c> 的 <c>{"Ctrl","Alt"}</c> 格式不一致，
+    /// 读别人的配置文件会静默失效。显示与存储必须是两套格式——
+    /// 这条 <see cref="ModifierConfigValue"/> 的注释里已经写明过。</para>
+    /// </summary>
+    public static string ModifierDisplayString(Modifier mask) =>
+        string.Join("+", DisplayNames(mask));
+
+    private static List<string> DisplayNames(Modifier mask)
+    {
+        var parts = new List<string>();
+        if ((mask & Modifier.Control) != 0) parts.Add("Ctrl");
+        if ((mask & Modifier.Shift) != 0) parts.Add("Shift");
+        if ((mask & Modifier.Alt) != 0) parts.Add("Alt");
+        // 显示用 Win（与设置页复选框一致），存储仍是 Super。
+        if ((mask & Modifier.Super) != 0) parts.Add("Win");
+        return parts;
+    }
+
+    /// <summary>
     /// 把修饰键位序列化成**配置值**：逗号分隔，与
     /// <see cref="ParseModifiers"/> 互逆，也与原生
     /// <c>parameters.cxx</c> 的 <c>EnumListParameter</c> 格式一致

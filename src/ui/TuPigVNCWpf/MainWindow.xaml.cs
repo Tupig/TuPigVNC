@@ -3760,7 +3760,9 @@ public partial class MainWindow : Window
             if (_draft.Shift) mask |= ShortcutHandler.Modifier.Shift;
             if (_draft.Alt) mask |= ShortcutHandler.Modifier.Alt;
             if (_draft.Super) mask |= ShortcutHandler.Modifier.Super;
-            string text = ShortcutHandler.ModifierString(mask);
+            // 显示用 ModifierDisplayString（Super 显示成 Win，与设置页复选框一致）；
+            // 存储仍用 ModifierConfigValue（英文名，与原生配置格式一致）。
+            string text = ShortcutHandler.ModifierDisplayString(mask);
             ((TextBlock)summary).Text = text.Length == 0
                 ? "当前未设置快捷键修饰键：所有按键原样发给远端。"
                 : $"当前组合：{text} + 字母键（G 抓取键盘 / M 最小化 / Enter 全屏 / 空格只发修饰键）";
