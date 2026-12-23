@@ -101,7 +101,20 @@ void BufferedInStream::ensureSpace(size_t needed)
       while (newSize < peakUsage)
         newSize *= 2;
 
-      // 缓冲区已空，直接重置所有内容
+      // 缓冲区已空（avail()==0，即 end==ptr），直接重置所有内容。
+      //
+      // ⚠️ **必须先把「已读但未归位」的字节数累加进 offset**（2026-12-23 修）：
+      // 缩容把 ptr 归位到 start，ptr - start 于是归零；那部分字节没被
+      // 累加，pos()（= offset + ptr - start）就会**少算**，缩容后
+      // pos() 直接归零（实测：读 8192 字节后缩容，pos() 从 8192 变 0）。
+      //
+      // 为什么这里容易漏：本文件有三处搬移逻辑——扩容分支（:81）与
+      // 「移动数据」分支（:118）都做了 `offset += ptr - start;`，
+      // 只有缩容分支漏了。同一件事两处做一处不做，读代码时极易看漏。
+      //
+      // 不变量（可判定）：**pos() 在任何操作前后必须连续**——它等于
+      // 「已经从流里取走的字节总数」，不能因为内部缓冲区重排而变。
+      offset += ptr - start;
       delete [] start;
       ptr = end = start = new uint8_t[newSize];
       bufSize = newSize;
