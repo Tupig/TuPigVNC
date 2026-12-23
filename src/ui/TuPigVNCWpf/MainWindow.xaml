@@ -37,12 +37,32 @@
                           基础边框厚度必须和选中态一样（2,0,0,0）：
                           否则勾选时文字会整体右移 2px，切换导航时肉眼可见地抖。
                         -->
+                        <!--
+                          Grid 套 ContentPresenter + 红点槽：红点用 Grid 绝对定位
+                          放在**按钮右上角**，不参与内容排列。
+                          之前把红点放进内容的横向 StackPanel（负 margin 叠图标
+                          右上），结果它压在「更新与关于」的「于」字上——
+                          角标必须完全不占内容宽度、也不压字（猪哥 2026-12-23 反馈）。
+                        -->
                         <Border x:Name="Root" Background="Transparent" CornerRadius="5"
                                 BorderBrush="Transparent" BorderThickness="2,0,0,0"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Left"
-                                              VerticalAlignment="Center"/>
+                            <Grid>
+                                <ContentPresenter HorizontalAlignment="Left"
+                                                  VerticalAlignment="Center"/>
+                                <!--
+                                  角标槽：Visibility 由代码控制（ShowUpdateBadge）。
+                                  贴在按钮**右上角**——用负 margin 往右上溢出内容区，
+                                  完全不参与内容排列，因此不会压住「更新与关于」的
+                                  「于」字（猪哥 2026-12-23 反馈）。
+                                -->
+                                <Ellipse x:Name="UpdateBadge" Width="8" Height="8"
+                                         HorizontalAlignment="Right" VerticalAlignment="Top"
+                                         Margin="0,-5,-5,0"
+                                         Fill="{StaticResource ErrBrush}"
+                                         Visibility="Collapsed"/>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{StaticResource RecordActiveBrush}"/><Setter Property="Foreground" Value="{StaticResource TextBrush}"/></Trigger>

@@ -4074,20 +4074,14 @@ public partial class MainWindow : Window
             /* 不变量（可判定）：红点只在「已确认存在更新且用户尚未看过更新页」时
                可见；进过更新与关于页后红点消失。红点是提示入口，不是状态存储——
                真正的「是否更新过」判断永远以版本比较（HasUpdate）为准。
-               叠在图标右上角（角标惯例）：导航项可用内容宽 89px，图标16+间距6+
-               文字65 已占 87，红点若排正常流（+3+8=98）会溢出被裁——2026-12-23
-               实测 RenderSize=0、像素/UIA 双证不可见。负左 margin -10 让它
-               叠回图标右上，不占横向空间。 */
-            _updateBadge = new System.Windows.Shapes.Ellipse
-            {
-                Width = 8, Height = 8,
-                Fill = (System.Windows.Media.Brush)FindResource("ErrBrush"),
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(-10, -2, 0, 0),
-                Visibility = Visibility.Collapsed,
-            };
-            AutomationProperties.SetName(_updateBadge, "有可用更新");
-            panel.Children.Add(_updateBadge);
+
+               红点本体在**模板里**（NavButton 模板的 UpdateBadge 槽，
+               Grid 绝对定位在按钮右上角），不在内容里——放内容里会压住
+               「更新与关于」的最后一个字（猪哥 2026-12-23 反馈）。
+
+               模板槽在**首次调用 SetLabel 时还没应用**（构造函数早于
+               模板展开），所以这里不急着取——由 ShowUpdateBadge 在
+               真正要显示时现取（那时模板早已就绪）。 */
         }
         control.Content = panel;
         AutomationProperties.SetName(control, label);
@@ -4099,7 +4093,14 @@ public partial class MainWindow : Window
     /// </summary>
     internal void ShowUpdateBadge(bool show)
     {
-        if (_updateBadge is not null)
-            _updateBadge.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        /* 懒取模板槽：构造函数里模板还没展开，那时 FindName 返回 null。
+           到这里（用户点了更新检查之后）模板一定就绪了。
+           找不到就说明模板被改过——这时不该崩，只是不显示红点，
+           用户仍能从「更新与关于」页里看到版本信息。 */
+        _updateBadge ??= NavAbout.Template?.FindName("UpdateBadge", NavAbout) as System.Windows.Shapes.Ellipse;
+        if (_updateBadge is null) return;
+        if (_updateBadge.Visibility != Visibility.Visible)
+            AutomationProperties.SetName(_updateBadge, "有可用更新");
+        _updateBadge.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 }
