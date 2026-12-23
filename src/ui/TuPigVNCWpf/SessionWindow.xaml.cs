@@ -815,7 +815,12 @@ public partial class SessionWindow : Window
                 // #65：指针节流口径（因果清晰：发出去了就是发出去了）。
                 $"Pointer.SentMovesTotal[{_pointer.SentMoves}] " +
                 $"Pointer.SentButtonChangesTotal[{_pointer.SentButtonChanges}] " +
-                $"Pointer.MergedDropsTotal[{_pointer.MergedDrops}]");
+                $"Pointer.MergedDropsTotal[{_pointer.MergedDrops}] " +
+                // 定时器实际触发延迟：Avg=Sum/Count（单批口径靠增量差算，
+                // 不能拿累计值直接当单次值），Max 反映最坏饿死程度。
+                $"Pointer.TimerLatencyAvgMs[{(_pointer.LatencyCount > 0 ? (double)_pointer.LatencySumMs / _pointer.LatencyCount : 0):F1}] " +
+                $"Pointer.TimerLatencyMaxMs[{_pointer.LatencyMaxMs}] " +
+                $"Pointer.TimerLatencyCount[{_pointer.LatencyCount}]");
         }
         catch (Exception ex)
         {

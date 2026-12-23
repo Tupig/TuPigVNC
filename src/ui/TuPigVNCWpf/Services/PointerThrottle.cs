@@ -18,6 +18,7 @@ internal sealed class PointerThrottle : IDisposable
     private ushort _lastButtonMask;
     private bool _hasPending;
     private (int X, int Y, ushort Mask) _pending;
+    private long _pendingEnqueuedTicks;
     private bool _disposed;
 
     /* 不变量（#65，可判定）：**收到的移动事件数 ≥ 实际发出的移动事件数**，
@@ -30,6 +31,18 @@ internal sealed class PointerThrottle : IDisposable
     public long SentButtonChanges { get; private set; }
     public long MergedDrops => ReceivedMoves - SentMoves;
 
+    /* 定时器实际触发延迟（#65 诊断）：待发事件入队到定时器真正触发发出
+       之间的毫秒数。名义间隔是 17ms，如果实际延迟长期显著大于它
+       （比如 100ms+），说明定时器被更高优先级的工作饿死。
+       单批口径：Sum/Max/Count 由诊断快照按增量读后自行算 P50/P95，
+       这里只记三项原始累计值，与渲染侧诊断口径一致。 */
+    private long _latencySumMs;
+    private long _latencyMaxMs;
+    private long _latencyCount;
+    public long LatencySumMs => _latencySumMs;
+    public long LatencyMaxMs => _latencyMaxMs;
+    public long LatencyCount => _latencyCount;
+
     /// <param name="send">真正发出去的回调。</param>
     /// <param name="intervalMs">合并间隔；0 表示不限速（每个事件都发）。</param>
     public PointerThrottle(Action<int, int, ushort> send, int intervalMs, Dispatcher dispatcher)
@@ -37,15 +50,20 @@ internal sealed class PointerThrottle : IDisposable
         _send = send;
         // 用局部变量避免「可能为空」的警告：定时器回调只在自己活着时触发。
         DispatcherTimer? timer = null;
+        // 优先级必须用 Render 而不是 Input：Dispatcher 按「优先级 + 入队顺序」
+        // 调度，Render > Input。渲染定时器（8ms 一跳）让渲染队列几乎永远
+        // 非空，Input 级回调会被持续插队饿死——实测 17ms 间隔的实际触发
+        // 只有 9 次/秒（#65 拖动卡顿根因）。同用 Render 级后不受渲染插队影响。
         timer = new DispatcherTimer(
             TimeSpan.FromMilliseconds(Math.Max(1, intervalMs)),
-            DispatcherPriority.Input,
+            DispatcherPriority.Render,
             (_, _) =>
             {
                 timer?.Stop();
                 if (!_hasPending) return;
                 _hasPending = false;
                 SentMoves++;
+                RecordLatency();
                 _send(_pending.X, _pending.Y, _pending.Mask);
             },
             dispatcher);
@@ -73,8 +91,18 @@ internal sealed class PointerThrottle : IDisposable
         // 纯移动：记住最后一次位置，等间隔到点再发。
         ReceivedMoves++;
         _pending = (x, y, buttonMask);
+        _pendingEnqueuedTicks = Environment.TickCount64;
         _hasPending = true;
         if (!_timer.IsEnabled) _timer.Start();
+    }
+
+    private void RecordLatency()
+    {
+        long delayMs = Environment.TickCount64 - _pendingEnqueuedTicks;
+        if (delayMs < 0) delayMs = 0;
+        _latencySumMs += delayMs;
+        if (delayMs > _latencyMaxMs) _latencyMaxMs = delayMs;
+        _latencyCount++;
     }
 
     /// <summary>把还没发出去的位置立刻发掉（比如松手时）。</summary>
@@ -84,6 +112,7 @@ internal sealed class PointerThrottle : IDisposable
         _hasPending = false;
         _timer.Stop();
         SentMoves++;
+        RecordLatency();
         _send(_pending.X, _pending.Y, _pending.Mask);
     }
 
