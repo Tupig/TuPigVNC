@@ -9,7 +9,7 @@ AppPublisher=TuPigVNC team
 AppPublisherURL=https://github.com/TuPig/TuPigVNC
 DefaultDirName={pf}\TuPigVNC server
 DefaultGroupName=TuPigVNC server
-LicenseFile=@CMAKE_SOURCE_DIR@\LICENCE.TXT
+LicenseFile=@CMAKE_SOURCE_DIR@\src\build\release\LICENSE-SUMMARY.rtf
 
 [Dirs]
 ; This directory is necessary to prevent the X509 file chooser from causing
@@ -24,21 +24,21 @@ Source: "@CMAKE_SOURCE_DIR@\doc\README.rst"; DestDir: "{app}"; Flags: ignorevers
 Source: "@CMAKE_SOURCE_DIR@\LICENCE.TXT"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\VNC server (User-Mode)\Run VNC server"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-noconsole";
-Name: "{group}\VNC server (User-Mode)\Configure VNC server"; FileName: "{app}\vncconfig.exe"; Parameters: "-user";
+Name: "{group}\VNC server (User-Mode)\运行 VNC 被控端"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-noconsole";
+Name: "{group}\VNC server (User-Mode)\配置 VNC 被控端"; FileName: "{app}\vncconfig.exe"; Parameters: "-user";
 
-Name: "{group}\VNC server (Service-Mode)\Configure VNC service"; FileName: "{app}\vncconfig.exe"; Parameters: "-noconsole -service";
-Name: "{group}\VNC server (Service-Mode)\Register VNC service"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-register";
-Name: "{group}\VNC server (Service-Mode)\Unregister VNC service"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-unregister";
-Name: "{group}\VNC server (Service-Mode)\Start VNC service"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-noconsole -start";
-Name: "{group}\VNC server (Service-Mode)\Stop VNC service"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-noconsole -stop";
-Name: "{group}\License"; FileName: "write.exe"; Parameters: "LICENCE.TXT"; WorkingDir: "{app}"; Flags: "useapppaths"
-Name: "{group}\Read me"; FileName: "write.exe"; Parameters: "README.rst"; WorkingDir: "{app}"; Flags: "useapppaths"
-Name: "{group}\Uninstall TuPigVNC server"; FileName: "{uninstallexe}"; WorkingDir: "{app}";
+Name: "{group}\VNC server (Service-Mode)\配置 VNC 服务"; FileName: "{app}\vncconfig.exe"; Parameters: "-noconsole -service";
+Name: "{group}\VNC server (Service-Mode)\注册 VNC 服务"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-register";
+Name: "{group}\VNC server (Service-Mode)\注销 VNC 服务"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-unregister";
+Name: "{group}\VNC server (Service-Mode)\启动 VNC 服务"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-noconsole -start";
+Name: "{group}\VNC server (Service-Mode)\停止 VNC 服务"; FileName: "{app}\TuPigVNCServer.exe"; Parameters: "-noconsole -stop";
+Name: "{group}\许可证"; FileName: "write.exe"; Parameters: "LICENCE.TXT"; WorkingDir: "{app}"; Flags: "useapppaths"
+Name: "{group}\发行说明"; FileName: "write.exe"; Parameters: "README.rst"; WorkingDir: "{app}"; Flags: "useapppaths"
+Name: "{group}\卸载 TuPigVNC 被控端"; FileName: "{uninstallexe}"; WorkingDir: "{app}";
 
 [Tasks]
-Name: installservice; Description: "&Register new TuPigVNC server as a system service"; GroupDescription: "Server configuration:"; 
-Name: startservice; Description: "&Start or restart TuPigVNC service"; GroupDescription: "Server configuration:";
+Name: installservice; Description: "将新的 TuPigVNC 被控端注册为系统服务(&R)"; GroupDescription: "被控端配置";
+Name: startservice; Description: "启动或重新启动 TuPigVNC 服务(&S)"; GroupDescription: "被控端配置";
 
 [Run]
 Filename: "{app}\TuPigVNCServer.exe"; Parameters: "-register"; Tasks: installservice
@@ -105,7 +105,7 @@ var
 function InitializeSetup: Boolean;
 begin
   GetWindowsVersionEx(OSVersion);
-  SuppressibleMsgBox('TuPigVNC Windows server is currently unmaintained and may not function correctly.', mbError, MB_OK, IDOK);
+  SuppressibleMsgBox('这是独立的被控端安装包（TuPigVNC server）。', mbError, MB_OK, IDOK);
   Result := True;
 end;
 
@@ -136,11 +136,11 @@ begin
     o Modify Service-Mode start menu commands so they run as administrator.
     o Set up the SoftwareSASGeneration system policy so as to allow services to simulate Ctrl+Alt+Del. }
   if (CurStep = ssPostInstall) and (OSVersion.Major >= 6) then begin
-    SetRunAsUserFlag('{group}\VNC server (Service-Mode)\Configure VNC Service.lnk');
-    SetRunAsUserFlag('{group}\VNC server (Service-Mode)\Register VNC Service.lnk');
-    SetRunAsUserFlag('{group}\VNC server (Service-Mode)\Unregister VNC Service.lnk');
-    SetRunAsUserFlag('{group}\VNC server (Service-Mode)\Start VNC Service.lnk');
-    SetRunAsUserFlag('{group}\VNC server (Service-Mode)\Stop VNC Service.lnk');
+    SetRunAsUserFlag('{group}\VNC server (Service-Mode)\配置 VNC 服务.lnk');
+    SetRunAsUserFlag('{group}\VNC server (Service-Mode)\注册 VNC 服务.lnk');
+    SetRunAsUserFlag('{group}\VNC server (Service-Mode)\注销 VNC 服务.lnk');
+    SetRunAsUserFlag('{group}\VNC server (Service-Mode)\启动 VNC 服务.lnk');
+    SetRunAsUserFlag('{group}\VNC server (Service-Mode)\停止 VNC 服务.lnk');
     if not RegQueryDWordValue(
       HKEY_LOCAL_MACHINE, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System',
       'SoftwareSASGeneration', Flags
