@@ -256,17 +256,34 @@ int WINAPI WinMain(HINSTANCE /*inst*/, HINSTANCE /*prevInst*/, char* /*cmdLine*/
   try {
   // - 初始化可用的日志器
     //freopen("\\\\drupe\\tjr\\WinVNC4.log","ab",stderr);
+
+    /*
+     * initStdIOLoggers() 必须**无条件**调用，不能只在 _DEBUG 分支里调。
+     *
+     * 为什么：下面 Release 分支写 `*:stderr:0`，而 LogParameter::setParam
+     * 会按名字去找名为 "stderr" 的 logger。找不到 → 这一行失败。
+     * 老实现里 setParam 失败前已经执行了 `*::0` 把所有日志关掉，
+     * 于是被控端的文件日志和事件日志**全部哑掉**——
+     * 实测 TuPigVNCServer.log 是 0 字节，每次启动还打两行
+     * 「无效的日志目标：stderr」。
+     *
+     * 现在：stderr logger 一定注册 → `*:stderr:0` 不再失败；
+     * stderr 只在 Debug 下重定向到控制台，Release 下即使注册了
+     * 也不会有输出（WinMain 是 GUI 子系统，没有控制台）。
+     */
+    initStdIOLoggers();
+
 #ifdef _DEBUG
     AllocConsole();
 	freopen("CONIN$", "rb", stdin);
 	freopen("CONOUT$", "wb", stdout);
 	freopen("CONOUT$", "wb", stderr);
     setbuf(stderr, nullptr);
-	initStdIOLoggers();
-	logParams.setParam("*:stderr:100");
+    logParams.setParam("*:stderr:100");
 #else
-	logParams.setParam("*:stderr:0");
+    logParams.setParam("*:stderr:0");
 #endif
+
     /* 日志统一写入用户状态目录下的 logs 子目录，
      * 避免在磁盘根目录（如 C:\temp）中散落文件。 */
     {
@@ -274,7 +291,18 @@ int WINAPI WinMain(HINSTANCE /*inst*/, HINSTANCE /*prevInst*/, char* /*cmdLine*/
       if (statedir != nullptr) {
         std::string logdir = std::string(statedir) + "\\logs";
         mkdir_p(logdir.c_str(), 0700);
-        initFileLogger((logdir + "\\TuPigVNCServer.log").c_str());
+        if (initFileLogger((logdir + "\\TuPigVNCServer.log").c_str())) {
+          /*
+           * initFileLogger 只是把 "file" 这个 logger 注册进去，
+           * **不会**把任何日志写入器指向它——见 Logger_file.h:79
+           * 「调用后需再 setLogParams("*:file:<level>") 把日志导向 file」。
+           *
+           * 这一句以前从来没写过，所以被控端的文件日志一直是 0 字节。
+           * 级别取 100（debug 全量），与客户端 2026-12-17 定的
+           * 「全项目日志级别统一 debug」一致，被控端出问题时能看到完整现场。
+           */
+          logParams.setParam("*:file:100");
+        }
       }
     }
     rfb::win32::initEventLogLogger(VNCServerService::Name);
