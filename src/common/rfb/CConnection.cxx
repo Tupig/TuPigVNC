@@ -896,8 +896,11 @@ void CConnection::applePasteboardFormats(const uint8_t* raw, int rawLen)
   const std::vector<uint8_t> data(raw, raw + rawLen);
   /* #38：只看「声明了哪些格式」，不看数据长度。promises 阶段数据段为空，
      用 extractUtf8Text 判断会把「声明了文本」误判成「没有文本」。 */
+  /* #48：RTF 也算「有内容」——macOS 带格式的文本会同时声明
+     public.rtf，只看文本会让「声明了 RTF 但正文没拉」，富文本到不了。 */
   if (applePasteboard::hasUtf8TextFlavour(data) ||
-      applePasteboard::hasPngFlavour(data))
+      applePasteboard::hasPngFlavour(data) ||
+      applePasteboard::hasRtfFlavour(data))
     writer()->writeAppleMessage(applePasteboard::buildFetchPasteboard(false));
 }
 
@@ -942,6 +945,31 @@ void CConnection::applePasteboard(const uint8_t* raw, int rawLen)
     vlog.info(_("Apple Pasteboard：收到远端图片 %d 字节"), (int)png.size());
     if (appleImageHandler_)
       appleImageHandler_(png.data(), png.size());
+    return;
+  }
+
+  /* RTF 路径（#48）：macOS 剪贴板里带格式的文本同时提供
+     public.utf8-plain-text 和 public.rtf。纯文本已经被上面那条
+     路径取走了（serverCutText），这里再把 RTF 原样上报，
+     让本机剪贴板能同时拿到纯文本和富格式。
+
+     不变量：上报的字节必须是 flavour 包里 public.rtf 的**原样**
+     data 段——不转码不截断。RTF 头 "{\rtf1" 是解析器的格式判据，
+     动了 Word/浏览器就解析失败。
+
+     回环防护：和文本/图片各自独立地比指纹——刚发出去的 RTF
+     再收到时不重复上报（否则用户会看到「粘回来的是我刚发的」）。 */
+  std::vector<uint8_t> rtf;
+  if (applePasteboard::extractRtf(data, &rtf)) {
+    const uint64_t rtfFingerprint = applePasteboard::fingerprint(rtf);
+    if (appleSentRtfFingerprint_ != 0 &&
+        rtfFingerprint == appleSentRtfFingerprint_) {
+      vlog.debug("Apple Pasteboard：RTF 与刚发出的相同，判定回环，忽略");
+      return;
+    }
+    vlog.info(_("Apple Pasteboard：收到远端 RTF %d 字节"), (int)rtf.size());
+    if (appleRtfHandler_)
+      appleRtfHandler_(rtf.data(), rtf.size());
   }
 }
 

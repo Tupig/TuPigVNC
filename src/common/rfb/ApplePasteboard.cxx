@@ -430,6 +430,31 @@ bool rfb::applePasteboard::hasPngFlavour(const std::vector<uint8_t>& flavourData
   });
 }
 
+bool rfb::applePasteboard::extractRtf(const std::vector<uint8_t>& flavourData,
+                                       std::vector<uint8_t>* out)
+{
+  if (out == nullptr)
+    return false;
+  /* 不变量：原样取出 public.rtf 的 data 段，不转码不截断。
+     RTF 是以 "{\rtf1" 开头的文本格式，解析器靠这个头识别格式，
+     任何字节级改动都会让 Word/浏览器解析失败（#48）。 */
+  return walkFlavours(flavourData, [&](const std::string& name,
+                                       const uint8_t* data, uint32_t len) {
+    if (name != "public.rtf" || len == 0)
+      return false;
+    out->assign(data, data + len);
+    return true;
+  });
+}
+
+bool rfb::applePasteboard::hasRtfFlavour(const std::vector<uint8_t>& flavourData)
+{
+  return walkFlavours(flavourData, [](const std::string& name,
+                                      const uint8_t* /*data*/, uint32_t /*len*/) {
+    return name == "public.rtf";
+  });
+}
+
 uint64_t rfb::applePasteboard::fingerprint(const std::vector<uint8_t>& data)
 {
   // FNV-1a 64 位：稳定、无依赖、够用于「同一份内容」判定。

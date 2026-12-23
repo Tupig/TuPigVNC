@@ -63,6 +63,9 @@ internal sealed class ClipboardBridge : IDisposable
     /// </summary>
     private (byte[]? Rtf, byte[]? Html)? _pendingRemoteRich;
 
+    /// <summary>Apple 通道暂存的远端 RTF（#48）。null = 还没收到。</summary>
+    private byte[]? _pendingAppleRtf;
+
     /* 不变量（可判定，活 2）：本机剪贴板变化因「会话窗口不在前台」被跳过
        时，此标志必须被置位且到下次成功推送前保持置位；任何其它跳过原因
        （viewOnly/关发送/disposed）不得置位它。UI 用它提示「复制了但没发
@@ -193,6 +196,11 @@ internal sealed class ClipboardBridge : IDisposable
             // Apple 图片剪贴板（实验性）：远端 PNG 到达时写本机剪贴板。
             // 回调在事件循环线程触发，OnRemoteImage 内部切回 UI 线程。
             _session.SetAppleImageCallback(OnRemoteImage);
+            // Apple 富文本剪贴板（#48）：远端 RTF 到达时暂存，等纯文本
+            // 一起落地。Apple 通道的纯文本走传统 ServerCutText、RTF 走
+            // 私有 pasteboard 回调，两条路到达顺序不保证——所以不能
+            // 「谁先到谁写」，要等齐了再写。
+            _session.SetAppleRtfCallback(OnRemoteRtf);
             // 告知服务器我们的剪贴板为空，让它有机会推送当前内容。
             _session.AnnounceClipboard(false);
             RunLog.Debug("ClipboardBridge.Start: 已订阅并发出 Announce(false)");
@@ -687,7 +695,15 @@ internal sealed class ClipboardBridge : IDisposable
                 return;
             }
             RunLog.Debug($"剪贴板←远端 收到 {text.Length} 字符");
-            ApplyRemoteText(text, null, TakeRemoteRichFormats());
+            /* Apple 通道的 RTF 可能先到也可能后到：先到 → 暂存在
+               _pendingAppleRtf 里（OnRemoteRtf 处理）；后到 → 下面这行
+               把它取出来一起写。两种顺序最终剪贴板里都有 RTF。 */
+            byte[]? appleRtf = _pendingAppleRtf;
+            _pendingAppleRtf = null;
+            var rich = TakeRemoteRichFormats();
+            ApplyRemoteText(text, null, appleRtf is not null
+                ? (appleRtf, rich?.Html)
+                : rich);
         });
     }
 
@@ -744,6 +760,47 @@ internal sealed class ClipboardBridge : IDisposable
     /// _pendingRemoteText，图片暂存要双份状态机，实验阶段从简，
     /// 不在后台动用户剪贴板是底线）。
     /// </summary>
+    /// <summary>
+    /// 远端 RTF 到达（Apple 私有通道，事件循环线程触发）。
+    ///
+    /// <para><b>不变量（可判定）：</b>暂存的 RTF 字节必须是原生给的
+    /// **原样**内容——不转码、不截断、不加壳。RTF 头
+    /// <c>{\rtf1</c> 是 Word/浏览器的格式判据，动了就解析失败。</para>
+    ///
+    /// <para><b>为什么暂存而不是立刻写</b>：Apple 通道的纯文本走传统
+    /// ServerCutText、RTF 走私有回调，两条路到达顺序不保证。立刻写
+    /// RTF 会先写出一个「只有 RTF、没有纯文本」的剪贴板，纯文本随后
+    /// 到达再写一次又会把 RTF 冲掉——最终用户拿到的还是纯文本。
+    /// 所以：RTF 暂存，等纯文本到达时一起落地。</para>
+    /// </summary>
+    private void OnRemoteRtf(byte[] rtf)
+    {
+        if (_disposed || !_accept) return;
+        if (rtf.Length == 0) return;
+        /* 不变量：RTF 必须以 "{\rtf1" 开头才算合法——不合法就拒绝，
+           免得把乱七八糟的字节写进本机剪贴板。 */
+        if (rtf.Length < 6 || rtf[0] != (byte)'{' || rtf[1] != (byte)'\\' ||
+            rtf[2] != (byte)'r' || rtf[3] != (byte)'t' || rtf[4] != (byte)'f')
+        {
+            RunLog.Warn("剪贴板←远端 RTF 头不合法，拒绝写入");
+            return;
+        }
+        _dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed || !_accept) return;
+            _pendingAppleRtf = rtf;
+            RunLog.Debug($"剪贴板←远端 RTF {rtf.Length} 字节已暂存");
+            // 纯文本如果已经到过，就现在一起落地。
+            if (_pendingRemoteText is { } pending)
+            {
+                _pendingRemoteText = null;
+                _pendingRemoteRich = null;
+                ApplyRemoteText(pending, null, (_pendingAppleRtf, null));
+                _pendingAppleRtf = null;
+            }
+        });
+    }
+
     private void OnRemoteImage(byte[] png)
     {
         if (_disposed || !_accept) return;
@@ -999,6 +1056,7 @@ internal sealed class ClipboardBridge : IDisposable
             _session.ClipboardAnnounced -= OnRemoteAnnounce;
             // 取消原生图片回调，防止事件循环线程再往已释放的桥上派发。
             _session.SetAppleImageCallback(null);
+            _session.SetAppleRtfCallback(null);
         }
         if (_send) _session.ClipboardRequested -= OnRemoteRequest;
         _offer = null;

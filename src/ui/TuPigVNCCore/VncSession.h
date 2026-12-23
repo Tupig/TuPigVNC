@@ -123,6 +123,9 @@ public:
   /* 远端图片回调（实验性）：收到合法 PNG 时在事件循环线程触发。
      数据只在回调期间有效，实现必须立即拷贝。 */
   void setAppleImageHandler(std::function<void(const uint8_t*, size_t)> fn);
+
+  /// 设置远端 RTF 回调（#48）：Apple 对端发来 public.rtf 时触发。
+  void setAppleRtfHandler(std::function<void(const uint8_t*, size_t)> fn);
   void setEncoding(int encoding);
   void setCompressLevel(int level);
   void setQualityLevel(int level);

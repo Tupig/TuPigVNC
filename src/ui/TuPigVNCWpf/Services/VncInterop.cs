@@ -93,6 +93,9 @@ internal delegate void ClipboardRequestCallback(IntPtr ud);
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal delegate void AppleImageCallback(IntPtr ud, IntPtr data, UIntPtr len);
 
+/// <summary>Apple 通道远端 RTF 回调（#48）。</summary>
+internal delegate void AppleRtfCallback(IntPtr ud, IntPtr data, UIntPtr len);
+
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal delegate void CursorCallback(IntPtr ud, int width, int height,
     int hotX, int hotY, IntPtr rgba);
@@ -316,6 +319,11 @@ internal static class VncInterop
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_set_apple_image_callback(IntPtr s,
         AppleImageCallback? fn, IntPtr ud);
+
+    [DllImport("TuPigVNCCore", EntryPoint = "vnc_set_apple_rtf_callback")]
+    internal static extern void vnc_set_apple_rtf_callback(
+        IntPtr handle,
+        AppleRtfCallback? fn, IntPtr ud);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_set_encoding(IntPtr s, int encoding);
@@ -564,7 +572,9 @@ internal sealed class VncSession : IDisposable
     // 原生 vnc_set_apple_image_callback 只存函数指针，托管委托一旦被 GC
     // 回收，下一次原生回调就是野函数指针，直接崩溃。
     private readonly AppleImageCallback _onAppleImage;
+    private readonly AppleRtfCallback _onAppleRtf;
     private Action<byte[]>? _appleImageHandler;
+    private Action<byte[]>? _appleRtfHandler;
     private readonly CursorCallback _onCursor;
     private readonly CursorPosCallback _onCursorPos;
     private readonly NameCallback _onName;
@@ -652,6 +662,7 @@ internal sealed class VncSession : IDisposable
         _onClipboardAnnounce = OnClipboardAnnounce;
         _onClipboardRequest = OnClipboardRequest;
         _onAppleImage = OnAppleImage;
+        _onAppleRtf = OnAppleRtf;
         _onCursor = OnCursor;
         _onCursorPos = (ud, x, y) => { };
         _onName = OnName;
@@ -1351,6 +1362,32 @@ internal sealed class VncSession : IDisposable
         finally { Unpin(); }
     }
 
+    /// <summary>
+    /// 注册/取消远端 RTF 回调（Apple 通道，#48）。handler 为 null 取消注册。
+    /// 回调在事件循环线程触发，字节在回调返回后即失效——本方法内部当场
+    /// 拷贝成托管数组后再上抛，订阅方拿到的数组可安全持有。
+    /// </summary>
+    public void SetAppleRtfCallback(Action<byte[]>? handler)
+    {
+        _appleRtfHandler = handler;
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try
+        {
+            try
+            {
+                VncInterop.vnc_set_apple_rtf_callback(handle,
+                    handler is null ? null : _onAppleRtf, IntPtr.Zero);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                // 旧核心无此符号：订阅方拿不到富文本，但不影响文本剪贴板。
+            }
+            catch (DllNotFoundException) { }
+        }
+        finally { Unpin(); }
+    }
+
     public void SetEncoding(int encoding)
     {
         IntPtr handle = Pin();
@@ -1541,6 +1578,28 @@ internal sealed class VncSession : IDisposable
             handler(png);
         }
         catch (Exception) { ReportCallbackFailure(nameof(OnAppleImage)); }
+    }
+
+    private void OnAppleRtf(IntPtr ud, IntPtr data, UIntPtr len)
+    {
+        try
+        {
+            var handler = _appleRtfHandler;
+            if (handler is null || data == IntPtr.Zero) return;
+            long bytes = (long)len;
+            if (bytes <= 0 || bytes > int.MaxValue)
+            {
+                ReportCallbackFailure(nameof(OnAppleRtf));
+                return;
+            }
+            /* 不变量（可判定）：交给订阅方的字节必须是原生给的**原样**内容——
+               不转码不截断。RTF 头 "{\rtf1" 是解析器的格式判据，
+               动了 Word/浏览器就解析失败（#48）。 */
+            var rtf = new byte[(int)bytes];
+            Marshal.Copy(data, rtf, 0, rtf.Length);
+            handler(rtf);
+        }
+        catch (Exception) { ReportCallbackFailure(nameof(OnAppleRtf)); }
     }
 
     private void OnBell(IntPtr ud)

@@ -195,6 +195,21 @@ namespace rfb {
     /// 于是不去请求正文，用户看到远端复制了文字却粘不过来（#38）。
     bool hasUtf8TextFlavour(const std::vector<uint8_t>& flavourData);
 
+    /// 从解压后的 flavour 包里取 public.rtf 的 RTF 字节。
+    ///
+    /// 不变量（可判定）：取出的字节必须**原样**是 flavour 包里
+    /// public.rtf 的 data 段——不转码、不截断、不加壳。
+    /// RTF 格式头（`{\rtf1`）是解析器判断格式的依据，动了就解析失败。
+    ///
+    /// 为什么需要：macOS 剪贴板里带格式的文本同时提供
+    /// public.utf8-plain-text 和 public.rtf；只取纯文本会让
+    /// Word/浏览器收到降级后的纯文本，格式全丢（#48）。
+    bool extractRtf(const std::vector<uint8_t>& flavourData,
+                    std::vector<uint8_t>* out);
+
+    /// flavour 列表里是否声明了 public.rtf（只看名字不看数据）。
+    bool hasRtfFlavour(const std::vector<uint8_t>& flavourData);
+
     /// 内容指纹（不变量 I4 回环防护用）：返回一个稳定的 64 位散列。
     /// 只用于比较「是不是同一份内容」，不做安全用途。
     uint64_t fingerprint(const std::vector<uint8_t>& data);

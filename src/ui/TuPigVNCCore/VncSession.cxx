@@ -1087,6 +1087,15 @@ void VncSession::setAppleImageHandler(
   });
 }
 
+void VncSession::setAppleRtfHandler(
+  std::function<void(const uint8_t*, size_t)> fn)
+{
+  /* 与图片回调同样的理由：跨线程写 handler 要 enqueue 串行化。 */
+  enqueue([this, fn = std::move(fn)]() {
+    rfb::CConnection::setAppleRtfHandler(std::move(fn));
+  });
+}
+
 /* 编码 / 压缩 / 质量三个 setter 必须同步执行，不能 enqueue。
  *
  * 为什么：它们只是写 preferredEncoding / compressLevel / qualityLevel

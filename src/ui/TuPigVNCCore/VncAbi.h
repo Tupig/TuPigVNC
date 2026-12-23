@@ -358,6 +358,13 @@ VNC_API void vnc_set_apple_image_callback(
   void (*fn)(void* ud, const uint8_t* data, size_t len),
   void* ud);
 
+/* Apple RTF 剪贴板（#48）：注册远端 RTF 回调（事件循环线程触发，
+   data 只在回调期间有效）。fn 可为 null（取消）。 */
+VNC_API void vnc_set_apple_rtf_callback(
+  VncSession* s,
+  void (*fn)(void* ud, const uint8_t* data, size_t len),
+  void* ud);
+
 VNC_API int vnc_send_clipboard_data(VncSession* s, int format,
                                      const uint8_t* data, size_t len);
 

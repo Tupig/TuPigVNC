@@ -491,10 +491,18 @@ namespace rfb {
     using AppleImageFn = std::function<void(const uint8_t*, size_t)>;
     void setAppleImageHandler(AppleImageFn fn) { appleImageHandler_ = std::move(fn); }
 
+    /// 远端 RTF 回调：收到 public.rtf flavour 时触发（事件循环线程）。
+    /// 数据只在回调期间有效，调用方须立即拷贝。
+    using AppleRtfFn = std::function<void(const uint8_t*, size_t)>;
+    void setAppleRtfHandler(AppleRtfFn fn) { appleRtfHandler_ = std::move(fn); }
+
   private:
     AppleImageFn appleImageHandler_;
     /// 最近发送图片的指纹（发→收同图防回环）。
     uint64_t appleSentPngFingerprint_ = 0;
+    AppleRtfFn appleRtfHandler_;
+    /// 最近发送 RTF 的指纹（发→收同 RTF 防回环，#48）。
+    uint64_t appleSentRtfFingerprint_ = 0;
   };
 }
 #endif
