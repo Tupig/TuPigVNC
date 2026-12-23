@@ -26,6 +26,11 @@
 
 #include <windows.h>
 
+namespace core {
+  // 前向声明：只需要指针，不需要完整类型。
+  class Logger;
+}
+
 namespace rfb {
 
   namespace win32 {
@@ -91,7 +96,22 @@ namespace rfb {
     bool emulateCtrlAltDel();
 
     // -=- Routines to initialise the Event Log target Logger
-    bool initEventLogLogger(const char* srcname);
+    //
+    // secondTarget：可选的**第二写入目标**（一般是文件 logger）。
+    // 传 nullptr = 只写事件日志（老行为）。
+    //
+    // 为什么需要（2026-12-24）：被控端以**系统服务**方式运行时，
+    // 事件日志是唯一去处——但它有两个硬伤：
+    //   · 要管理员权限才能在事件查看器里看到；
+    //   · 会被系统按大小轮转清掉。
+    // 而被控端最需要日志的场景恰恰是「别人连不上我这台机器」，
+    // 那台机器往往是个没人盯着、也没管理员随时待命的远程机器。
+    // 所以服务模式下同时写一份文件日志，普通用户也能直接看。
+    //
+    // 传第二目标时：每条消息先写事件日志，再写第二目标。
+    // 一个 LogWriter 只能挂一个 logger（见 core/LogWriter.h 的 m_log），
+    // 扇出只能做在 logger 这一层。
+    bool initEventLogLogger(const char* srcname, core::Logger* secondTarget = nullptr);
 
     // -=- Routines to register/unregister the service
   // 这些例程还负责登记所需的事件源信息等等。

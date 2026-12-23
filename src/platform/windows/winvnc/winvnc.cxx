@@ -305,7 +305,8 @@ int WINAPI WinMain(HINSTANCE /*inst*/, HINSTANCE /*prevInst*/, char* /*cmdLine*/
         }
       }
     }
-    rfb::win32::initEventLogLogger(VNCServerService::Name);
+    rfb::win32::initEventLogLogger(VNCServerService::Name,
+                                   core::Logger::getLogger("file"));
 
   // - 默认只把错误记到 stderr
     

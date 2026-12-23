@@ -23,6 +23,7 @@
 #endif
 
 #include <core/Exception.h>
+#include <core/Logger_fanout.h>
 #include <core/LogWriter.h>
 #include <core/i18n.h>
 #include <core/string.h>
@@ -291,12 +292,25 @@ protected:
   HANDLE eventlog;
 };
 
-static Logger_EventLog* logger = nullptr;
+static Logger* logger = nullptr;
 
-bool rfb::win32::initEventLogLogger(const char* srcname) {
+bool rfb::win32::initEventLogLogger(const char* srcname, Logger* secondTarget) {
   if (logger)
     return false;
-  logger = new Logger_EventLog(srcname);
+  Logger* evt = new Logger_EventLog(srcname);
+  if (secondTarget != nullptr) {
+    /*
+     * 有第二目标 → 组合成扇出 logger，**沿用 "EventLog" 这个名字**，
+     * 这样配置里的 "*:EventLog:0" 不用改就能同时写两处。
+     *
+     * 为什么用 core::Logger_FanOut 而不是在这里自己写转发：
+     * 扇出「两个目标都要写到、且互不影响」这条不变量是通用的，
+     * 放在 core 层能直接被属性测试覆盖（不依赖 Win32 事件日志 API）。
+     */
+    logger = new core::Logger_FanOut(evt, secondTarget, "EventLog");
+  } else {
+    logger = evt;
+  }
   logger->registerLogger();
   return true;
 }

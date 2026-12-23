@@ -7,6 +7,7 @@ add_library(core STATIC
   Configuration.cxx
   Exception.cxx
   Logger.cxx
+  Logger_fanout.cxx
   Logger_file.cxx
   Logger_stdio.cxx
   LogWriter.cxx
