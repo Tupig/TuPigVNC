@@ -57,7 +57,7 @@ jobs:
       # 随旧结构一起删除。构建本身会暴露缺失的库（链接失败），
       # 不需要额外一道校验步骤。
 
-      - name: Compute next version
+      - name: 计算下一个版本号
         id: version
         shell: pwsh
         # 提交信息通过环境变量传入，绝不直接内插进脚本。
@@ -87,7 +87,7 @@ jobs:
           "next=$next" >> $env:GITHUB_OUTPUT
           Write-Host "当前版本: $current, 构建版本: $next"
 
-      - name: Bump version in tree
+      - name: 更新树内版本号
         if: steps.version.outputs.release == 'true'
         shell: pwsh
         # 版本号有两处副本要一起改，否则 WPF 程序集版本会和原生 Core
@@ -112,7 +112,7 @@ jobs:
           }
           Set-Content Directory.Build.props $propsLines
 
-      - name: Restore vcpkg cache
+      - name: 恢复 vcpkg 缓存
         id: vcpkg-cache
         uses: actions/cache/restore@v6
         with:
@@ -129,7 +129,7 @@ jobs:
           # 白白多花二十多分钟重装依赖。
           key: vcpkg-msvc-${{ env.VCPKG_CACHE_VERSION }}-${{ runner.os }}
 
-      - name: Install dependencies
+      - name: 安装依赖
         id: install-deps
         run: |
           New-Item -ItemType Directory -Force logs/cache/vcpkg/binary-cache
@@ -141,7 +141,7 @@ jobs:
       # 但不能用 always() 单独判断——install 本身失败时 installed 目录
       # 是半截状态，存下来下次 cache-hit 会跳过重装，编译期缺库还难排查。
       # 只在前置步骤没失败、且 install 真的 success 时保存。
-      - name: Save vcpkg cache
+      - name: 保存 vcpkg 缓存
         if: steps.install-deps.outcome == 'success' && steps.vcpkg-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
@@ -156,13 +156,13 @@ jobs:
       # disable_annotations：这个 action 的 post 步骤会把统计打成
       # ##[notice] 写进检查摘要。命中率是 0% 时那条通知读起来像告警，
       # 实际上「首次构建无缓存」完全正常，纯噪声。关掉。
-      - name: Setup sccache
+      - name: 配置 sccache 编译缓存
         uses: mozilla-actions/sccache-action@v0.0.11
         with:
           version: "v0.8.1"
           disable_annotations: "true"
 
-      - name: Configure
+      - name: 配置
         run: |
           $vcpkg = $env:VCPKG_INSTALLATION_ROOT
           $env:PATH = "$vcpkg\installed\x64-windows-static\bin;$env:PATH"
@@ -208,10 +208,10 @@ jobs:
             -UTUPIGVNC_APP_ID `
             -S . -B logs/cache/build/ci-native
 
-      - name: Build
+      - name: 编译
         run: cmake --build logs/cache/build/ci-native --config Release
 
-      - name: Setup .NET
+      - name: 配置 .NET
         # ⚠️ **不用 actions/setup-dotnet**（2026-12-21 定：都用库里的）。
         #
         # 原来这里联网装官方 .NET SDK，CI 和本地用的**不是同一份 SDK**：
@@ -241,7 +241,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "入库的 dotnet 不可用" }
           Write-Host "使用入库的 dotnet SDK：$v  ($dotnet)"
 
-      - name: Publish WPF frontend
+      - name: 发布 WPF 前端
         shell: pwsh
         # 显式传 -p:Version：不传就只能靠 Directory.Build.props 的
         # fallback，一旦 Bump version 步骤的正则没命中，CI 会静默产出
@@ -340,7 +340,7 @@ jobs:
           }
           Write-Host "启动冒烟通过：主窗口 TuPigVNC 已出现"
 
-      - name: Upload WPF verification build
+      - name: 上传 WPF 验证构建
         uses: actions/upload-artifact@v7
         with:
           name: TuPigVNC-wpf-verification-x64
@@ -356,7 +356,7 @@ jobs:
       # 避免 CI 每次联网下载；SHA-256 校验防止文件被篡改。
       # 注意：Chocolatey 上的 innosetup 包只到 6.3.x，而
       # SetupArchitecture=x64（生成 64 位 PE 安装器）是 Inno Setup 7 才有的指令。
-      - name: Install Inno Setup
+      - name: 安装 Inno Setup
         if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer)
         shell: pwsh
         run: |
@@ -375,7 +375,7 @@ jobs:
             }
           }
 
-      - name: Build installer
+      - name: 打包安装程序
         if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer)
         shell: pwsh
         run: |
@@ -384,7 +384,7 @@ jobs:
           $env:PATH = "$vcpkg\installed\x64-windows-static\bin;$env:PATH"
           cmake --build logs/cache/build/ci-native --config Release --target installer
 
-      - name: Smoke test installed viewer
+      - name: 冒烟测试已安装的客户端
         if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer)
         shell: pwsh
         run: |
@@ -564,7 +564,7 @@ jobs:
             }
           }
 
-      - name: Generate checksum
+      - name: 生成校验和
         if: steps.version.outputs.release == 'true'
         shell: pwsh
         run: |
@@ -575,7 +575,7 @@ jobs:
           git diff --binary --output="$dir/version.patch" -- CMakeLists.txt Directory.Build.props
           if ($LASTEXITCODE -ne 0) { throw '生成版本补丁失败' }
 
-      - name: Upload release candidate
+      - name: 上传发布候选
         if: steps.version.outputs.release == 'true'
         id: release-candidate
         uses: actions/upload-artifact@v7
@@ -606,7 +606,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
-      - name: Require candidate artifact ID
+      - name: 需要候选产物 ID
         shell: pwsh
         env:
           CANDIDATE_ID: ${{ needs.build-windows-msvc.outputs.candidate-id }}
@@ -619,7 +619,7 @@ jobs:
           path: logs/cache/release-candidate
           merge-multiple: true
 
-      - name: Validate release candidate
+      - name: 校验发布候选
         shell: pwsh
         run: |
           $dir = 'logs/cache/release-candidate'
@@ -642,7 +642,7 @@ jobs:
       # 用提交历史生成正式的中文更新说明，而不是 GitHub 默认的英文
       # 「Full Changelog」模板。按提交类型（feat/fix/perf/...）分组，
       # 读起来像正规发布会记录。写进文件，下一歩作为 release body。
-      - name: Generate release notes
+      - name: 生成发布说明
         shell: pwsh
         run: |
           # 提交信息含中文，强制 UTF-8 输出，否则按系统代码页读会乱码。
@@ -711,7 +711,7 @@ jobs:
           Write-Host "生成的更新说明："
           Write-Host $body
 
-      - name: Commit version bump and tag
+      - name: 提交版本更新并打标签
         shell: pwsh
         run: |
           $main = 'refs/heads/main'
@@ -731,7 +731,7 @@ jobs:
           git push --atomic "--force-with-lease=${main}:$env:GITHUB_SHA" "--force-with-lease=${tagRef}:" origin "HEAD:$main" "${tagRef}:$tagRef"
           if ($LASTEXITCODE -ne 0) { throw '版本提交与标签未能一起推送，不创建 Release' }
 
-      - name: Create Release
+      - name: 创建发布
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.build-windows-msvc.outputs.next }}
@@ -774,7 +774,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Restore vcpkg cache
+      - name: 恢复 vcpkg 缓存
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -783,19 +783,19 @@ jobs:
             ${{ env.VCPKG_INSTALLATION_ROOT }}/downloads
           key: vcpkg-msvc-${{ env.VCPKG_CACHE_VERSION }}-${{ runner.os }}
 
-      - name: Install dependencies
+      - name: 安装依赖
         run: |
           New-Item -ItemType Directory -Force logs/cache/vcpkg/binary-cache
           vcpkg install --triplet x64-windows-static `
             zlib libjpeg-turbo pixman nettle
 
-      - name: Initialize CodeQL
+      - name: 初始化 CodeQL
         uses: github/codeql-action/init@v4
         with:
           languages: c-cpp
           build-mode: manual
 
-      - name: Configure
+      - name: 配置
         run: |
           $vcpkg = $env:VCPKG_INSTALLATION_ROOT
           $env:PATH = "$vcpkg\installed\x64-windows-static\bin;$env:PATH"
@@ -813,10 +813,10 @@ jobs:
             -DENABLE_NETTLE=ON `
             -S . -B logs/cache/build/ci-native
 
-      - name: Build
+      - name: 编译
         run: cmake --build logs/cache/build/ci-native --config Release
 
-      - name: Perform CodeQL Analysis
+      - name: 执行 CodeQL 分析
         uses: github/codeql-action/analyze@v4
         with:
           category: "/language:c-cpp"
