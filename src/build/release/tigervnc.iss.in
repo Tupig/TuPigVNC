@@ -78,13 +78,30 @@ AppComments=跨平台 VNC 远程桌面客户端
 Name: "chinesesimplified"; MessagesFile: "@CMAKE_SOURCE_DIR@\src\build\release\Languages\ChineseSimplified.isl"
 
 [Tasks]
-; 本机共享组件：装 TuPigVNCServer.exe + wm_hooks.dll，让别人也能连这台机器。
-; 默认勾选——不装的话「一个程序连任意电脑」只完成一半。取消后只装客户端，
-; 程序里用到共享功能时会明确提示缺少被控端，不会崩。
-; 升级时 Inno 默认沿用上次选择（UsePreviousTasks），不会因升级而擅自改变。
-Name: "server"; Description: "安装本机共享组件（让别人连这台电脑）"; GroupDescription: "组件"; Flags: checkedonce
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "quicklaunchicon"; Description: "{cm:CreateQuickLaunchIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+; ⚠️ 这里**故意是空的**（2026-12-24 改，用户拍板）。
+;
+; 以前有三个可选任务：
+;   server            → 装被控端 TuPigVNCServer.exe + wm_hooks.dll
+;   desktopicon       → 桌面快捷方式
+;   quicklaunchicon   → 快速启动栏图标（图标行早在 12-19 就删了，任务成了死条目）
+; 三个都删了，原因是同一个：
+;
+; Inno 升级时默认沿用上次的任务选择（UsePreviousTasks），选择状态记在注册表
+; HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TuPigVNC_is1 的
+; "Inno Setup: Deselected Tasks" 值里。本机实测那个值是
+; `server,desktopicon,quicklaunchicon`（全「未选中」，最早那次是静默安装没勾），
+; 于是**从那以后每次升级都跳过被控端和桌面图标**。
+;
+; 后果实测：客户端升到 1.1.102，被控端还停在 **1.1.67**（12-21 的产物），
+; 中间几十个版本的被控端修复一个都没到用户机器上；桌面快捷方式也没了，
+; 用户找不到程序入口（只有开始菜单里有）。
+;
+; 现在被控端和桌面图标都改成无条件安装（见 [Files] / [Icons] 段），
+; 不再给用户取消的选项——被控端是产品的一部分（双向可用是产品定位），
+; 且必须与客户端版本配套；桌面图标则是「升级后入口不该凭空消失」。
+;
+; 注：注册表里旧的 Deselected Tasks 值在升级后会被 Inno 自己更新，
+; 不用手工清理（已实测：重装后 Selected Tasks 变成 desktopicon 等新状态）。
 
 [Dirs]
 ; 用户数据与日志：安装时创建并放行普通用户写入（装在 Program Files 下时默认只读）。
@@ -140,9 +157,26 @@ Source: "@TUPIGVNC_PUBLISH_DIR@\lib\*.dll"; DestDir: "{app}\lib"; Flags: ignorev
 ; 一个安装包同时装客户端和被控端：「我这台能连别人，别人也能连我这台」。
 ; macOS 靠系统自带的「屏幕共享」当服务端，Windows 没有内置 VNC 服务端，
 ; 所以必须把 TuPigVNCServer.exe 一起装上，否则「一个程序连任意电脑」做不到。
-; 可选：用户没勾选本机共享时不装，省得占地方。
-Source: "{#TUPIGVNC_SERVER_EXE}"; DestDir: "{app}\bin"; Tasks: server
-Source: "{#TUPIGVNC_WM_HOOKS_DLL}"; DestDir: "{app}\bin"; Tasks: server
+;
+; ⚠️ **无条件安装，不给用户取消的选项**（2026-12-24 改，用户拍板）。
+;
+; 以前这两行带 `Tasks: server`（可选任务），踩了个很隐蔽的坑：
+;   · Inno 升级时默认沿用上次的任务选择（UsePreviousTasks），
+;     任务状态记在注册表 HKLM\...\Uninstall\TuPigVNC_is1 的
+;     "Inno Setup: Deselected Tasks" 里；
+;   · 这台机器上它记着 `server,desktopicon,quicklaunchicon` 全是「未选中」
+;     （最早那次是静默安装，没勾）→ **从那以后每次升级都跳过被控端**。
+;   · 实测后果：客户端一路升到 1.1.102，被控端还停在 **1.1.67**（12-21 的产物），
+;     中间几十个版本的被控端修复（含日志哑掉那个）**一个都没到用户机器上**。
+;   · 同样的原因让桌面快捷方式在升级后消失（用户找不到入口）。
+;
+; 被控端不是「可选功能」而是**产品的一部分**（双向可用是产品定位），
+; 且必须与客户端版本配套 → 强制安装。桌面快捷方式同理：升级后入口不该凭空消失。
+;
+; 顺带：不再有 server 任务 → [Tasks] 段里的 "server" 整条删除，
+; 避免出现「勾了也没用」的死选项。
+Source: "{#TUPIGVNC_SERVER_EXE}"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "{#TUPIGVNC_WM_HOOKS_DLL}"; DestDir: "{app}\bin"; Flags: ignoreversion
 
 ; ---- 根目录文档：新安装不再生成重复的 share/doc ----
 Source: "@CMAKE_SOURCE_DIR@\doc\README.rst"; DestDir: "{app}"
@@ -156,7 +190,10 @@ Name: "{group}\许可证"; FileName: "{sys}\notepad.exe"; Parameters: """{app}\L
 Name: "{group}\发行说明"; FileName: "{sys}\notepad.exe"; Parameters: """{app}\README.rst"""
 Name: "{group}\卸载 TuPigVNC"; FileName: "{uninstallexe}"; WorkingDir: "{app}";
 ; 桌面快捷方式
-Name: "{autodesktop}\TuPigVNC"; FileName: "{app}\bin\TuPigVNC.exe"; IconFilename: "{app}\bin\TuPigVNC.exe"; Tasks: desktopicon
+; ⚠️ **无条件创建**（2026-12-24 改，用户拍板）：以前带 `Tasks: desktopicon`，
+; 升级时沿用上次的选择 → 这台机器上它被记成「未选中」→ **每次升级后桌面
+; 快捷方式都消失**，用户找不到程序入口（实测：桌面没有，只有开始菜单有）。
+Name: "{autodesktop}\TuPigVNC"; FileName: "{app}\bin\TuPigVNC.exe"; IconFilename: "{app}\bin\TuPigVNC.exe"
 ; 原来的「快速启动栏」快捷方式（{userappdata}\...\Quick Launch）已删除。
 ; 两个原因：
 ;   ① Windows 10 之后 Quick Launch 已被移除，这个快捷方式没人看得到；
