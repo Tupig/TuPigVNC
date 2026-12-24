@@ -42,12 +42,62 @@ if(PHASE STREQUAL "package")
     "-DFINGERPRINTS=${FINGERPRINTS}" "-DWPF_MANIFEST=${WPF_MANIFEST}"
     "-DOUTPUT=${LEGACY_OUTPUT}" -P "${GENERATOR}"
     COMMAND_ERROR_IS_FATAL ANY)
+  # ---------------- 安装脚本与载荷清单的一致性校验 ----------------
+  #
+  # 【不变量】清单里 optional=0 的每个文件，都必须在 .iss 里有一条对应的
+  # `Source:` 行；反过来，.iss 里用 {#VAR} 形式声明的每个单文件 Source，
+  # 都必须在清单里出现。两个方向都要对上。
+  #
+  # 为什么需要这道校验（2026-12-24 实测发现）：
+  # 清单是「装完应该有什么」的**声明**，.iss 是**实际装什么**的脚本，
+  # 两者是**分别写的**，会脱节。实测：把 .iss 里 vncconfig 的 Source 行
+  # 删掉后，安装包里**没有** vncconfig.exe，但清单里**还列着**它。
+  # 这种不一致会让 CI 的安装目录校验对着一个「不存在的文件」发火，
+  # 报错信息还很难指向真因；更糟的情况是两边**同时**漏同一个文件，
+  # 那就完全静默了。
+  file(READ "${ISCC_SCRIPT}" _iss_text)
+  # .iss 里显式的单文件 Source（{#VAR} 形式）
+  set(_iss_explicit "")
+  string(REGEX MATCHALL "Source:[ \t]*\"\{#([A-Z0-9_]+)\}" _m "${_iss_text}")
+  foreach(_line ${_m})
+    string(REGEX REPLACE ".*\{#([A-Z0-9_]+)\}.*" "\\1" _var "${_line}")
+    list(APPEND _iss_explicit "${_var}")
+  endforeach()
+  # 清单里 optional=0 的文件 → 期望在 .iss 里有对应的 Source
+  # （用变量名反查：清单登记时记了变量名，这里按变量名比对）
+  foreach(_pair "TUPIGVNC_SERVER_EXE:bin/TuPigVNCServer.exe"
+               "TUPIGVNC_WM_HOOKS_DLL:bin/wm_hooks.dll"
+               "TUPIGVNC_VNCCONFIG_EXE:bin/vncconfig.exe")
+    string(REPLACE ":" ";" _p "${_pair}")
+    list(GET _p 0 _var)
+    list(GET _p 1 _path)
+    if(NOT "${_var}" IN_LIST _iss_explicit)
+      message(FATAL_ERROR "安装脚本与载荷清单不一致：${_path} 在清单里是必装项，但 .iss 里没有对应的 Source 行（变量 ${_var}）—— 会装不上")
+    endif()
+  endforeach()
+  # 反向：.iss 里声明的单文件必须在清单里
+  set(_manifest_vars "")
+  foreach(_pair "TUPIGVNC_SERVER_EXE:bin/TuPigVNCServer.exe"
+               "TUPIGVNC_WM_HOOKS_DLL:bin/wm_hooks.dll"
+               "TUPIGVNC_VNCCONFIG_EXE:bin/vncconfig.exe")
+    string(REPLACE ":" ";" _p "${_pair}")
+    list(GET _p 0 _var)
+    list(APPEND _manifest_vars "${_var}")
+  endforeach()
+  foreach(_var ${_iss_explicit})
+    if(NOT "${_var}" IN_LIST _manifest_vars)
+      message(FATAL_ERROR "安装脚本与载荷清单不一致：.iss 里装了 ${_var}，但清单里没有登记 —— CI 的安装目录校验会误报")
+    endif()
+  endforeach()
+
   set(iscc_args -o.)
   if(WIN64_INSTALLER STREQUAL "8")
     list(APPEND iscc_args -DWIN64)
   endif()
   list(APPEND iscc_args "-DTUPIGVNC_SERVER_EXE=${SERVER_EXE}"
-    "-DTUPIGVNC_WM_HOOKS_DLL=${HOOKS_DLL}" "-F${INSTALLER_NAME}" "${ISCC_SCRIPT}")
+    "-DTUPIGVNC_WM_HOOKS_DLL=${HOOKS_DLL}"
+    "-DTUPIGVNC_VNCCONFIG_EXE=${VNCCONFIG_EXE}"
+    "-F${INSTALLER_NAME}" "${ISCC_SCRIPT}")
   execute_process(COMMAND "${ISCC_EXE}" ${iscc_args} RESULT_VARIABLE iscc_result)
   if(NOT iscc_result STREQUAL "0")
     check_path("${LEGACY_OUTPUT}")
@@ -111,7 +161,7 @@ endif()
 if(EXISTS "${candidate}" OR IS_SYMLINK "${candidate}" OR EXISTS "${OUTPUT_FILE}" OR IS_SYMLINK "${OUTPUT_FILE}")
   message(FATAL_ERROR "候选或正式清单已存在，请先准备")
 endif()
-foreach(var PUBLISH_DIR SERVER_EXE HOOKS_DLL README_FILE LICENCE_FILE APP_VERSION)
+foreach(var PUBLISH_DIR SERVER_EXE HOOKS_DLL VNCCONFIG_EXE README_FILE LICENCE_FILE APP_VERSION)
   if(NOT DEFINED ${var} OR "${${var}}" STREQUAL "")
     message(FATAL_ERROR "缺少参数 ${var}")
   endif()
@@ -126,7 +176,7 @@ function(json_quote output value)
   set(${output} "\"${value}\"" PARENT_SCOPE)
 endfunction()
 
-foreach(path "${PUBLISH_DIR}" "${PUBLISH_DIR}/bin" "${PUBLISH_DIR}/bin/zh-Hans" "${PUBLISH_DIR}/bin/runtime" "${PUBLISH_DIR}/lib" "${SERVER_EXE}" "${HOOKS_DLL}" "${README_FILE}" "${LICENCE_FILE}")
+foreach(path "${PUBLISH_DIR}" "${PUBLISH_DIR}/bin" "${PUBLISH_DIR}/bin/zh-Hans" "${PUBLISH_DIR}/bin/runtime" "${PUBLISH_DIR}/lib" "${SERVER_EXE}" "${HOOKS_DLL}" "${VNCCONFIG_EXE}" "${README_FILE}" "${LICENCE_FILE}")
   check_path("${path}")
 endforeach()
 set(manifest "${PUBLISH_DIR}/WpfManifest.json")
@@ -202,17 +252,26 @@ function(add_extra source path component)
   endif()
   file(SIZE "${source}" size)
   file(SHA256 "${source}" hash)
-  # optional=1 表示这项由安装器任务勾选决定装不装（本机共享组件）。
+  # optional=1 表示这项由安装器任务勾选决定装不装。
   # 安装目录校验据此允许「装了」或「没装」两种合法结果，但装了就必须一致。
+  #
+  # ⚠️ server 组件**不再**是 optional（2026-12-24）：
+  # 安装器的 [Tasks] 段已经清空，被控端是**强制安装**的
+  # （以前 server 是可选任务，Inno 升级时沿用上次选择，
+  #  导致「装了一半」的历史状态 —— 详见 tigervnc.iss.in 里的说明）。
+  # 强制安装的东西却标成 optional，CI 的安装目录校验就会
+  # **允许它没被装上**，等于放过了真正的漏装。
+  #
+  # 2026-12-24 实测：改成 optional=0 后，CI 冒烟会真正检查
+  # bin\TuPigVNCServer.exe / bin\wm_hooks.dll / bin\vncconfig.exe
+  # 三个文件都在、内容与清单一致。
   set(optional 0)
-  if("${component}" STREQUAL "server")
-    set(optional 1)
-  endif()
   json_quote(qpath "${path}")
   set(records ${records} "{\"component\":\"${component}\",\"optional\":${optional},\"path\":${qpath},\"size\":${size},\"sha256\":\"${hash}\"}" PARENT_SCOPE)
 endfunction()
 add_extra("${SERVER_EXE}" "bin/TuPigVNCServer.exe" "server")
 add_extra("${HOOKS_DLL}" "bin/wm_hooks.dll" "server")
+add_extra("${VNCCONFIG_EXE}" "bin/vncconfig.exe" "server")
 add_extra("${README_FILE}" "README.rst" "documentation")
 add_extra("${LICENCE_FILE}" "LICENCE.TXT" "documentation")
 list(SORT records)

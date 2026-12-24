@@ -54,10 +54,15 @@ if(BUILD_WINVNC)
   # COMMAND 支持生成器表达式，且是按配置求值的，不会冲突。
   set(TUPIGVNC_SERVER_EXE "$<TARGET_FILE:TuPigVNCServer>")
   set(TUPIGVNC_WM_HOOKS_DLL "$<TARGET_FILE:wm_hooks>")
+  # vncconfig = 被控端配置程序（端口/安全类型/密码/钩子）。
+  # 2026-12-24 起装进主安装包 —— 被控端已经强制安装，它的配置入口
+  # 不该缺席。
+  set(TUPIGVNC_VNCCONFIG_EXE "$<TARGET_FILE:vncconfig>")
 else()
   # BUILD_WINVNC=0 时目标不存在，给个占位值让 .iss 里的行不报错。
   set(TUPIGVNC_SERVER_EXE "${CMAKE_BINARY_DIR}/publish")
   set(TUPIGVNC_WM_HOOKS_DLL "${CMAKE_BINARY_DIR}/publish")
+  set(TUPIGVNC_VNCCONFIG_EXE "${CMAKE_BINARY_DIR}/publish")
 endif()
 
 # @ONLY 确保只替换 @VAR@ 形式，避免 Inno Setup 自身的 ${...} 语法被误替换。
@@ -73,7 +78,10 @@ configure_file(tigervnc.iss.in tigervnc.iss @ONLY)
 # BUILD_WINVNC=0 时这些目标不存在，不能写死依赖。
 set(_installer_deps tigervnc.iss)
 if(BUILD_WINVNC)
-  list(APPEND _installer_deps TuPigVNCServer wm_hooks)
+  # ⚠️ vncconfig 也要进依赖（2026-12-24）：
+  # 它是**被控端配置程序**（端口/安全类型/密码/钩子），现在装进主安装包。
+  # 不声明依赖的话，clean 构建时安装器会找不到这个 exe。
+  list(APPEND _installer_deps TuPigVNCServer wm_hooks vncconfig)
 endif()
 
 add_custom_target(installer
@@ -84,6 +92,7 @@ add_custom_target(installer
           "-DPUBLISH_DIR=${TUPIGVNC_PUBLISH_DIR}"
           "-DSERVER_EXE=${TUPIGVNC_SERVER_EXE}"
           "-DHOOKS_DLL=${TUPIGVNC_WM_HOOKS_DLL}"
+          "-DVNCCONFIG_EXE=$<TARGET_FILE:vncconfig>"
           "-DREADME_FILE=${CMAKE_SOURCE_DIR}/doc/README.rst"
           "-DLICENCE_FILE=${CMAKE_SOURCE_DIR}/LICENCE.TXT"
           "-DOUTPUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/InstallerManifest.json"
@@ -99,6 +108,7 @@ add_custom_target(installer
           "-DISCC_EXE=${CMAKE_SOURCE_DIR}/third_party/innosetup/ISCC.exe"
           "-DSERVER_EXE=${TUPIGVNC_SERVER_EXE}"
           "-DHOOKS_DLL=${TUPIGVNC_WM_HOOKS_DLL}"
+          "-DVNCCONFIG_EXE=$<TARGET_FILE:vncconfig>"
           "-DINSTALLER_NAME=${CMAKE_PROJECT_NAME}${INST_SUFFIX}"
           "-DWIN64_INSTALLER=${CMAKE_SIZEOF_VOID_P}"
           -P "${CMAKE_CURRENT_SOURCE_DIR}/InstallerManifest.cmake"

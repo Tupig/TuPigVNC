@@ -177,6 +177,11 @@ Source: "@TUPIGVNC_PUBLISH_DIR@\lib\*.dll"; DestDir: "{app}\lib"; Flags: ignorev
 ; 避免出现「勾了也没用」的死选项。
 Source: "{#TUPIGVNC_SERVER_EXE}"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#TUPIGVNC_WM_HOOKS_DLL}"; DestDir: "{app}\bin"; Flags: ignoreversion
+; vncconfig = 被控端配置程序（端口/安全类型/密码/钩子）。
+; 2026-12-24 起装进主安装包：被控端已经强制安装，它的配置入口不该缺席。
+; 以前它只出现在那个独立的被控端安装包（winvnc_installer）里，
+; 而那个包从来没发布过 → 控制面板实际是「编了但装不上」的状态。
+Source: "{#TUPIGVNC_VNCCONFIG_EXE}"; DestDir: "{app}\bin"; Flags: ignoreversion
 
 ; ---- 根目录文档：新安装不再生成重复的 share/doc ----
 Source: "@CMAKE_SOURCE_DIR@\doc\README.rst"; DestDir: "{app}"
@@ -186,6 +191,8 @@ Source: "@CMAKE_SOURCE_DIR@\LICENCE.TXT"; DestDir: "{app}"
 ; 开始菜单
 Name: "{group}\TuPigVNC"; FileName: "{app}\bin\TuPigVNC.exe"; IconFilename: "{app}\bin\TuPigVNC.exe"
 Name: "{group}\监听模式 TuPigVNC"; FileName: "{app}\bin\TuPigVNC.exe"; Parameters: "-listen"; IconFilename: "{app}\bin\TuPigVNC.exe"
+; 被控端配置（2026-12-24 新增）：控制被控端的端口、安全类型、密码和钩子。
+Name: "{group}\被控端设置"; FileName: "{app}\bin\vncconfig.exe"; IconFilename: "{app}\bin\vncconfig.exe"
 Name: "{group}\许可证"; FileName: "{sys}\notepad.exe"; Parameters: """{app}\LICENCE.TXT"""
 Name: "{group}\发行说明"; FileName: "{sys}\notepad.exe"; Parameters: """{app}\README.rst"""
 Name: "{group}\卸载 TuPigVNC"; FileName: "{uninstallexe}"; WorkingDir: "{app}";
