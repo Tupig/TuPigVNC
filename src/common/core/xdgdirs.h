@@ -26,9 +26,30 @@
 
 #ifdef _WIN32
 #include <functional>
+#include <string>
 #endif
 
 namespace core {
+
+  /*
+   * 「这是哪一类用户数据」的分类——**只影响回退落点**。
+   *
+   * 为什么要分类（2026-12-24）：
+   *   · State（日志）：是**给人看的**。服务以 LocalSystem 身份运行时，
+   *     回退到 %LOCALAPPDATA% 会落到 SYSTEM 账户自己的目录，
+   *     本机普通用户看不到 → 「服务在跑、日志没人看得见」。
+   *   · Config / Data（证书、已知主机等）：是**给机器用的**。
+   *     它们由服务自己读，落在哪都能工作；而证书位置一动就可能
+   *     影响既有安装的握手，所以**保持原行为**（一律 LocalAppData），
+   *     不跟着日志一起改。
+   *
+   * 分开是为了把改动面收窄到「人能看到的日志」这一件事上。
+   */
+  enum class DataDirKind {
+    Config,
+    Data,
+    State,
+  };
 
   /*
    * 生成一个用于「目录可写探测」的**唯一**文件名（含 ".write_probe_" 前缀）。
@@ -62,6 +83,60 @@ namespace core {
   const char* getuserhomedir();
 
   /*
+   * 回退落点选择（**纯函数**：不碰文件系统、不读环境变量）。
+   *
+   * 不变量（对所有合法输入必须成立）：
+   *   · kind == State 且 isLocalSystem == true
+   *     → 结果必须是「普通用户可读」的位置（programData）；
+   *       服务进程写的日志要能被本机普通用户看到。
+   *   · kind == State 且 isLocalSystem == false
+   *     → 结果必须是「该用户可写」的位置（localAppData）；
+   *       普通用户写不进公共数据目录。
+   *   · kind == Config / Data → 结果**恒为** localAppData（保持原行为）。
+   *     证书、已知主机这些是给机器用的，服务自己读得到就行；
+   *     改了位置可能让既有安装的握手出问题，不跟着日志一起动。
+   *   · 该身份对应的来源为空 → 返回**空串**（无路可走），
+   *     调用方据此返回 nullptr。
+   *
+   * 为什么必须按身份区分（2026-12-24）：
+   *   服务以 LocalSystem 身份运行时，%LOCALAPPDATA% 指向
+   *   **SYSTEM 账户自己的**AppData 目录——本机普通用户根本看不到，
+   *   于是「服务在跑、日志没人看得见」，这正是被控端最需要日志的
+   *   场景（那台机器往往没人盯着）。
+   *   反过来，普通用户自己跑时若落 ProgramData，日志写不进去
+   *   （哑掉），那是另一种故障。
+   *   两个方向都是缺陷，所以不能一刀切用一个目录。
+   */
+  std::string selectFallbackDataDir(DataDirKind kind,
+                                    bool isLocalSystem,
+                                    const std::string& localAppDataUtf8,
+                                    const std::string& programDataUtf8);
+
+  /*
+   * 当前进程是否以 **LocalSystem（SYSTEM 账户）** 身份运行。
+   *
+   * 服务方式运行的被控端就是 SYSTEM 身份（CreateService 默认
+   * SERVICE_AUTO_START + LocalSystem）。SYSTEM 的 %LOCALAPPDATA%
+   * 指向它**自己账户的** AppData 目录，本机普通用户完全看不到。
+   *
+   * 非 Windows 恒返回 false（那边没有这个身份模型）。
+   */
+  bool isLocalSystemProcess();
+
+#ifdef _WIN32
+  /*
+   * **仅供测试**：替换「当前进程是否 SYSTEM」的判定实现。
+   *
+   * 传 nullptr 恢复默认实现（查进程令牌）。
+   *
+   * 为什么需要：默认实现依赖真实令牌，本机跑测试时是普通用户，
+   * 永远返回 false → 「SYSTEM 时选 ProgramData」这条分支测不到。
+   * 接缝让测试能注入 true，把该分支真正跑到。
+   */
+  void setLocalSystemDetectorForTest(std::function<bool()> detector);
+#endif
+
+  /*
    * 获取 VNC 配置目录。在类 Unix 系统上，为以下之一：
    * - $XDG_CONFIG_HOME/tigervnc
    * - $HOME/.config/tigervnc
@@ -89,7 +164,12 @@ namespace core {
    * - $XDG_STATE_HOME/tigervnc
    * - $HOME/.local/state/tigervnc
    * 在 Windows 上，为安装目录下的 "User" 文件夹
-   * （当该文件夹不可写时，回退到 %LOCALAPPDATA%/TuPigVNC）。
+   * （当该文件夹不可写时回退）。
+   *
+   * ⚠️ Windows 的回退落点**按当前身份分路**（见 selectFallbackDataDir）：
+   *   · 以 LocalSystem 身份运行（= 服务方式）→ %ProgramData%\TuPigVNC
+   *     本机普通用户可读——服务写的日志要有人看得见。
+   *   · 普通用户 → %LOCALAPPDATA%\TuPigVNC（必然可写）。
    *
    * 失败时返回 NULL。
    */

@@ -124,7 +124,31 @@ bool querySpecialFolderUtf8(int csidl, std::string& outUtf8)
   return copy && copy(csidl, outUtf8);
 }
 
+/*
+ * 「当前进程是否 SYSTEM」的判定接缝（**仅供测试**）。
+ *
+ * 为什么必须有：默认实现查**进程令牌**（TokenUser 的 SID == S-1-5-18）。
+ * 本机跑测试时是普通用户，永远返回 false → 「SYSTEM 时选 ProgramData」
+ * 这条分支根本走不到，测了等于没测。
+ *
+ * 接缝放在「判定」这一层（而不是把路径计算整个替换掉）：
+ * 路径计算本身要被真实验证（拼接规则、ProgramData 拼不拼 TuPigVNC），
+ * 只把「是不是 SYSTEM」这个二元判断替换掉，两边都能真跑到。
+ */
+std::function<bool()>& localSystemDetectorRef()
+{
+  static std::function<bool()> fn = []() { return core::isLocalSystemProcess(); };
+  return fn;
+}
+
 } // namespace
+
+void core::setLocalSystemDetectorForTest(std::function<bool()> detector)
+{
+  std::lock_guard<std::mutex> lock(specialFolderMutex());
+  localSystemDetectorRef() =
+      detector ? std::move(detector) : []() { return core::isLocalSystemProcess(); };
+}
 
 void core::setSpecialFolderProviderForTest(
     std::function<bool(int csidl, std::string& utf8Out)> provider)
@@ -146,9 +170,110 @@ bool core::querySpecialFolderDefaultForTest(int csidl, std::string& outUtf8)
 {
   return makeDefaultSpecialFolderProvider()(csidl, outUtf8);
 }
+
+/*
+ * 当前进程是不是以 LocalSystem（SYSTEM 账户）身份运行。
+ *
+ * 实现：开进程令牌取 TokenUser，比较 SID 是否等于 S-1-5-18
+ * （SECURITY_LOCAL_SYSTEM_RID / SECURITY_NT_AUTHORITY）。
+ *
+ * ⚠️ 为什么不用「看 %LOCALAPPDATA% 指向哪」来判断：
+ *   那种间接推断依赖「SYSTEM 的 LocalAppData 是 systemprofile」这个
+ *   约定，改了系统配置就不准。查令牌是**直接**判身份。
+ *
+ * 失败一律当作「不是 SYSTEM」：那会退回 LocalAppData，
+ * 是原本的行为，不会让情况变糟。
+ */
+bool core::isLocalSystemProcess()
+{
+  HANDLE token = nullptr;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    return false;
+
+  bool isSystem = false;
+  DWORD needed = 0;
+  GetTokenInformation(token, TokenUser, nullptr, 0, &needed);
+  if (needed > 0) {
+    std::vector<unsigned char> buf(needed);
+    if (GetTokenInformation(token, TokenUser, buf.data(), needed, &needed)) {
+      const TOKEN_USER* tu =
+          reinterpret_cast<const TOKEN_USER*>(buf.data());
+      SID_IDENTIFIER_AUTHORITY ntAuth = { SECURITY_NT_AUTHORITY };
+      PSID systemSid = nullptr;
+      if (AllocateAndInitializeSid(&ntAuth, 1,
+                                   SECURITY_LOCAL_SYSTEM_RID,
+                                   0, 0, 0, 0, 0, 0, 0, &systemSid)) {
+        isSystem = EqualSid(tu->User.Sid, systemSid) ? true : false;
+        FreeSid(systemSid);
+      }
+    }
+  }
+  CloseHandle(token);
+  return isSystem;
+}
 #endif /* _WIN32 */
 
-static const char* getvncdir(bool userDir, const char *xdg_env, const char *xdg_def)
+/*
+ * 纯函数：按「当前是不是 SYSTEM 身份」选回退落点。
+ *
+ * 不变量（对所有合法输入必须成立）：
+ *   · isLocalSystem == true  → 结果必须是「普通用户可读」的位置
+ *     （programData）；服务进程写的日志要能被本机普通用户看到。
+ *   · isLocalSystem == false → 结果必须是「该用户可写」的位置
+ *     （localAppData）；普通用户写不进公共数据目录。
+ *   · 两个来源都为空 → 返回**空串**（无路可走），调用方据此返回 nullptr。
+ *
+ * ⚠️ 为什么按身份分两路（2026-12-24）：
+ *   服务以 LocalSystem 身份运行时，%LOCALAPPDATA% 指向 **SYSTEM 账户
+ *   自己**的 AppData 目录，本机普通用户根本看不到 → 「服务在跑、
+ *   日志没人看得见」，而这正是被控端最需要日志的场景（那台机器
+ *   往往没人盯着）。
+ *   反过来，普通用户自己跑时若落 ProgramData，日志**写不进去**
+ *   （ProgramData 默认只有 Users: 只读，继承的写权限只给
+ *   CREATOR OWNER）→ 哑掉，是另一种故障。
+ *   两个方向都是缺陷，所以不能一刀切用一个目录。
+ *
+ * 纯函数（不碰文件系统、不读环境变量）→ 可以穷举输入空间。
+ *
+ * ⚠️ 放在 `#ifdef _WIN32` **之外**：这条不变量与平台无关（是「谁的
+ * 数据放谁看得到」的业务规则），放进平台块里就等于在非 Windows
+ * 上不成立、也测不了。
+ */
+std::string core::selectFallbackDataDir(DataDirKind kind,
+                                        bool isLocalSystem,
+                                        const std::string& localAppDataUtf8,
+                                        const std::string& programDataUtf8)
+{
+  /* 只有日志（State）才按身份分路；证书/数据保持原行为。 */
+  if (kind == DataDirKind::State && isLocalSystem) {
+    /* 服务身份：落公共数据目录，普通用户可读。 */
+    if (programDataUtf8.empty())
+      return std::string();
+    return programDataUtf8 + "\\TuPigVNC";
+  }
+
+  /* 普通用户、以及 Config/Data：一律自己的 LocalAppData，必然可写。 */
+  if (localAppDataUtf8.empty())
+    return std::string();
+  return localAppDataUtf8 + "\\TuPigVNC";
+}
+
+#ifndef WIN32
+/*
+ * 非 Windows：没有「LocalSystem 身份」这回事（服务模型不同），
+ * 永远按普通用户处理。
+ *
+ * 保留这个函数是为了让调用方（getvncdir 的 Windows 分支之外的
+ * 潜在复用点、以及测试代码）不必到处写 #ifdef。
+ */
+bool core::isLocalSystemProcess()
+{
+  return false;
+}
+#endif
+
+static const char* getvncdir(bool userDir, const char *xdg_env, const char *xdg_def,
+                             core::DataDirKind kind = core::DataDirKind::Config)
 {
   static char dir[PATH_MAX], legacy[PATH_MAX];
 
@@ -245,20 +370,70 @@ static const char* getvncdir(bool userDir, const char *xdg_env, const char *xdg_
   }
 
   /*
-   * 回退：%LOCALAPPDATA%\TuPigVNC（当前用户必然可写）。
+   * 回退：按**当前身份**选落点。
    *
    * ⚠️ 同上一处：必须宽字符版 + core::narrow，否则中文用户名下
    * %LOCALAPPDATA% 路径会被解成乱码，回退目录本身就不存在。
-   * 长度按 **UTF-8 字节数**算（localUtf8.size()），不是 strlen(dir)
-   * ——dir 里可能残留旧内容。
+   *
+   * 选哪一个由 core::selectFallbackDataDir 决定（纯函数，可穷举测）：
+   *   · SYSTEM 身份（服务方式运行）→ %ProgramData%\TuPigVNC
+   *     本机普通用户可读（实测 ProgramData 子目录继承 Users: 只读），
+   *     服务写的日志才有人看得见。
+   *   · 普通用户 → %LOCALAPPDATA%\TuPigVNC（必然可写）。
+   *
+   * ⚠️ 修之前这里是**无条件** LocalAppData：服务以 SYSTEM 跑时它指向
+   * SYSTEM 账户自己的 AppData，本机普通用户根本看不到——「服务在跑、
+   * 日志没人看得见」，而这正是被控端最需要日志的场景。
    */
   {
     std::string localUtf8;
-    if (!querySpecialFolderUtf8(CSIDL_LOCAL_APPDATA, localUtf8))
+    std::string programDataUtf8;
+    querySpecialFolderUtf8(CSIDL_LOCAL_APPDATA, localUtf8);
+    querySpecialFolderUtf8(CSIDL_COMMON_APPDATA, programDataUtf8);
+
+    bool isSystem = false;
+    {
+      std::function<bool()> copy;
+      {
+        std::lock_guard<std::mutex> lock(specialFolderMutex());
+        copy = localSystemDetectorRef();
+      }
+      if (copy)
+        isSystem = copy();
+    }
+
+    const std::string fallback =
+        core::selectFallbackDataDir(kind, isSystem, localUtf8, programDataUtf8);
+    if (fallback.empty())
       return nullptr;
-    if (localUtf8.size() + strlen("\\TuPigVNC") >= sizeof(dir))
+
+    /* 长度按 **UTF-8 字节数**算——dir 里可能残留旧内容。 */
+    if (fallback.size() >= sizeof(dir))
       return nullptr;
-    snprintf(dir, sizeof(dir), "%s\\TuPigVNC", localUtf8.c_str());
+    snprintf(dir, sizeof(dir), "%s", fallback.c_str());
+
+    /*
+     * ⚠️ 回退落点必须先建目录（2026-12-24 真机实测踩到）。
+     *
+     * 安装目录那一支有 core::mkdir_p(dir)，回退这一支**原本没有**。
+     * 实测现象：把 exe 同级的 "User" 占成文件（模拟安装目录不可写）
+     * 后跑被控端，回退目录 `…\TuPigVNC` **根本不存在**，
+     * 一个日志文件都没落。
+     *
+     * 根因：回退分支只返回路径，不建目录；调用方随后要拼
+     * "\\logs" 再 initFileLogger，探测打开失败 → 返回 false →
+     * 「*:file:100」根本没设上 → 日志全丢。
+     *
+     * 所以这里必须 mkdir_p：回退落点是我们**自己**选的目录，
+     * 有义务把它建出来。
+     *
+     * ⚠️ 别被环境变量骗了：回退落点来自 SHGetSpecialFolderPathW
+     * （读用户注册表），**不是** %LOCALAPPDATA% 环境变量。
+     * 本机 %LOCALAPPDATA% 被别的工具重定向到了别的盘，
+     * 按环境变量去查目录会以为「没落盘」，其实是查错了地方。
+     */
+    core::mkdir_p(dir, 0755);
+
     return dir;
   }
 #endif
@@ -271,17 +446,22 @@ const char* core::getuserhomedir()
 
 const char* core::getvncconfigdir()
 {
-  return getvncdir(false, "XDG_CONFIG_HOME", ".config");
+  return getvncdir(false, "XDG_CONFIG_HOME", ".config", DataDirKind::Config);
 }
 
 const char* core::getvncdatadir()
 {
-  return getvncdir(false, "XDG_DATA_HOME", ".local/share");
+  return getvncdir(false, "XDG_DATA_HOME", ".local/share", DataDirKind::Data);
 }
 
 const char* core::getvncstatedir()
 {
-  return getvncdir(false, "XDG_STATE_HOME", ".local/state");
+  /*
+   * 状态目录 = 日志目录。**这是唯一**按身份分路的：
+   * 服务以 SYSTEM 身份跑时落 %ProgramData%\TuPigVNC，
+   * 本机普通用户可读（实测 ProgramData 子目录继承 Users: 只读）。
+   */
+  return getvncdir(false, "XDG_STATE_HOME", ".local/state", DataDirKind::State);
 }
 
 const char* core::getvncinstallroot()
