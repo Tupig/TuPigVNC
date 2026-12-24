@@ -127,15 +127,23 @@ namespace rdr {
     }
 
     // readU/SN() 读取无符号和有符号的 N 位整数。
+    //
+    // ⚠️ 这里的显式窄化**保持原语义**（2026-12-24 修 /W4 警告）：
+    // 原来 `return b0 << 8 | b1;` 是隐式的 int → uint16_t 转换
+    // （按 C++ 转换规则取低 16 位），写成显式 (uint16_t) 是同一个值。
+    //
+    // 为什么中间变量用 int：`*ptr++` 是 uint8_t，赋给 int 是**整型提升**
+    // （值域 0..255，无损），这样 `b0 << 24` 才不会在 int 溢出——
+    // 保留 int 是有意为之，不能改成 uint8_t。
 
     inline uint8_t  readU8()  { check(1); return *ptr++; }
     inline uint16_t readU16() { check(2);
                                 int b0 = *ptr++; int b1 = *ptr++;
-                                return b0 << 8 | b1; }
+                                return (uint16_t)(b0 << 8 | b1); }
     inline uint32_t readU32() { check(4);
                                 int b0 = *ptr++; int b1 = *ptr++;
                                 int b2 = *ptr++; int b3 = *ptr++;
-                                return b0 << 24 | b1 << 16 | b2 << 8 | b3; }
+                                return (uint32_t)(b0 << 24 | b1 << 16 | b2 << 8 | b3); }
 
     inline int8_t  readS8()  { return (int8_t) readU8();  }
     inline int16_t readS16() { return (int16_t)readU16(); }

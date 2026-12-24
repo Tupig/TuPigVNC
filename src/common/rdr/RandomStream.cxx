@@ -112,7 +112,9 @@ bool RandomStream::fillBuffer() {
 #endif
 #endif
     for (size_t i=availSpace(); i>0; i--)
-      *(uint8_t*)end++ = (int) (256.0*rand()/(RAND_MAX+1.0));
+      /* 显式窄化 = 原来的隐式转换（同值，2026-12-24 修 /W4 警告）。
+         值域 0..255，无损。 */
+      *(uint8_t*)end++ = (uint8_t) (256.0*rand()/(RAND_MAX+1.0));
   }
 
   return true;

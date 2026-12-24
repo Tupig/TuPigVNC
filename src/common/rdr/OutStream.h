@@ -51,14 +51,19 @@ namespace rdr {
     }
 
     // writeU/SN() 写入无符号和有符号的 N 位整数。
+    //
+    // ⚠️ 这里的显式窄化**保持原语义**（2026-12-24 修 /W4 警告）：
+    // 原来 `*ptr++ = u >> 8;` 是隐式的 uint16_t/uint32_t → uint8_t 截断，
+    // 写成 (uint8_t) 是**同一个截断**（大端协议：每字节取对应那 8 位）。
+    // 不能改成不截断的版本——写进流里的就必须是一个字节。
 
     inline void writeU8( uint8_t  u) { check(1); *ptr++ = u; }
-    inline void writeU16(uint16_t u) { check(2); *ptr++ = u >> 8;
+    inline void writeU16(uint16_t u) { check(2); *ptr++ = (uint8_t)(u >> 8);
                                        *ptr++ = (uint8_t)u; }
-    inline void writeU32(uint32_t u) { check(4); *ptr++ = u >> 24;
-                                       *ptr++ = u >> 16;
-                                       *ptr++ = u >> 8;
-                                       *ptr++ = u; }
+    inline void writeU32(uint32_t u) { check(4); *ptr++ = (uint8_t)(u >> 24);
+                                       *ptr++ = (uint8_t)(u >> 16);
+                                       *ptr++ = (uint8_t)(u >> 8);
+                                       *ptr++ = (uint8_t)u; }
 
     inline void writeS8( int8_t  s) { writeU8((uint8_t)s); }
     inline void writeS16(int16_t s) { writeU16((uint16_t)s); }

@@ -129,7 +129,12 @@ namespace core {
   }
 
   static bool readHexAndShift(char c, uint8_t* v) {
-    c=tolower(c);
+    /*
+     * ⚠️ 显式窄化 = 原来的隐式转换（同值，2026-12-24 修 /W4 警告）。
+     * tolower 返回 int，赋给 char 取低 8 位——对 ASCII 十六进制字符
+     * （'0'..'9' 'a'..'f' 'A'..'F'）结果完全一致。
+     */
+    c=(char)tolower(c);
     if ((c >= '0') && (c <= '9'))
       *v = (*v << 4) + (c - '0');
     else if ((c >= 'a') && (c <= 'f'))
@@ -273,27 +278,27 @@ namespace core {
 
   size_t ucs4ToUTF8(unsigned src, char dst[5]) {
     if (src < 0x80) {
-      *dst++ = src;
+      *dst++ = (char)(src);
       *dst++ = '\0';
       return 1;
     } else if (src < 0x800) {
-      *dst++ = 0xc0 | (src >> 6);
-      *dst++ = 0x80 | (src & 0x3f);
+      *dst++ = (char)(0xc0 | (src >> 6));
+      *dst++ = (char)(0x80 | (src & 0x3f));
       *dst++ = '\0';
       return 2;
     } else if ((src >= 0xd800) && (src < 0xe000)) {
       return ucs4ToUTF8(0xfffd, dst);
     } else if (src < 0x10000) {
-      *dst++ = 0xe0 | (src >> 12);
-      *dst++ = 0x80 | ((src >> 6) & 0x3f);
-      *dst++ = 0x80 | (src & 0x3f);
+      *dst++ = (char)(0xe0 | (src >> 12));
+      *dst++ = (char)(0x80 | ((src >> 6) & 0x3f));
+      *dst++ = (char)(0x80 | (src & 0x3f));
       *dst++ = '\0';
       return 3;
     } else if (src < 0x110000) {
-      *dst++ = 0xf0 | (src >> 18);
-      *dst++ = 0x80 | ((src >> 12) & 0x3f);
-      *dst++ = 0x80 | ((src >> 6) & 0x3f);
-      *dst++ = 0x80 | (src & 0x3f);
+      *dst++ = (char)(0xf0 | (src >> 18));
+      *dst++ = (char)(0x80 | ((src >> 12) & 0x3f));
+      *dst++ = (char)(0x80 | ((src >> 6) & 0x3f));
+      *dst++ = (char)(0x80 | (src & 0x3f));
       *dst++ = '\0';
       return 4;
     } else {
@@ -398,14 +403,19 @@ namespace core {
   }
 
   size_t ucs4ToUTF16(unsigned src, wchar_t dst[3]) {
+    /*
+     * ⚠️ 显式窄化 = 原来的隐式转换（同值，2026-12-24 修 /W4 警告）。
+     * 这里的分支条件保证 src < 0x10000（BMP 范围），
+     * 写进 wchar_t（Windows 上 16 位）不丢信息。
+     */
     if ((src < 0xd800) || ((src >= 0xe000) && (src < 0x10000))) {
-      *dst++ = src;
+      *dst++ = (wchar_t)src;
       *dst++ = L'\0';
       return 1;
     } else if ((src >= 0x10000) && (src < 0x110000)) {
       src -= 0x10000;
-      *dst++ = 0xd800 | ((src >> 10) & 0x03ff);
-      *dst++ = 0xdc00 | (src & 0x03ff);
+      *dst++ = (wchar_t)(0xd800 | ((src >> 10) & 0x03ff));
+      *dst++ = (wchar_t)(0xdc00 | (src & 0x03ff));
       *dst++ = L'\0';
       return 2;
     } else {

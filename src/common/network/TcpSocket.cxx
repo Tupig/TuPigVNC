@@ -452,9 +452,9 @@ TcpSocket::TcpSocket(const char *host, int port,
     memcpy(&sa, current->ai_addr, salen);
 
     if (family == AF_INET)
-      sa.u.sin.sin_port = htons(port);
+      sa.u.sin.sin_port = htons((u_short)port);
     else
-      sa.u.sin6.sin6_port = htons(port);
+      sa.u.sin6.sin6_port = htons((u_short)port);
 
     getnameinfo(&sa.u.sa, salen, ntop, sizeof(ntop), nullptr, 0, NI_NUMERICHOST);
     vlog.debug("Connecting to %s [%s] port %d", host, ntop, port);
@@ -743,7 +743,7 @@ void network::createLocalTcpListeners(std::list<SocketListener*> *listeners,
   memset(sa, 0, sizeof(sa));
 
   sa[0].u.sin.sin_family = AF_INET;
-  sa[0].u.sin.sin_port = htons (port);
+  sa[0].u.sin.sin_port = htons ((u_short)port);
   sa[0].u.sin.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
 
   ai[0].ai_family = sa[0].u.sin.sin_family;
@@ -752,7 +752,7 @@ void network::createLocalTcpListeners(std::list<SocketListener*> *listeners,
   ai[0].ai_next = &ai[1];
 
   sa[1].u.sin6.sin6_family = AF_INET6;
-  sa[1].u.sin6.sin6_port = htons (port);
+  sa[1].u.sin6.sin6_port = htons ((u_short)port);
   sa[1].u.sin6.sin6_addr = in6addr_loopback;
 
   ai[1].ai_family = sa[1].u.sin6.sin6_family;
