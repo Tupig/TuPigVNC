@@ -156,7 +156,8 @@ inline T HextileDecoder::readPixel(rdr::InStream* is)
   if (sizeof(T) == 2)
     return static_cast<T>(is->readOpaque16());
   if (sizeof(T) == 4)
-    return is->readOpaque32();
+    /* 显式窄化 = 原来的隐式转换（同值）。T 是模板参数，值域 1/2/4 字节。 */
+    return static_cast<T>(is->readOpaque32());
 }
 
 template<class T>

@@ -172,12 +172,14 @@ bool TightDecoder::readRect(const core::Rect& r, rdr::InStream* is,
     if (server.pf().is888()) {
       if (!is->hasDataOrRestore(readPalSize * 3))
         return false;
-      os->writeU8(readPalSize - 1);
+      /* 显式窄化 = 原来的隐式转换（同值）。调色板大小 1..256，减 1 后 0..255。 */
+      os->writeU8((uint8_t)(readPalSize - 1));
       os->copyBytes(is, readPalSize * 3);
     } else {
       if (!is->hasDataOrRestore(readPalSize * server.pf().bpp/8))
         return false;
-      os->writeU8(readPalSize - 1);
+      /* 显式窄化 = 原来的隐式转换（同值）。调色板大小 1..256，减 1 后 0..255。 */
+      os->writeU8((uint8_t)(readPalSize - 1));
       os->copyBytes(is, readPalSize * server.pf().bpp/8);
     }
 
@@ -572,7 +574,8 @@ TightDecoder::FilterGradient24(const uint8_t *inbuf,
         } else if (est[c] < 0) {
           est[c] = 0;
         }
-        pix[c] = inbuf[(y*rectWidth+x)*3+c] + est[c];
+        /* 显式窄化 = 原来的隐式转换（同值）。结果落在 0..255。 */
+        pix[c] = (uint8_t)(inbuf[(y*rectWidth+x)*3+c] + est[c]);
         thisRow[x*3+c] = pix[c];
       }
       pf.bufferFromRGB((uint8_t*)&outbuf[y*stride+x], pix, 1);
@@ -632,7 +635,10 @@ void TightDecoder::FilterGradient(const uint8_t* inbuf,
 
       pf.rgbFromBuffer(pix, &inbuf[y*rectWidth+x], 1);
       for (c = 0; c < 3; c++)
-        pix[c] += est[c];
+        /* 显式窄化 = 原来的隐式转换（同值，2026-12-24 修 /W4 警告）。
+           uint8_t += int 本来就是「相加后截断回 8 位」的模 256 回绕，
+           显式写成 (uint8_t)(pix[c] + est[c]) 是同一个值。 */
+        pix[c] = (uint8_t)(pix[c] + est[c]);
 
       memcpy(&thisRow[x*3], pix, sizeof(pix));
 

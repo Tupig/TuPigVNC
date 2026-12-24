@@ -78,10 +78,10 @@ void RREEncoder::writeRect(const PixelBuffer* pb, const Palette& palette)
   int nSubrects = -1;
   switch (pb->getPF().bpp) {
   case 8:
-    nSubrects = rreEncode<uint8_t>((uint8_t*)imageBuf, w, h, &mos, bg);
+    nSubrects = rreEncode<uint8_t>((uint8_t*)imageBuf, w, h, &mos, (uint8_t)bg);
     break;
   case 16:
-    nSubrects = rreEncode<uint16_t>((uint16_t*)imageBuf, w, h, &mos, bg);
+    nSubrects = rreEncode<uint16_t>((uint16_t*)imageBuf, w, h, &mos, (uint16_t)bg);
     break;
   case 32:
     nSubrects = rreEncode<uint32_t>((uint32_t*)imageBuf, w, h, &mos, bg);
@@ -114,7 +114,7 @@ inline void RREEncoder::writePixel(rdr::OutStream* os, T pixel)
   if (sizeof(T) == 1)
     os->writeOpaque8(static_cast<uint8_t>(pixel));
   else if (sizeof(T) == 2)
-    os->writeOpaque16(pixel);
+    os->writeOpaque16((uint16_t)pixel);
   else if (sizeof(T) == 4)
     os->writeOpaque32(pixel);
 }
@@ -178,10 +178,10 @@ int RREEncoder::rreEncode(T* data, int w, int h,
 
       nSubrects++;
       writePixel(os, *data);
-      os->writeU16(x);
-      os->writeU16(y);
-      os->writeU16(sw);
-      os->writeU16(sh);
+      os->writeU16((uint16_t)x);
+      os->writeU16((uint16_t)y);
+      os->writeU16((uint16_t)sw);
+      os->writeU16((uint16_t)sh);
 
       ptr = data+w;
       T* eor = data+w*sh;

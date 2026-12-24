@@ -62,7 +62,8 @@ static inline T readPixel(rdr::ZlibInStream* zis)
   if (sizeof(T) == 2)
     return static_cast<T>(zis->readOpaque16());
   if (sizeof(T) == 4)
-    return zis->readOpaque32();
+    /* 显式窄化 = 原来的隐式转换（同值）。T 是模板参数，值域 1/2/4 字节。 */
+    return static_cast<T>(zis->readOpaque32());
 }
 
 static inline void zlibHasData(rdr::ZlibInStream* zis, size_t length)
@@ -157,9 +158,9 @@ void ZRLEDecoder::zrleDecode(const core::Rect& r, rdr::InStream* is,
 
       for (int i = 0; i < palSize; i++) {
         if (isLowCPixel)
-          palette[i] = readOpaque24A(&zis);
+          palette[i] = static_cast<T>(readOpaque24A(&zis));
         else if (isHighCPixel)
-          palette[i] = readOpaque24B(&zis);
+          palette[i] = static_cast<T>(readOpaque24B(&zis));
         else
           palette[i] = readPixel<T>(&zis);
       }
@@ -183,9 +184,9 @@ void ZRLEDecoder::zrleDecode(const core::Rect& r, rdr::InStream* is,
           if (isLowCPixel || isHighCPixel) {
             for (T* ptr = buf; ptr < buf+t.area(); ptr++) {
               if (isLowCPixel)
-                *ptr = readOpaque24A(&zis);
+                *ptr = static_cast<T>(readOpaque24A(&zis));
               else
-                *ptr = readOpaque24B(&zis);
+                *ptr = static_cast<T>(readOpaque24B(&zis));
             }
           } else {
             zis.readBytes((uint8_t*)buf, t.area() * sizeof(T));
@@ -210,7 +211,9 @@ void ZRLEDecoder::zrleDecode(const core::Rect& r, rdr::InStream* is,
                 byte = zis.readU8();
                 nbits = 8;
               }
-              nbits -= bppp;
+              /* 显式窄化 = 原来的隐式转换（同值）。nbits 是像素位数，
+                 bppp 是该编码每像素位数，差值恒在 0..8。 */
+              nbits = (uint8_t)(nbits - bppp);
               uint8_t index = (byte >> nbits) & ((1 << bppp) - 1) & 127;
               *ptr++ = palette[index];
             }
@@ -232,9 +235,9 @@ void ZRLEDecoder::zrleDecode(const core::Rect& r, rdr::InStream* is,
             else
               zlibHasData(&zis, sizeof(T));
             if (isLowCPixel)
-              pix = readOpaque24A(&zis);
+              pix = static_cast<T>(readOpaque24A(&zis));
             else if (isHighCPixel)
-              pix = readOpaque24B(&zis);
+              pix = static_cast<T>(readOpaque24B(&zis));
             else
               pix = readPixel<T>(&zis);
             int len = 1;

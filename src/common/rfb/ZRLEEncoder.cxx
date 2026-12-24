@@ -220,17 +220,17 @@ void ZRLEEncoder::writePalette(const PixelFormat& pf, const Palette& palette)
     uint32_t* buf;
     buf = (uint32_t*)buffer;
     for (i = 0;i < palette.size();i++)
-      *buf++ = palette.getColour(i);
+      *buf++ = palette.getColour((unsigned char)i);
   } else if (pf.bpp == 16) {
     uint16_t* buf;
     buf = (uint16_t*)buffer;
     for (i = 0;i < palette.size();i++)
-      *buf++ = palette.getColour(i);
+      *buf++ = (uint16_t)palette.getColour((unsigned char)i);
   } else {
     uint8_t* buf;
     buf = (uint8_t*)buffer;
     for (i = 0;i < palette.size();i++)
-      *buf++ = palette.getColour(i);
+      *buf++ = (uint8_t)palette.getColour((unsigned char)i);
   }
 
   writePixels(buffer, pf, palette.size());
@@ -283,7 +283,7 @@ void ZRLEEncoder::writePaletteTile(int width, int height,
   assert(palette.size() > 1);
   assert(palette.size() <= 16);
 
-  zos.writeU8(palette.size());
+  zos.writeU8((uint8_t)palette.size());
   writePalette(pf, palette);
 
   bppp = bitsPerPackedPixel[palette.size()-1];
@@ -300,7 +300,9 @@ void ZRLEEncoder::writePaletteTile(int width, int height,
       T pix = *buffer++;
       uint8_t index = palette.lookup(pix);
       byte = (byte << bppp) | index;
-      nbits += bppp;
+      /* 显式窄化 = 原来的隐式转换（同值）。nbits 是已填位数，
+         bppp 是每像素位数，和恒在 0..15。 */
+      nbits = (uint8_t)(nbits + bppp);
       if (nbits >= 8) {
         zos.writeU8(byte);
         nbits = 0;
@@ -329,7 +331,7 @@ void ZRLEEncoder::writePaletteRLETile(int width, int height,
   assert(palette.size() > 1);
   assert(palette.size() <= 127);
 
-  zos.writeU8(palette.size() | 0x80);
+  zos.writeU8((uint8_t)(palette.size() | 0x80));
   writePalette(pf, palette);
 
   pad = stride - width;
@@ -350,7 +352,7 @@ void ZRLEEncoder::writePaletteRLETile(int width, int height,
             zos.writeU8(255);
             runLength -= 255;
           }
-          zos.writeU8(runLength - 1);
+          zos.writeU8((uint8_t)(runLength - 1));
         }
 
         prevColour = *buffer;
@@ -371,6 +373,6 @@ void ZRLEEncoder::writePaletteRLETile(int width, int height,
       zos.writeU8(255);
       runLength -= 255;
     }
-    zos.writeU8(runLength - 1);
+    zos.writeU8((uint8_t)(runLength - 1));
   }
 }

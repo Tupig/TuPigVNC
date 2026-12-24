@@ -111,7 +111,7 @@ inline void HextileEncoder::writePixel(rdr::OutStream* os, T pixel)
   if (sizeof(T) == 1)
     os->writeOpaque8(static_cast<uint8_t>(pixel));
   else if (sizeof(T) == 2)
-    os->writeOpaque16(pixel);
+    os->writeOpaque16((uint16_t)pixel);
   else if (sizeof(T) == 4)
     os->writeOpaque32(pixel);
 }
@@ -173,7 +173,7 @@ void HextileEncoder::hextileEncode(rdr::OutStream* os,
         }
       }
 
-      os->writeU8(tileType);
+      os->writeU8((uint8_t)tileType);
       if (tileType & hextileBgSpecified) writePixel(os, bg);
       if (tileType & hextileFgSpecified) writePixel(os, fg);
       if (tileType & hextileAnySubrects) os->writeBytes(encoded, encodedLen);
@@ -238,8 +238,8 @@ int HextileEncoder::hextileEncodeTile(T* data, int w, int h,
 
       if ((size_t)(encoded - nSubrectsPtr + 2) > static_cast<size_t>(w)*h*sizeof(T))
         return -1;
-      *encoded++ = (x << 4) | y;
-      *encoded++ = ((sw-1) << 4) | (sh-1);
+      *encoded++ = (uint8_t)((x << 4) | y);
+      *encoded++ = (uint8_t)(((sw-1) << 4) | (sh-1));
 
       ptr = data+w;
       T* eor = data+w*sh;
@@ -567,7 +567,7 @@ void HextileEncoder::hextileEncodeBetter(rdr::OutStream* os,
         continue;
       }
 
-      T bg = tile.getBackground();
+      T bg = (T)tile.getBackground();
       T fg = 0;
 
       if (!oldBgValid || oldBg != bg) {
@@ -580,7 +580,7 @@ void HextileEncoder::hextileEncodeBetter(rdr::OutStream* os,
         if (tileType & hextileSubrectsColoured) {
           oldFgValid = false;
         } else {
-          fg = tile.getForeground();
+          fg = (T)tile.getForeground();
           if (!oldFgValid || oldFg != fg) {
             tileType |= hextileFgSpecified;
             oldFg = fg;
@@ -590,7 +590,7 @@ void HextileEncoder::hextileEncodeBetter(rdr::OutStream* os,
         tile.encode(encoded);
       }
 
-      os->writeU8(tileType);
+      os->writeU8((uint8_t)tileType);
       if (tileType & hextileBgSpecified) writePixel(os, bg);
       if (tileType & hextileFgSpecified) writePixel(os, fg);
       if (tileType & hextileAnySubrects) os->writeBytes(encoded, encodedLen);

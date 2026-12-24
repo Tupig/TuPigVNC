@@ -338,7 +338,7 @@ void TightEncoder::writeMonoRect(int width, int height,
           value |= mask;
         }
       }
-      zos->writeU8(value);
+      zos->writeU8((uint8_t)value);
     }
 
     if (x < width) {
@@ -351,7 +351,7 @@ void TightEncoder::writeMonoRect(int width, int height,
         }
         mask >>= 1;
       }
-      zos->writeU8(value);
+      zos->writeU8((uint8_t)value);
     }
 
     buffer += pad;
@@ -388,9 +388,9 @@ void TightEncoder::writeIndexedRect(int width, int height,
 
   // 写调色板
   for (int i = 0; i < palette.size(); i++)
-    pal[i] = (T)palette.getColour(i);
+    pal[i] = (T)palette.getColour((unsigned char)i);
 
-  os->writeU8(palette.size() - 1);
+  os->writeU8((uint8_t)(palette.size() - 1));
   writePixels((uint8_t*)pal, pf, palette.size(), os);
 
   // 设置压缩
