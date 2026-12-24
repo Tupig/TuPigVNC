@@ -200,9 +200,20 @@ else()
 endif()
 
 # Tell the compiler to be stringent
+#
+# ⚠️ MSVC 用 **/W4**（不是上游的 /W3），2026-12-24 改。
+#
+# 为什么：上游 TigerVNC 的默认是 /W3，比 GCC/Clang 分支的
+# -Wall -Wextra 严格度低一档——同一个缺陷在 Linux/macOS 上会报警告、
+# 在 Windows 上不报，等于 Windows 这边没有把关。
+# 改成 /W4 后两边对齐。
+#
+# 改 /W4 暴露了 475 条警告，全部在上游继承代码里（common/rfb、
+# common/rdr、common/network），已逐条修完（显式转换，语义不变）。
+# 见 .claude/TODO-delivery.md 2026-12-24 的记录。
 if(MSVC)
-  set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} /W3")
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /W3")
+  set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} /W4")
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /W4")
 else()
   add_compile_definitions(_FORTIFY_SOURCE=2)
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wextra -Wformat=2 -Wvla")
@@ -216,9 +227,20 @@ else()
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wshadow")
 endif()
 # Make sure we catch these issues whilst developing
+#
+# ⚠️ Release 也开 /WX（2026-12-24 改）：原来只有 Debug 开。
+# 上游把 /WX 只给 Debug 是因为 Debug 天天编，Release 偶尔编——
+# 但**正式发包走的是 Release**。只在 Debug 把关，等于发布的那次
+# 没人把关：2026-12-24 实测 Release 下有 475 条警告被放过，
+# 就是因为没人看 Release 的输出。
+#
+# 现在 Release 也 /WX：引入新警告 = 构建失败，不会再悄悄溜过去。
+# 代价是 CI 也会因此失败——那正是我们要的：CI 编的是 Release。
 if(MSVC)
   set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG} /WX")
   set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} /WX")
+  set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} /WX")
+  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /WX")
 else()
   set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG} -Werror")
   set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -Werror")
