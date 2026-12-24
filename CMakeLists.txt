@@ -242,6 +242,24 @@ if(MSVC)
   set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} /WX")
   set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /WX")
 else()
+  # ⚠️ 非 MSVC **只在 Debug 加 -Werror**，Release 不加（2026-12-24 定）。
+  #
+  # 为什么不像 MSVC 那样 Release 也加：
+  #   · MSVC 那边能加，是因为 **CI 每天都在编 Release**，加了立刻能兑现；
+  #   · 非 MSVC 这边**没有任何 CI 在编**（`.github/workflows/` 下只有
+  #     Windows 的 msvc.yml），Linux/macOS 只在开发者本机偶尔编一下。
+  #     加了 -Werror 却没人跑，等于写了个「看起来很严、实际没人验证」的规则——
+  #     而且 GCC/Clang 各家警告集不同，一开就可能让本机编译直接失败，
+  #     反而挡住真正的开发工作。
+  #
+  # 什么时候可以补上：等项目有了 Linux/macOS 的 CI 之后，
+  # 先在那条 CI 上跑通一遍（不加 -Werror），确认警告数量可控，
+  # 再把 -Werror 加到 Release。
+  #
+  # 现状定位（别把 Linux/macOS 当成发布目标）：
+  #   TuPigVNC 是 **Windows x64** 远程桌面客户端。Linux/macOS 是
+  #   「可以连接的远端系统」，不是本项目的分发目标 —— README 里也是
+  #   这么写的（见「只有 64 位吗」那段）。
   set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG} -Werror")
   set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -Werror")
 endif()
