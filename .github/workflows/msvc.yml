@@ -717,14 +717,22 @@ jobs:
           $prev = "v$env:PREVIOUS_VERSION"
           $hasPrev = [bool](git rev-parse -q --verify "refs/tags/$prev" 2>$null)
           if ($hasPrev) {
-            $range = "$prev..$rangeEnd"
+            $rangeArgs = @("$prev..$rangeEnd")
           } else {
             # 上一版 tag 不存在（首次发布）时取最近 50 条提交。
             # 同样钉死终点：恢复路径下 HEAD 是版本提交，不钉的话会多一条
             # `chore: 自动发布 ... [skip ci]` 混进发布说明。
-            $range = "--max-count=50 $rangeEnd"
+            #
+            # ⚠️ 必须用**数组**传参，不能把两个选项塞进一个字符串。
+            #    实测（2026-12-24）：`git log "--max-count=50 HEAD"` 会报
+            #    「fatal: '50 HEAD': not an integer」——git 把整串当成一个
+            #    数值选项解析。PowerShell 把字符串变量作为**单个**参数传给
+            #    原生命令，拆成两个元素的数组才能各自成为一个参数。
+            #    这条路只有「真正首次发布」（没有上一版 tag）才会走到，
+            #    所以一直没被触发过。
+            $rangeArgs = @('--max-count=50', $rangeEnd)
           }
-          $commits = git -c core.quotepath=false log $range --no-merges --pretty=format:"%s" 2>$null
+          $commits = git -c core.quotepath=false log @rangeArgs --no-merges --pretty=format:"%s" 2>$null
 
           # 按提交类型分组。key 是中文小标题，value 是条目列表。
           $groups = [ordered]@{
