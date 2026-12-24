@@ -127,10 +127,29 @@ END
 
 // Icon with lowest ID value placed first to ensure application icon
 // remains consistent on all systems.
+//
+// ⚠️ 四个图标对应**四种托盘状态**（2026-12-24 改）：
+//
+//   IDI_ICON                待连接（无客户端）
+//   IDI_CONNECTED           有客户端连着      → 原图 + 左下角绿点
+//   IDI_ICON_DISABLE        禁止新客户端接入，且当前无客户端 → 原图置灰
+//   IDI_CONNECTED_DISABLE   禁止新客户端接入，但有客户端连着 → 置灰 + 绿点
+//
+// 为什么原来不对：原来 IDI_ICON 用品牌图标，另外三个指向上游 TigerVNC
+// 的托盘状态图标（connected.ico / icon_dis.ico / connecte.ico），
+// 结果**任务栏/托盘显示的是上游图标**，跟 exe 文件图标不是一套 ——
+// 用户看到的就是「图标没改成品牌」。
+//
+// 为什么「active_dis」的绿点保持绿色（不跟着置灰）：
+// 「有客户端连着」是**事实**，「禁止新连接」是**策略**——
+// 事实不该被策略抹掉。实测把绿点也置灰后，16px 下几乎看不出区别。
+//
+// 四个文件由 src/build/tools/make_tray_icons.py 从品牌图 tupigvnc.ico 生成
+// （变体规则写在那里的注释里），改图标后要重跑那个脚本。
 IDI_ICON                ICON    DISCARDABLE     "../../../assets/icons/tupigvnc.ico"
-IDI_CONNECTED           ICON    DISCARDABLE     "connected.ico"
-IDI_ICON_DISABLE        ICON    DISCARDABLE     "icon_dis.ico"
-IDI_CONNECTED_DISABLE   ICON    DISCARDABLE     "connecte.ico"
+IDI_CONNECTED           ICON    DISCARDABLE     "../../../assets/icons/tray/tray_active.ico"
+IDI_ICON_DISABLE        ICON    DISCARDABLE     "../../../assets/icons/tray/tray_idle_dis.ico"
+IDI_CONNECTED_DISABLE   ICON    DISCARDABLE     "../../../assets/icons/tray/tray_active_dis.ico"
 
 /////////////////////////////////////////////////////////////////////////////
 //
