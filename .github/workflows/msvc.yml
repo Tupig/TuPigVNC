@@ -801,15 +801,8 @@ jobs:
       # 四条全中才认它是「上次推成功的同一个版本提交」。
       # 少一条就是状态 C —— 宁可不发，也不能把错的包挂到已有版本上。
       #
-      # 【不变量】对任意远端状态，本步骤**只允许两种终态**：
-      #   终态 1：远端标签与远端 main 同时指向「构建提交 + 一次只改版本文件的提交」，
-      #           且该提交的版本号 == 本次要发布的版本号；
-      #   终态 2：本次运行以异常终止，远端**一个字节都没变**。
-      # 任何其它终态（标签指向别的提交、main 与标签不一致、版本号冲突、
-      # 改动范围多出或少掉文件）都不允许 —— 尤其不允许
-      # 「带着错的版本继续发版」。
-      # 可判定：跑完这一步后，git ls-remote 的两条 ref 要么都等于终态 1 的那个 SHA，
-      # 要么跟运行前一模一样。
+      # 原子推送同时更新 main 和标签；网络异常不能证明远端未发生变化。
+      # 重跑时重新读取远端状态，并核对标签对应提交与候选文件树。
       - name: 提交版本更新并打标签
         shell: pwsh
         run: |
@@ -845,6 +838,17 @@ jobs:
             }
             $tagCommit = ($peeled -split '\s+')[0]
             Write-Host "标签 $tag 指向提交 $tagCommit"
+
+            # 不变量：恢复时标签提交的完整文件树必须等于已校验候选补丁生成的文件树。
+            # checkout 之后远端可能才创建版本提交，需要先获取对象。
+            git fetch --no-tags origin $main
+            if ($LASTEXITCODE -ne 0) { throw '无法获取远端 main 的提交对象' }
+            $candidateTree = git write-tree
+            if ($LASTEXITCODE -ne 0) { throw '无法计算候选文件树' }
+            $tagTree = git rev-parse "${tagCommit}^{tree}"
+            if ($LASTEXITCODE -ne 0 -or $tagTree -cne $candidateTree) {
+              throw '标签提交与候选的完整文件树不一致，不发布'
+            }
 
             # 核对 1：该提交的父提交必须正好是本次构建提交
             $parent = (git rev-parse "${tagCommit}^" 2>$null)
@@ -907,6 +911,77 @@ jobs:
             git checkout --quiet $remoteMainSha
           }
 
+      # 发布前核对已有附件（2026-12-24 加）。
+      #
+      # 【不变量】同一个版本标签下，每个附件的内容必须唯一确定：
+      # 要么该附件不存在（首次发布），要么它与本次候选**逐字节一致**。
+      # 出现「同名附件内容不同」必须停下 —— 那意味着同一个版本号
+      # 曾经发出过两份不同的包，用户下载到哪一份取决于运气。
+      #
+      # 为什么必须在这里查：下面的 action 带 overwrite_files: true，
+      # 同名附件会被**无声覆盖**。不查就等于「谁最后跑谁说了算」。
+      - name: 核对已有附件
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: v${{ needs.build-windows-msvc.outputs.next }}
+        run: |
+          $dir = 'logs/cache/release-candidate'
+          $release = $null
+          $code = 0
+          # 列出该标签下已有附件（Release 不存在时 API 返回 404，属正常情况）
+          $json = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:TAG_NAME" 2>$null
+          if ($LASTEXITCODE -eq 0 -and $json) {
+            $release = $json | ConvertFrom-Json
+          }
+          if (-not $release) {
+            Write-Host '该版本还没有发布页，所有附件都是新上传'
+            exit 0
+          }
+          $existing = @{}
+          foreach ($asset in $release.assets) {
+            $existing[$asset.name] = $asset
+          }
+          $mismatch = @()
+          foreach ($name in @('TuPigVNC_x64.exe', 'TuPigVNC_x64.exe.sha256')) {
+            $local = Join-Path $dir $name
+            if (-not (Test-Path -LiteralPath $local -PathType Leaf)) {
+              throw "候选目录缺少 $name"
+            }
+            if (-not $existing.ContainsKey($name)) { continue }
+            $localHash = (Get-FileHash -LiteralPath $local -Algorithm SHA256).Hash.ToLowerInvariant()
+            # 下载远端附件并算哈希：只看大小不够（不同内容可能同大小）。
+            #
+            # ⚠️ 必须用 `gh api --output` 直接写文件，**不能**用 `> $file` 重定向：
+            #    PowerShell 的 `>` 是文本重定向，Windows PowerShell 5.1 会把二进制
+            #    字节流转成文本（实测 1024 字节变成 1566 字节，哈希全变）。
+            #    pwsh 7 恰好保留原始字节，但这是**实现细节**，换 shell 或换
+            #    GH CLI 版本就可能静默损坏 → 哈希比对会得出错误结论。
+            #    --output 让 GH CLI 自己写文件，字节原样落盘。
+            $tmp = Join-Path $env:RUNNER_TEMP "asset-$name"
+            gh api "repos/$env:GITHUB_REPOSITORY/releases/assets/$($existing[$name].id)" `
+              -H 'Accept: application/octet-stream' --output $tmp
+            if ($LASTEXITCODE -ne 0) { throw "下载已有附件 $name 失败" }
+            if (-not (Test-Path -LiteralPath $tmp -PathType Leaf)) { throw "下载已有附件 $name 后文件不存在" }
+            # 下载到的字节数必须与 API 报告的一致 —— 防止传输被截断/转换
+            $remoteSize = [long]$existing[$name].size
+            $actualSize = (Get-Item -LiteralPath $tmp).Length
+            if ($actualSize -ne $remoteSize) {
+              Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+              throw "下载的附件 $name 字节数不符（远端 $remoteSize，本地 $actualSize）"
+            }
+            $remoteHash = (Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash.ToLowerInvariant()
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+            if ($remoteHash -cne $localHash) {
+              $mismatch += "$name（远端 $remoteHash / 本次 $localHash）"
+            } else {
+              Write-Host "已有附件 $name 内容一致，可安全重传"
+            }
+          }
+          if ($mismatch.Count -gt 0) {
+            throw "该版本已存在内容不同的同名附件，拒绝覆盖：$($mismatch -join '；')。同一个版本号只能对应一份包，请改版本号或人工处理。"
+          }
+
       # 创建发布。
       #
       # 这个 action 对同一个 tag 是**幂等**的：发布页已存在就更新它，
@@ -916,6 +991,8 @@ jobs:
       # overwrite_files: true —— 附件重传时覆盖同名附件。
       # 恢复路径可能遇到「发布页建了但附件没传完」的半截状态，
       # 没有这一项，重跑会因为同名附件已存在而报错。
+      # ⚠️ 覆盖前有「核对已有附件」那一步把关：内容一致才允许覆盖，
+      # 内容不同会当场停下，不会无声换包。
       - name: 创建发布
         uses: softprops/action-gh-release@v3
         with:
