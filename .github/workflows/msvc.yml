@@ -913,11 +913,17 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw '版本提交与标签未能一起推送，不创建 Release' }
           }
 
-          # 恢复路径下，把版本提交检出到工作区，好让发布说明读得到它
-          if ($skipPush) {
-            git fetch origin $main --quiet
-            git checkout --quiet $remoteMainSha
-          }
+          # 恢复路径**不需要**把版本提交检出到工作区。
+          #
+          # （2026-12-25 修正：原来这里有个 `git checkout --quiet $remoteMainSha`，
+          #  注释写「好让发布说明读得到它」—— **那是错的**：
+          #  「生成发布说明」这步在**本步之前**就跑完了（见步骤顺序），
+          #  发布说明早就生成好了，根本不读工作区。
+          #  后续「核对已有附件」「创建发布」只读 release-notes.md 和
+          #  logs/cache/release-candidate/ 里的候选产物，也不依赖 git 状态。
+          #  留着它只有坏处：checkout 会清空索引里的候选改动，
+          #  而且 fetch/checkout 失败时原来**不检查退出码**，会静默继续。
+          #  → 删掉。
 
       # 发布前核对已有附件（2026-12-24 加）。
       #
@@ -936,15 +942,29 @@ jobs:
         run: |
           $dir = 'logs/cache/release-candidate'
           $release = $null
-          $code = 0
-          # 列出该标签下已有附件（Release 不存在时 API 返回 404，属正常情况）
-          $json = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:TAG_NAME" 2>$null
-          if ($LASTEXITCODE -eq 0 -and $json) {
-            $release = $json | ConvertFrom-Json
+          # 列出该标签下已有附件。
+          #
+          # ⚠️ **只有明确 404 才能当成「发布页不存在」**（2026-12-25 独立审查发现）：
+          #    原来这里是「gh api 任何失败都当成没有发布页 → 放行」。
+          #    但 403（权限不足）、500、限流、网络抖动同样会让它失败 ——
+          #    而下一步的 action 带 overwrite_files: true，会**无声覆盖**
+          #    已有附件。结果就是：核对没真正做，却当成核对过了。
+          #    现在：404 → 放行；其它任何失败 → 停下报错。
+          $apiErr = Join-Path $env:RUNNER_TEMP 'gh-release-err.txt'
+          $json = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:TAG_NAME" 2>$apiErr
+          $apiExit = $LASTEXITCODE
+          $errText = ''
+          if (Test-Path -LiteralPath $apiErr) {
+            $errText = (Get-Content -LiteralPath $apiErr -Raw -ErrorAction SilentlyContinue)
+            Remove-Item -LiteralPath $apiErr -Force -ErrorAction SilentlyContinue
           }
-          if (-not $release) {
+          if ($apiExit -eq 0 -and $json) {
+            $release = $json | ConvertFrom-Json
+          } elseif ($errText -match '404' -or $errText -match 'Not Found') {
             Write-Host '该版本还没有发布页，所有附件都是新上传'
             exit 0
+          } else {
+            throw "查询该版本的发布页失败（gh 退出码 $apiExit）。不能当成『发布页不存在』—— 否则下面的 overwrite_files 会无声覆盖已有附件。原始错误：$errText"
           }
           $existing = @{}
           foreach ($asset in $release.assets) {
