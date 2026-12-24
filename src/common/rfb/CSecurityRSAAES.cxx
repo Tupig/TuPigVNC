@@ -148,9 +148,9 @@ bool CSecurityRSAAES::processMsg()
       return true;
   }
 
+  // 【不变量】switch 已覆盖全部状态且每个 case 都 return，
+  // 所以 throw 之后的代码**不可达**——不能加 return（会触发 C4702）。
   throw std::logic_error("Invalid state");
-
-  return false;
 }
 
 static void random_func(void*, size_t length, uint8_t* dst)

@@ -398,8 +398,10 @@ static bool walkFlavours(const std::vector<uint8_t>& flavourData, Visit visit)
       pos += dataLen;
     }
   }
-
-  return false;
+  // 【不变量】walkFlavours 的外层遍历是**无限循环**（for (;;)），
+  // 解析不出结果时只能靠上面的 return false 逐层退出。
+  // 编译器知道循环不会正常结束，所以**这里不能再有 return 语句**——
+  // 加一个就报 C4702「无法访问的代码」，/WX 会把它变成编译错误。
 }
 
 bool rfb::applePasteboard::extractUtf8Text(const std::vector<uint8_t>& flavourData,
