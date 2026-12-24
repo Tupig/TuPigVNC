@@ -221,6 +221,51 @@ jobs:
       - name: 编译
         run: cmake --build logs/cache/build/ci-native --config Release
 
+      # ---------------- Debug 配置编译（2026-12-24 补） ----------------
+      #
+      # 为什么要有这一步：Debug 下有一整块 **Release 永远编不到的代码**——
+      #   · src/common/rdr/InStream.h 的 RFB_INSTREAM_CHECK
+      #     （协议流解析的越界/未消费自检）
+      #   · src/platform/windows/rfb_win32/WMHooks.cxx 里 7 处 _DEBUG
+      #     （整套钩子诊断机制：诊断消息、诊断范围设置）
+      # 这些代码在 Debug 里会编译，Release 里被条件编译掉。
+      # **在此之前，Debug 配置从来没有被任何 CI 编过**——
+      # 也就是说「开发者一开 Debug 就编译失败」这种事，CI 不会拦。
+      #
+      # 实测（2026-12-24）：第一次编 Debug 直接失败——
+      #   ApplePasteboard.cxx / SSecurityRSAAES.cxx / CSecurityRSAAES.cxx
+      #   三处 C4702「无法访问的代码」（/WX 把它变成 error C2220）。
+      # 这三处都是「switch 覆盖所有 case 后跟 throw，后面还多一个
+      # return false;」和「for(;;) 无限循环后面还有 return false;」——
+      # 编译器知道那段代码到不了。已删掉那三处不可达的 return。
+      #
+      # 成本：Debug 全量编译本机 46 秒，CI 上几分钟，可接受。
+      # 用**独立的构建树**（ci-native-debug），不能跟 Release 共用——
+      # 同一棵树里切配置会互相干扰。
+      #
+      # 这一步**不产出任何发布物**：Debug 的二进制不进 Release，
+      # 也不打包成安装包。它只是「保证 Debug 能编过」这道关。
+      - name: 配置 Debug
+        shell: pwsh
+        run: |
+          $vcpkg = $env:VCPKG_INSTALLATION_ROOT
+          $env:PATH = "$vcpkg\installed\x64-windows-static\bin;$env:PATH"
+          cmake `
+            -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$vcpkg/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
+            -DENABLE_H264=ON `
+            -DENABLE_AUDIO=ON `
+            -DENABLE_GNUTLS=OFF `
+            -DENABLE_NETTLE=ON `
+            -S . -B logs/cache/build/ci-native-debug
+
+      - name: 编译 Debug
+        run: cmake --build logs/cache/build/ci-native-debug --config Debug --parallel
+
       - name: 配置 .NET
         # ⚠️ **不用 actions/setup-dotnet**（2026-12-21 定：都用库里的）。
         #
