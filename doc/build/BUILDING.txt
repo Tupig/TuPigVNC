@@ -189,87 +189,20 @@ Unix / macOS（上游遗留，未纳入 CI 验证）
 
 
 ======================================================================
-附录：上游 Unix 构建配方（遗留参考）
+附录：上游 Unix 构建配方（已移除）
 ======================================================================
 
-以下内容自上游 TigerVNC 文档翻译保留，供构建 Unix 组件参考。
-当前项目 CI 只验证 Windows x64；Unix 路径未经本项目回归验证。
+⚠️ **本附录已于 2026-12-24 移除**（用户拍板）。
 
+原来这里整段抄自上游 TigerVNC 文档，讲的是怎么在 Unix 上构建
+Xvnc / x0vncserver / w0vncserver / vncpasswd 等组件，以及
+Xorg 源码补丁、PAM、SELinux、systemd、Wayland 等依赖。
 
-构建要求（Unix）
-================
+这些组件对应的源码（src/platform/unix/）已随上游服务端一起删除，
+配方留着只会让人以为本项目还支持 Unix 服务端构建。
 
--- 非 Mac 平台：
-   * 所有标准 X11 库的开发套件
-
--- 如需构建 Xvnc/libvnc.so：
-   * Xorg 服务器源代码，1.20 或更高版本，以及 Xorg 的全部构建要求
-     （参见其文档）、patch
-
--- 如需构建带套接字激活支持的 x0vncserver：
-   * libsystemd
-
--- 如需构建 w0vncserver：
-   * GLib（Gio + GObject）、libpipewire、libuuid、libwayland-client、
-     libxkbcommon
-
--- 如需构建 vncserver 或服务器 Plain 认证：
-   * PAM
-
--- 可选的 ffmpeg 开发套件支持（libav）
-   * 可能需要启用额外的软件仓库（例如 RHEL 上的 EPEL 与 RPMFusion）
-
--- 如需构建带密码质量检查支持的 vncpasswd：
-   * libpwquality
-
--- 如需构建音频支持：
-   * PulseAudio
-
-
-在 Unix/Mac 系统上构建 TuPigVNC 查看器
-------------------------------------------------
-
-  cd {build_directory}
-  cmake -G "Unix Makefiles" [additional CMake flags] {source_directory}
-  make
-
-
-在 Unix/Linux 系统上构建 TuPigVNC 服务器（Xvnc）
---------------------------------------------------
-
-Xvnc 通常基于系统提供的 X11 共享库构建，具体步骤因系统而异
-（需指定字体目录等内容）。假定查看器已按上述步骤构建：
-
-  > cd {build_directory}
-
-    如进行树外构建：
-  > cp -R {source_directory}/src/platform/unix/xserver src/platform/unix/
-  > cp -R {xorg_source}/* src/platform/unix/xserver/
-    （{xorg_source} 是 Xorg 源代码目录，例如 RHEL/CentOS/Fedora 上的
-    xorg-x11-server-source 包安装到 /usr/share/xorg-x11-server-source）
-
-  > cd src/platform/unix/xserver/
-  > patch -p1 < {source_directory}/src/platform/unix/xserver{version}.patch
-    （{version} 与所构建 X 服务器版本对应，如 "120" 对应 1.20.x）
-  > autoreconf -fiv
-
-  > ./configure --with-pic --without-dtrace --disable-static --disable-dri \
-      --disable-xinerama --disable-xvfb --disable-xnest --disable-xorg \
-      --disable-dmx --disable-xwin --disable-xephyr --disable-kdrive \
-      --disable-config-hal --disable-config-udev --disable-dri2 --enable-glx \
-      --with-default-font-path="catalogue:/etc/X11/fontpath.d,built-ins" \
-      --with-xkb-path=/usr/share/X11/xkb \
-      --with-xkb-output=/var/lib/xkb \
-      --with-xkb-bin-directory=/usr/bin \
-      --with-serverconfig-path=/usr/lib64/xorg \
-      {additional configure options}
-    （以上示例适用于 RHEL/CentOS 9 及近期 Fedora；XKB 目录等按需定制。）
-
-    常规树内构建：
-  > make TIGERVNC_SRCDIR={source_directory}
-    树外构建：
-  > make TIGERVNC_SRCDIR={source_directory} TIGERVNC_BUILDDIR={build_directory}
-    （source_directory 与 build_directory 请使用绝对路径）
+本项目**只构建并发布 Windows x64 客户端**。
+Linux / macOS 是「可以连接的远端系统」，不是分发目标。
 
 
 构建 TLS 支持
@@ -344,5 +277,11 @@ c:\Program Files\TuPigVNC 和 Unix 上的 /usr/local。
 各发行版打包
 ============
 
-针对当前版本 RHEL/CentOS 与 Ubuntu LTS 的打包配置
-可在 src/contrib/packages 下找到。
+⚠️ **已于 2026-12-24 移除**（用户拍板）。
+
+原来这里有针对 RHEL/CentOS 与 Ubuntu LTS 的 deb 打包配置
+（src/contrib/packages/deb/），打包的是上游 TigerVNC 的 Unix 服务端
+（tigervncserver）和 FLTK 查看器（xtigervncviewer）。
+这两样本项目都没有——服务端源码已整块移除，查看器 2026-12-11 就删了。
+
+本项目**只发布 Windows x64 客户端**，不做各发行版的包。

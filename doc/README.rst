@@ -62,8 +62,10 @@ Unix 构建参考）见 `build/BUILDING.txt <build/BUILDING.txt>`_ 。
 ====
 
 本仓库聚焦 **Windows x64 客户端**：原生核心（C++20，RFB 协议与输入注入）
-+ WPF 前端（.NET 11）。上游 TigerVNC 的完整组件清单如下，**本仓库只构建
-客户端**，服务器组件仅作上游参考：
++ WPF 前端（.NET 11）。
+
+本仓库**只构建并发布 Windows 客户端**，组件清单如下
+（上游 TigerVNC 的 Unix 服务端已于 2026-12-24 整块移除，见下方说明）：
 
 .. list-table::
    :header-rows: 1
@@ -72,19 +74,19 @@ Unix 构建参考）见 `build/BUILDING.txt <build/BUILDING.txt>`_ 。
    * - 组件
      - 用途
    * - ``vncviewer``
-     - 跨平台 TuPigVNC 查看器，可连接 VNC 服务器并操作远程桌面（本仓库基于此改造）。
-   * - ``Xvnc``
-     - Unix 平台的 VNC 服务器，同时是带虚拟帧缓冲的 X 服务器，通常由 vncserver 服务启动。
-   * - ``x0vncserver``
-     - 持续轮询任意 X 显示的 VNC 服务器，主要用于演示简单 VNC 服务器的实现方式。
-   * - ``w0vncserver``
-     - 面向 Wayland 合成器的 VNC 服务器，可控制本地 Wayland 会话。
-   * - ``winvnc``
-     - Windows 平台的 VNC 服务器，允许通过 VNC 查看器远程访问 Windows 桌面。
+     - 上游 TigerVNC 的 FLTK 查看器，2026-12-11 已移除。
+       本项目的查看器就是上面的 ``TuPigVNC``（WPF 重写）。
+   * - ``TuPigVNC``
+     - 本项目的 Windows 客户端（WPF 前端），也是唯一发布的产品。
+   * - ``winvnc`` / ``TuPigVNCServer.exe``
+     - Windows 被控端（VNC 服务器），**强制安装**在主安装包里。
    * - ``vncconfig``
-     - 配置和控制正在运行的 Xvnc 或 winvnc 实例。
-   * - ``vncpasswd``
-     - 设置访问 VNC 服务器会话所需的密码；启用 VNC 认证时，必须先运行它。
+     - 被控端配置程序（端口/安全类型/密码/钩子），同样装在主安装包里，
+       开始菜单入口叫「被控端设置」。
+   * - ``Xvnc`` / ``x0vncserver`` / ``w0vncserver`` / ``vncpasswd``
+     - 上游 TigerVNC 的 Unix 服务端组件，**已于 2026-12-24 整块移除**：
+       上游早已停更，本项目与它也早已天差地别，留着只会让人误以为
+       这里支持 Unix 服务端发布。
 
 
 文档

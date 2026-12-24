@@ -150,19 +150,15 @@ endif() # WIN32
 #
 # Binary tarball
 #
+#
+# ⚠️ **tarball 目标已于 2026-12-24 删除**（随上游 Unix 服务端一起）。
+#
+# 它打包的是 Unix 服务端那几个可执行文件（vncpasswd / vncconfig /
+# vncserver），依赖的目标已随 src/platform/unix/ 一起删除 ——
+# 留着就是个引用不存在目标的坏目标。
+#
+# 本项目**只发布 Windows x64 客户端**，不做 Unix 二进制包。
 
-if(UNIX)
-
-configure_file(maketarball.in maketarball)
-
-set(PACKAGE_FILE ${CMAKE_PROJECT_NAME}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}-${VERSION}.tar.gz)
-add_custom_command(OUTPUT ${PACKAGE_FILE}
-  COMMAND bash maketarball
-  DEPENDS maketarball vncpasswd vncconfig)
-
-add_custom_target(tarball DEPENDS ${PACKAGE_FILE})
-
-endif() #UNIX
 
 #
 # Common

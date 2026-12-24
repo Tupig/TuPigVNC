@@ -272,7 +272,7 @@ TuPigVNC/
 
 Linux / macOS 只是「可以连接的远端系统」，不是本项目的分发目标 —— 客户端只有 Windows x64 一版，Linux/macOS 上没有安装包，也不在 CI 里验证。
 
-仓库里确实还留着上游 TigerVNC 的 Unix 服务端源码（`x0vncserver` / `vncserver` / `w0vncserver` 等），它们**理论上能编**，但那不构成「本项目支持 Unix 发布」——本项目**不发布** Unix 客户端，也没人验证过。
+上游 TigerVNC 的 Unix 服务端源码（`x0vncserver` / `vncserver` / `w0vncserver` 等）已于 2026-12-24 整块移除：上游早已停更，本项目与它也早已天差地别，留着只会让人误以为这里支持 Unix 发布。
 
 **连 macOS 的屏幕共享，剪贴板是好的吗？**
 是，走专门的 Apple 私有通道。如果通道没协商成功，2 秒后自动降级回标准路径并提示「已降级」，不会断连。

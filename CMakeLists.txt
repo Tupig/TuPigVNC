@@ -297,22 +297,16 @@ macro(trioption VAR DESC)
   set_property(CACHE ${VAR} PROPERTY STRINGS AUTO ON OFF)
 endmacro()
 
+# ⚠️ 原来这里有 6 段 Unix 平台探测（X11 扩展 / PAM / SELinux / systemd /
+# 密码质量 / Wayland），2026-12-24 随上游 Unix 服务端一起删除。
+# 它们分别服务于 xserver 的 X11 扩展、vncserver 的 PAM/SELinux/systemd、
+# vncpasswd 的密码质量检查、w0vncserver 的 Wayland 支持 ——
+# 对应的目标全部不存在了，留着只会让人以为本项目还支持 Unix 服务端。
+#
+# ⚠️ **src/common 里的 Unix 分支代码要留着**（PlatformUnix.cxx、
+# xdgdirs.h 等）—— 那是通用代码里的平台分支，Windows 构建时会条件编译掉，
+# 但文件本身还在编译单元列表里，删了会直接编不过。
 # X11 stuff. It's in a if() so that we can say REQUIRED
-if(UNIX AND NOT APPLE)
-  find_package(X11 COMPONENTS Xext REQUIRED)
-  if(X11_Xdamage_LIB)
-    set(HAVE_XDAMAGE 1)
-  endif()
-  if(X11_Xfixes_LIB)
-    set(HAVE_XFIXES 1)
-  endif()
-  if(X11_Xrandr_LIB)
-    set(HAVE_XRANDR 1)
-  endif()
-  if(X11_XTest_LIB)
-    set(HAVE_XTEST 1)
-  endif()
-endif()
 
 # Check for zlib
 find_package(ZLIB REQUIRED)
@@ -433,103 +427,14 @@ if (ENABLE_NETTLE)
 endif()
 
 # Check for PAM library
-if(UNIX AND NOT APPLE)
-  trioption(ENABLE_PAM "Enable authentication using PAM")
-  if(ENABLE_PAM)
-    if(ENABLE_PAM STREQUAL "AUTO")
-      find_package(PAM)
-    else()
-      find_package(PAM REQUIRED)
-    endif()
-    if(PAM_FOUND)
-      set(HAVE_PAM 1)
-    else()
-      message(WARNING "PAM NOT found. vncserver and PAM authentication disabled.")
-    endif()
-  endif()
-endif()
 
 # Check for SELinux library
-if(UNIX AND NOT APPLE)
-  trioption(ENABLE_SELINUX "Enable SELinux support")
-  if(ENABLE_SELINUX)
-    if(ENABLE_SELINUX STREQUAL "AUTO")
-      find_package(SELinux)
-    else()
-      find_package(SELinux REQUIRED)
-    endif()
-    if(SELINUX_FOUND)
-      set(HAVE_SELINUX 1)
-    endif()
-  endif()
-endif()
 
 # check for systemd support (socket activation)
-if(UNIX AND NOT APPLE)
-  trioption(ENABLE_SYSTEMD "Enable systemd support")
-  if(ENABLE_SYSTEMD)
-    if(ENABLE_SYSTEMD STREQUAL "AUTO")
-      find_package(Systemd)
-    else()
-      find_package(Systemd REQUIRED)
-    endif()
-    if (SYSTEMD_FOUND)
-      set(HAVE_LIBSYSTEMD 1)
-    endif()
-  endif()
-endif()
 
 # check for password pwquality check support
-if(UNIX AND NOT APPLE)
-  trioption(ENABLE_PWQUALITY "Enable password pwquality check")
-  if(ENABLE_PWQUALITY)
-    if(ENABLE_PWQUALITY STREQUAL "AUTO")
-      find_package(PWQuality)
-    else()
-      find_package(PWQuality REQUIRED)
-    endif()
-    if(PWQUALITY_FOUND)
-      set(HAVE_PWQUALITY 1)
-    endif()
-  endif()
-endif()
 
 # check for libraries needed for wayland support
-if(UNIX AND NOT APPLE)
-  trioption(ENABLE_WAYLAND "Enable wayland support")
-  if(ENABLE_WAYLAND)
-    if(ENABLE_WAYLAND STREQUAL "AUTO")
-      find_package(GLib)
-      find_package(Gio)
-      find_package(Gobject)
-
-      # Portals specific
-      find_package(PipeWire)
-      find_package(Uuid)
-
-      # wlroots specific
-      find_package(WaylandClient)
-      find_package(Xkbcommon)
-    else()
-      find_package(GLib REQUIRED)
-      find_package(Gio REQUIRED)
-      find_package(Gobject REQUIRED)
-
-      # Portals specific
-      find_package(PipeWire REQUIRED)
-      find_package(Uuid REQUIRED)
-
-      # wlroots specific
-      find_package(WaylandClient REQUIRED)
-      find_package(Xkbcommon REQUIRED)
-    endif()
-    if(NOT GLIB_FOUND OR NOT GIO_FOUND OR NOT GOBJECT_FOUND OR NOT PIPEWIRE_FOUND
-       OR NOT UUID_FOUND OR NOT WAYLANDCLIENT_FOUND OR NOT XKBCOMMON_FOUND)
-      set(ENABLE_WAYLAND 0)
-      message(WARNING "GLib, Gio, Gobject, PipeWire, Uuid, WaylandClient or Xkbcommon NOT found. w0vncserver disabled.")
-    endif()
-  endif()
-endif()
 
 # 本仓库是正式环境：不含任何测试源码、测试接线或 GTest 探测。
 # 单元测试由维护者在仓库外单独配置与运行，产品构建不依赖它们。
@@ -545,12 +450,29 @@ add_subdirectory(src/common)
 
 if(WIN32)
   add_subdirectory(src/platform/windows)
-else()
-  # No interest in building x related parts on Apple
-  if(NOT APPLE)
-    add_subdirectory(src/platform/unix)
-  endif()
 endif()
+
+# ⚠️ **Unix 服务端已于 2026-12-24 全部移除**（用户拍板）。
+#
+# 删掉的是上游 TigerVNC 的整套 Unix 服务端源码：
+#   src/platform/unix/          —— x0vncserver / vncserver / w0vncserver /
+#                                   vncpasswd / vncconfig / tx / xserver
+#                                   （127 个源文件）
+#   src/contrib/packages/deb/  —— 为上面那套服务端做的 deb 打包脚本
+#
+# 为什么删（不是「留着以后也许用」）：
+#   · **上游 TigerVNC 已基本停更**，而本项目与上游早已天差地别
+#     （WPF 前端、全新品牌、中文界面、被控端重写）——
+#     「为了将来同步上游而保留」这个理由不成立；
+#   · 这块代码**Windows 构建零引用**（Windows 走上面的 if(WIN32) 分支），
+#     **CI 从不编译它**，**永远不会发布**，也**没人维护**；
+#   · 留着只会让人误以为本项目支持 Unix 服务端发布 ——
+#     README 已明确：Linux/macOS 是「可以连接的远端系统」，
+#     本项目**只发布 Windows x64 客户端**。
+#
+# ⚠️ **src/common 里的 Unix 分支代码要留着**（PlatformUnix.cxx、
+# xdgdirs.h 等）——那是通用代码里的平台分支，Windows 构建时会条件编译掉，
+# 但文件本身还在编译单元列表里，删了会直接编不过。
 
 # FLTK 查看器（BUILD_VIEWER / src/vncviewer 的 GUI 部分）已于 2026-12-11
 # 移除：产品是 WPF 前端 + 原生 Core，FLTK 那套从未进过发布目录和安装包
