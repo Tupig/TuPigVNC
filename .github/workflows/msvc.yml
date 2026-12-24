@@ -960,15 +960,20 @@ jobs:
             $localHash = (Get-FileHash -LiteralPath $local -Algorithm SHA256).Hash.ToLowerInvariant()
             # 下载远端附件并算哈希：只看大小不够（不同内容可能同大小）。
             #
-            # ⚠️ 必须用 `gh api --output` 直接写文件，**不能**用 `> $file` 重定向：
-            #    PowerShell 的 `>` 是文本重定向，Windows PowerShell 5.1 会把二进制
-            #    字节流转成文本（实测 1024 字节变成 1566 字节，哈希全变）。
-            #    pwsh 7 恰好保留原始字节，但这是**实现细节**，换 shell 或换
-            #    GH CLI 版本就可能静默损坏 → 哈希比对会得出错误结论。
-            #    --output 让 GH CLI 自己写文件，字节原样落盘。
+            # ⚠️ 必须用 `gh release download --output` 写文件，**不能**用
+            #    PowerShell 的 `> $file` 重定向：那是**文本**重定向，
+            #    Windows PowerShell 5.1 会把二进制字节流转成文本
+            #    （实测 1024 字节变成 1566 字节，哈希全变）。
+            #    pwsh 7 恰好保留原始字节，但那是**实现细节**，换 shell 或
+            #    换 GH CLI 版本就可能静默损坏 → 哈希比对会得出错误结论。
+            #
+            # ⚠️ 也不能用 `gh api ... --output`：`gh api` **没有** --output
+            #    参数（官方 help 里只有 --input/--cache/--jq/--template 等），
+            #    用了会直接报「unknown flag」。
+            #    `gh release download` 才有 -O/--output 与 -p/--pattern。
             $tmp = Join-Path $env:RUNNER_TEMP "asset-$name"
-            gh api "repos/$env:GITHUB_REPOSITORY/releases/assets/$($existing[$name].id)" `
-              -H 'Accept: application/octet-stream' --output $tmp
+            gh release download $env:TAG_NAME --repo $env:GITHUB_REPOSITORY `
+              --pattern $name --output $tmp --clobber
             if ($LASTEXITCODE -ne 0) { throw "下载已有附件 $name 失败" }
             if (-not (Test-Path -LiteralPath $tmp -PathType Leaf)) { throw "下载已有附件 $name 后文件不存在" }
             # 下载到的字节数必须与 API 报告的一致 —— 防止传输被截断/转换
