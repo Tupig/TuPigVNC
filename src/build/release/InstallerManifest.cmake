@@ -44,12 +44,58 @@ check_path("${candidate}")
 # 解析不了的写法（条件安装 Tasks/Components/Check、非 {app} 下的 DestDir）
 # 直接报错停下 —— 宁可停下，也不放行一份没核对过的安装脚本。
 
-# 从一行里取形如 Key: "value" 的参数值
+# 从一行里取形如 Key: "value" 或 Key: value 的参数值。
+#
+# ⚠️ 不能用「一条正则扫整个行」：Inno 的参数值有两种写法（带引号 / 不带），
+#    而且带引号的值里可能有连续引号（Parameters: """{app}\README.rst"""）。
+#    逐个正则扫会让「取 Parameters」把后面的参数边界吃掉。
+#
+# 正确做法：先把整行按分号切成参数（Inno 的参数分隔符就是分号，
+#    但值里的分号会被引号保护），再在每个参数里找 Key: value。
 function(iss_get line key out_value)
   set(${out_value} "" PARENT_SCOPE)
-  if(line MATCHES "${key}:[ \t]*\"([^\"]*)\"")
-    set(${out_value} "${CMAKE_MATCH_1}" PARENT_SCOPE)
-  endif()
+  # Inno 的参数语法：Key: value，参数之间用分号分隔。
+  # 值有两种写法：带引号 "..."、不带引号 ignoreversion；
+  # 还有 """...""" 表示值本身是 "..."（首尾各带一个引号）。
+  #
+  # 【为什么按分隔符切分，而不是一条正则扫整行】
+  # 2026-12-25 实测踩了四轮：
+  #   · 只认带引号的值 → `Flags: ignoreversion` 取不到；
+  #   · 取 FileName 会误命中 IconFilename 的尾部；
+  #   · 按 ';' 切分 → 调用方已把分号换成 0x1F，切不开，整行成一个参数；
+  #   · 正则带 $ 锚点 → CMake 的多行语义下锚点行为不符合预期。
+  # 切分 + 逐段匹配是最直白的做法，语义一目了然。
+  #
+  # 参数名大小写不敏感（Inno 的规定）：官方文档写 Filename，
+  # 脚本里写 FileName，两者都合法。
+  string(TOLOWER "${key}" _key_lower)
+  # 调用方把分号换成了 0x1F，这里按 0x1F 切
+  string(REPLACE "" "" _line "${line}")
+  string(REPLACE ";" "" _line "${_line}")
+  string(REPLACE "" ";" _parts "${_line}")
+  foreach(_part IN LISTS _parts)
+    string(STRIP "${_part}" _part)
+    # 参数名与冒号之间
+    if(NOT _part MATCHES "^([^:]+):[ \t]*(.*)$")
+      continue()
+    endif()
+    set(_pname "${CMAKE_MATCH_1}")
+    set(_pval "${CMAKE_MATCH_2}")
+    string(TOLOWER "${_pname}" _pname_lower)
+    if(NOT _pname_lower STREQUAL "${_key_lower}")
+      continue()
+    endif()
+    # 取值：带引号 / 三引号 / 不带引号
+    string(STRIP "${_pval}" _pval)
+    if(_pval MATCHES "^\"\"\"(.*)\"\"\"$")
+      set(${out_value} "\"${CMAKE_MATCH_1}\"" PARENT_SCOPE)
+    elseif(_pval MATCHES "^\"(.*)\"$")
+      set(${out_value} "${CMAKE_MATCH_1}" PARENT_SCOPE)
+    else()
+      set(${out_value} "${_pval}" PARENT_SCOPE)
+    endif()
+    return()
+  endforeach()
 endfunction()
 
 # Unix 风格通配匹配 —— Inno 的 Excludes 用的就是这一套（官方文档：
@@ -71,6 +117,76 @@ function(unix_glob_match pattern text out_result)
   else()
     set(${out_result} FALSE PARENT_SCOPE)
   endif()
+endfunction()
+
+# 解析 .iss 的 [Icons] 段，取出所有指向 {app} 下产品的 FileName。
+#
+# 【不变量】[Icons] 段里每个 FileName 指向 {app} 下的文件，
+# 那个文件**必须**由 [Files] 段装上去（也就是必须在载荷清单里）。
+# 否则快捷方式会指向一个不存在的文件 —— 用户点开始菜单里的
+# 「被控端设置」弹「找不到文件」。
+#
+# 官方语义依据（ISetup.chm 的 [Icons] 段）：Filename 是快捷方式指向的
+# 命令行文件名，通常以目录常量开头；{app} 下的文件由 [Files] 段安装。
+# {sys} / {uninstallexe} / URL 这类不归 [Files] 管，不参与核对。
+function(iss_parse_icon_targets iss_script out_targets)
+  file(READ "${iss_script}" text)
+  string(REPLACE "\r\n" "\n" text "${text}")
+  string(REPLACE "\r" "\n" text "${text}")
+  string(REGEX REPLACE "\n[ \t]*;[^\n]*" "\n" text "${text}")
+  string(REGEX REPLACE "^[ \t]*;[^\n]*" "" text "${text}")
+  string(REPLACE ";" "" text "${text}")
+  string(REGEX MATCHALL "[^\n]*" lines "${text}")
+
+  set(targets "")
+  set(in_icons FALSE)
+  foreach(line IN LISTS lines)
+    if(line MATCHES "^\\[([A-Za-z]+)\\]")
+      if(CMAKE_MATCH_1 STREQUAL "Icons")
+        set(in_icons TRUE)
+      else()
+        set(in_icons FALSE)
+      endif()
+      continue()
+    endif()
+    if(NOT in_icons)
+      continue()
+    endif()
+    string(STRIP "${line}" line)
+    if(line STREQUAL "" OR line MATCHES "^;")
+      continue()
+    endif()
+    if(NOT line MATCHES "^Name:[ \t]*")
+      message(FATAL_ERROR "安装脚本 [Icons] 段有无法解析的行：${line}")
+    endif()
+    iss_get("${line}" "Filename" fname)
+    if(fname STREQUAL "")
+      message(FATAL_ERROR "安装脚本 [Icons] 段的 Name 行缺少 Filename：${line}")
+    endif()
+    # IconFilename 也收集：它指向自定义图标文件，官方示例是
+    # 「IconFilename : "{app}\myicon.ico"」——这个文件同样要装上，
+    # 否则开始菜单里的图标显示不出来。
+    # ⚠️ 官方文档**没有**明文写「IconFilename 必须由 [Files] 安装」，
+    #    所以这是我们的一致性要求，不是 Inno 的强制语义；
+    #    注释写清楚，别当成官方规定。
+    iss_get("${line}" "IconFilename" ifname)
+    set(_cands "")
+    list(APPEND _cands "${fname}")
+    if(NOT "${ifname}" STREQUAL "")
+      list(APPEND _cands "${ifname}")
+    endif()
+    foreach(_cand IN LISTS _cands)
+      # 只核对 {app} 下的产品文件；{sys} / {uninstallexe} / URL 不归 [Files] 管
+      if(NOT _cand MATCHES "^[{]app[}]")
+        continue()
+      endif()
+      string(REGEX REPLACE "^[{]app[}]" "" rel "${_cand}")
+      string(REGEX REPLACE "^[/\\]" "" rel "${rel}")
+      string(REPLACE "\\" "/" rel "${rel}")
+      list(APPEND targets "${rel}")
+    endforeach()
+  endforeach()
+  set(${out_targets} "${targets}" PARENT_SCOPE)
 endfunction()
 
 # 解析 .iss 的 [Files] 段，得到安装器**实际会拷贝**的「源文件|目标相对路径」集合。
@@ -126,8 +242,14 @@ function(iss_parse_install_set iss_script var_map out_text)
     # 会改变「装哪些文件」的参数 → 静态核对不了。
     # 注意：Flags 本身**不**拦截（ignoreversion / isreadme 之类不影响文件集合），
     # 只拦截其中真正改变集合的那几个标志（见下）。
+    #
+    # ⚠️ 必须用 iss_get **逐个取参数**，不能用整行正则扫：
+    #    正则要求参数名前是行首或空格，但 Inno 允许 `Source: "x";Tasks: server`
+    #    这样紧跟分号写法 —— 2026-12-25 实测：旧正则检不出，会被当成
+    #    「无条件安装」放行，静态核对就失效了。
     foreach(bad Tasks Components Check SinceVersion UnlessVersion)
-      if(line MATCHES "(^| )${bad}:")
+      iss_get("${line}" "${bad}" _badval)
+      if(NOT "${_badval}" STREQUAL "")
         message(FATAL_ERROR "安装脚本 [Files] 段用了 ${bad} 参数，无法静态核对安装载荷：${line}")
       endif()
     endforeach()
@@ -522,7 +644,11 @@ foreach(_pair IN LISTS _pair_list)
   list(APPEND _iss_targets "${_dst}")
   # 路径与源文件**绑在一起**排序：两个独立列表各自 SORT 后不再一一对应
   # （实测踩过：排序后源文件与路径错位，vncconfig.exe 被配到了别的路径上）。
-  list(APPEND _iss_pairs_sorted "${_dst}=${_src}")
+  #
+  # ⚠️ 分隔符不能用 '='：Windows 路径**允许**含 '='（文件名或目录名），
+  #    用 '=' 拼再按 '=' 拆会把路径截断（2026-12-25 独立审查实测）。
+  #    这里用 0x1E —— 不是任何文件系统路径的合法字符。
+  list(APPEND _iss_pairs_sorted "${_dst}${_src}")
 endforeach()
 list(SORT _iss_pairs_sorted)
 
@@ -558,6 +684,29 @@ foreach(_p IN LISTS _manifest_required)
   endif()
 endforeach()
 
+# 方向 C：[Icons] 段指向的 {app} 下文件，必须真的被装上去。
+#   漏了这一条的场景：快捷方式指向一个 [Files] 段**没有**的文件。
+#   典型例子是把 [Icons] 里的 FileName 改成 {app}\bin\NotExists.exe
+#   —— 清单里没有它（不在 [Files] 里），但快捷方式仍会创建，
+#   用户点开始菜单弹「找不到文件」。方向 A/B 都发现不了：
+#   A 只看「脚本装的文件有没有登记」，B 只看「清单必装项有没有被装」。
+#   （注：把 vncconfig.exe 从 [Files] 删掉这种，方向 B 就能拦住 ——
+#   实测确认过。别把两条检查的覆盖范围写混。）
+iss_parse_icon_targets("${ISS_SCRIPT}" _icon_targets)
+foreach(_icon IN LISTS _icon_targets)
+  # 官方文档允许 Filename 指向 {app} 下的**文件夹**（示例：{app}\FolderName），
+  # 那种快捷方式不需要 [Files] 段装它。
+  # 只对**看起来是文件**的目标（带扩展名）做要求 —— 没有扩展名的按文件夹处理。
+  if(_icon MATCHES "[.][A-Za-z0-9]+$")
+  endif()
+  if(NOT _icon MATCHES "[.][A-Za-z0-9]+$")
+    continue()
+  endif()
+  if(NOT _icon IN_LIST _iss_targets)
+    message(FATAL_ERROR "安装脚本不一致：开始菜单入口指向 ${_icon}，但 [Files] 段不会安装它 —— 快捷方式会指向不存在的文件")
+  endif()
+endforeach()
+
 # 内容核对：清单记的大小/哈希，必须与脚本真正会拷的那个源文件一致。
 # 两侧都按「目标路径」排序后一一对应（不能靠构造顺序对齐：
 # 清单里 WPF 项在前面、被控端项在后面追加，顺序本就不同）。
@@ -571,17 +720,17 @@ set(_rec_sorted "")
 foreach(_rec IN LISTS records)
   string(REPLACE "|" ";" _f "${_rec}")
   list(GET _f 1 _p)
-  list(APPEND _rec_sorted "${_p}=${_rec}")
+  list(APPEND _rec_sorted "${_p}${_rec}")
 endforeach()
 list(SORT _rec_sorted)
 math(EXPR _last "${_tgt_count} - 1")
 foreach(_i RANGE 0 ${_last})
   list(GET _iss_pairs_sorted ${_i} _kv)
-  string(REPLACE "=" ";" _pair2 "${_kv}")
+  string(REPLACE "" ";" _pair2 "${_kv}")
   list(GET _pair2 0 _dst)
   list(GET _pair2 1 _src)
   list(GET _rec_sorted ${_i} _rkv)
-  string(REPLACE "=" ";" _rp2 "${_rkv}")
+  string(REPLACE "" ";" _rp2 "${_rkv}")
   list(GET _rp2 0 _rp)
   if(NOT _rp STREQUAL "${_dst}")
     message(FATAL_ERROR "安装载荷与清单记录错位：清单 ${_rp}，脚本 ${_dst}")
