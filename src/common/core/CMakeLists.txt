@@ -6,6 +6,7 @@ add_library(core STATIC
   certpaths.cxx
   Configuration.cxx
   Exception.cxx
+  LogDirMigration.cxx
   Logger.cxx
   Logger_fanout.cxx
   Logger_file.cxx

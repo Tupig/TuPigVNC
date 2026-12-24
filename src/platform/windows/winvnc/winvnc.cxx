@@ -31,7 +31,9 @@
 
 #include <core/Logger_file.h>
 #include <core/Logger_stdio.h>
+#include <core/LogDirMigration.h>
 #include <core/LogWriter.h>
+#include <core/certpaths.h>
 #include <core/xdgdirs.h>
 #include <string>
 #include <core/i18n.h>
@@ -284,14 +286,55 @@ int WINAPI WinMain(HINSTANCE /*inst*/, HINSTANCE /*prevInst*/, char* /*cmdLine*/
     logParams.setParam("*:stderr:0");
 #endif
 
-    /* 日志统一写入用户状态目录下的 logs 子目录，
-     * 避免在磁盘根目录（如 C:\temp）中散落文件。 */
+    /*
+     * 日志目录：{app}\logs —— 与客户端**完全一致**（2026-12-24 已批准
+     * 「日志都应该在 {app}\logs 目录下」）。
+     *
+     * 原来这里用 getvncstatedir() + "\logs"，算出来是「exe 同级 + User」
+     * 即 {app}\bin\User\logs，和客户端的 {app}\logs 对不上；再加上客户端
+     * 把旧版 {app}\bin\User 整个搬回 {app}\User 时顺带搬走了被控端的
+     * 历史日志，同一台机器上日志散成三处：
+     *   {app}\logs（客户端）
+     *   {app}\bin\User\logs（被控端）
+     *   {app}\User\logs（迁移带来的被控端历史日志）
+     * 现在统一到 getvnclogdir()（内部再处理不可写时的按身份回退）。
+     */
     {
-      const char* statedir = getvncstatedir();
-      if (statedir != nullptr) {
-        std::string logdir = std::string(statedir) + "\\logs";
-        mkdir_p(logdir.c_str(), 0700);
-        if (initFileLogger((logdir + "\\TuPigVNCServer.log").c_str())) {
+      const char* logdir = getvnclogdir();
+      if (logdir != nullptr) {
+        /*
+         * 历史迁移：把旧位置的被控端日志搬到新位置，再清掉旧目录
+         * （2026-12-24 已批准：「已安装目录上已经有 {app}\User\logs 和
+         * {app}\bin\User\logs 的，都应该迁移到 {app}\logs 后清理掉」）。
+         *
+         * 客户端启动时也做同一件事（见托管侧 LogDirMigration 调用点）——
+         * 两边都做是**幂等**的：谁先搬谁搬，后来的看到源已空就不动。
+         * 服务可能先于客户端启动，所以不能只靠客户端。
+         *
+         * 迁移失败绝不影响启动：日志写不进去顶多没日志，
+         * 但被控端起不来就是彻底不能用。
+         */
+        try {
+          const char* installRoot = getvncinstallroot();
+          if (installRoot != nullptr) {
+            const std::string appRoot = core::resolveAppRoot(installRoot);
+            if (!appRoot.empty()) {
+              const core::LogDirMigrationResult mig =
+                  core::migrateLegacyLogDirs(appRoot, logdir);
+              if (mig.moved > 0 || mig.renamedToBak > 0 || mig.failed > 0) {
+                fprintf(stderr,
+                        "[logdir] 历史日志迁移：搬走 %d 个、改名保留 %d 个、失败 %d 个（目标 %s）\n",
+                        mig.moved, mig.renamedToBak, mig.failed, logdir);
+              }
+              for (const std::string& w : mig.warnings)
+                fprintf(stderr, "[logdir] %s\n", w.c_str());
+            }
+          }
+        } catch (std::exception& e) {
+          fprintf(stderr, "[logdir] 历史日志迁移异常：%s\n", e.what());
+        }
+
+        if (initFileLogger((std::string(logdir) + "\\TuPigVNCServer.log").c_str())) {
           /*
            * initFileLogger 只是把 "file" 这个 logger 注册进去，
            * **不会**把任何日志写入器指向它——见 Logger_file.h:79

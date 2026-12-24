@@ -50,6 +50,7 @@
 
 #include <core/xdgdirs.h>
 #include <core/Platform.h>
+#include <core/certpaths.h>
 
 #include <chrono>
 #include <random>
@@ -258,6 +259,33 @@ std::string core::selectFallbackDataDir(DataDirKind kind,
   return localAppDataUtf8 + "\\TuPigVNC";
 }
 
+/*
+ * 纯函数：由 exe 所在目录推出日志目录 {app}\logs。
+ *
+ * 不变量（对所有合法输入必须成立）：
+ *   · exeDir 末段是 "bin"（不区分大小写）→ 结果是 exeDir 的**上一级**
+ *     + "\logs"（安装布局 {app}\bin\ → {app}\logs）。
+ *   · 其它情况 → exeDir + "\logs"（绿色版）。
+ *   · exeDir 为空 → 空串。
+ *   · 非空结果必须以 "\logs" 结尾。
+ *
+ * 复用 core::resolveAppRoot（certpaths.h）——它就是托管侧
+ * AppPaths.ResolveRoot 的同款算法（末段是 bin 就取上一级），
+ * 两边必须同源，不能各写一份。
+ */
+std::string core::resolveAppLogDir(const std::string& exeDir)
+{
+  if (exeDir.empty())
+    return std::string();
+
+  const std::string root = core::resolveAppRoot(exeDir);
+  if (root.empty())
+    return std::string();
+
+  /* 根目录结尾不带分隔符（resolveAppRoot 保证），直接拼 "\logs"。 */
+  return root + "\\logs";
+}
+
 #ifndef WIN32
 /*
  * 非 Windows：没有「LocalSystem 身份」这回事（服务模型不同），
@@ -457,11 +485,110 @@ const char* core::getvncdatadir()
 const char* core::getvncstatedir()
 {
   /*
-   * 状态目录 = 日志目录。**这是唯一**按身份分路的：
+   * 状态目录。**按身份分路**：
    * 服务以 SYSTEM 身份跑时落 %ProgramData%\TuPigVNC，
    * 本机普通用户可读（实测 ProgramData 子目录继承 Users: 只读）。
+   *
+   * ⚠️ 注意：Windows 上被控端的日志目录**不走这里**，走
+   * getvnclogdir()（{app}\logs）——那才是和客户端一致的位置。
+   * 这个函数保留给「状态类数据」的通用用途。
    */
   return getvncdir(false, "XDG_STATE_HOME", ".local/state", DataDirKind::State);
+}
+
+/*
+ * 日志目录。
+ *
+ * Windows（安装布局）：{app}\logs —— 与客户端**完全一致**
+ * （客户端 RunLog 走 AppPaths.LogDir = RootDir + "logs"）。
+ *
+ * 不写这里是踩过的坑（2026-12-24）：
+ *   被控端原来用 getvncstatedir()，它算的是「exe 同级 + User」，
+ *   在安装布局下就是 {app}\bin\User —— 和客户端的 {app}\logs 对不上。
+ *   再加上客户端把旧版 {app}\bin\User 整个搬回 {app}\User 时顺带
+ *   搬走了被控端的历史日志，同一台机器上日志散成**三处**：
+ *     {app}\logs（客户端）
+ *     {app}\bin\User\logs（被控端新行为）
+ *     {app}\User\logs（迁移带来的被控端历史日志）
+ *   用户排查时不知道该看哪个。已批准的决定（2026-12-24）：
+ *   「日志都应该在 {app}\logs 目录下」。
+ *
+ * Unix：保持 getvncstatedir() 原样（XDG_STATE_HOME 语义正确，
+ * 不该被 Windows 的安装布局规则污染）。
+ */
+const char* core::getvnclogdir()
+{
+#ifdef WIN32
+  static char dir[PATH_MAX];
+
+  /* exe 目录 → {app}\logs（纯函数，规则与客户端同源）。 */
+  wchar_t exePathW[PATH_MAX];
+  DWORD n = GetModuleFileNameW(nullptr, exePathW, PATH_MAX);
+  if (n > 0 && n < PATH_MAX) {
+    /* 去掉文件名，只留目录。 */
+    wchar_t* slash = wcsrchr(exePathW, L'\\');
+    if (slash == nullptr)
+      slash = wcsrchr(exePathW, L'/');
+    if (slash != nullptr) {
+      *slash = L'\0';
+      const std::string exeDirUtf8 = core::narrow(std::wstring(exePathW));
+      const std::string logDir = core::resolveAppLogDir(exeDirUtf8);
+      if (!logDir.empty() && logDir.size() < sizeof(dir)) {
+        snprintf(dir, sizeof(dir), "%s", logDir.c_str());
+        core::mkdir_p(dir, 0755);
+
+        /*
+         * 可写才用。装在 Program Files 下时普通用户可能写不了
+         * （安装器给 {app}\logs 授了 users-modify，但用户手动装到
+         * 别的位置就不一定）→ 走下面的回退。
+         */
+        if (core::isWritableDir(dir))
+          return dir;
+      }
+    }
+  }
+
+  /*
+   * 回退：按身份分路（与 getvncdir 的回退同一套规则）。
+   *   · SYSTEM（服务方式）→ %ProgramData%\TuPigVNC\logs
+   *     本机普通用户可读——服务写的日志要有人看得见。
+   *   · 普通用户 → %LOCALAPPDATA%\TuPigVNC\logs（必然可写）。
+   */
+  {
+    std::string localUtf8;
+    std::string programDataUtf8;
+    querySpecialFolderUtf8(CSIDL_LOCAL_APPDATA, localUtf8);
+    querySpecialFolderUtf8(CSIDL_COMMON_APPDATA, programDataUtf8);
+
+    bool isSystem = false;
+    {
+      std::function<bool()> copy;
+      {
+        std::lock_guard<std::mutex> lock(specialFolderMutex());
+        copy = localSystemDetectorRef();
+      }
+      if (copy)
+        isSystem = copy();
+    }
+
+    /* 复用同一套纯函数，保证两处回退规则**不会走样**。 */
+    const std::string fallback =
+        core::selectFallbackDataDir(DataDirKind::State, isSystem,
+                                    localUtf8, programDataUtf8);
+    if (fallback.empty())
+      return nullptr;
+
+    std::string logDir = fallback + "\\logs";
+    if (logDir.size() >= sizeof(dir))
+      return nullptr;
+    snprintf(dir, sizeof(dir), "%s", logDir.c_str());
+    /* 回退落点是我们自己选的目录，有义务把它建出来。 */
+    core::mkdir_p(dir, 0755);
+    return dir;
+  }
+#else
+  return getvncstatedir();
+#endif
 }
 
 const char* core::getvncinstallroot()

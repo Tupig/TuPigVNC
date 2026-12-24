@@ -160,6 +160,52 @@ namespace core {
   const char* getvncdatadir();
 
   /*
+   * 获取 VNC **日志**目录（Windows 安装布局）。
+   *
+   * 布局规则（2026-12-24 已批准：「日志都应该在 {app}\logs 目录下」）：
+   *   · 安装布局（exe 在 {app}\bin\）→ {app}\logs
+   *     —— 与客户端的日志目录**完全一致**（客户端 RunLog 走 AppPaths.LogDir）。
+   *   · 绿色版（exe 直接在 {app}）→ {app}\logs（同样成立）。
+   *
+   * 为什么不能沿用 getvncstatedir()：
+   *   getvncstatedir() 算的是「exe 同级 + User」，即 {app}\bin\User——
+   *   和客户端的 {app}\logs 对不上，同一台机器上日志散在两个地方，
+   *   用户找日志要同时看 {app}\logs 和 {app}\bin\User\logs。
+   *   （历史上还有第三处：{app}\User\logs——那是客户端把旧版
+   *   {app}\bin\User 整个搬回 {app}\User 时顺带搬过去的。）
+   *
+   * 不可写时的回退按身份分路（见 selectFallbackDataDir）：
+   *   · LocalSystem（服务方式）→ %ProgramData%\TuPigVNC\logs
+   *     本机普通用户可读——服务写的日志要有人看得见。
+   *   · 普通用户 → %LOCALAPPDATA%\TuPigVNC\logs（必然可写）。
+   *
+   * 非 Windows：返回 getvncstatedir()（Unix 的 XDG_STATE_HOME 语义正确，
+   * 不该被 Windows 的安装布局规则污染）。
+   *
+   * 失败时返回 NULL。
+   */
+  const char* getvnclogdir();
+
+  /*
+   * 由 **exe 所在目录** 推出日志目录 {app}\logs（**纯函数**）。
+   *
+   * 不变量（对所有合法输入必须成立）：
+   *   · exeDir 的末段是 "bin"（不区分大小写）→ 结果是 **exeDir 的上一级**
+   *     + "\logs"（即安装布局 {app}\bin\ → {app}\logs）。
+   *   · 其它情况 → 结果是 exeDir + "\logs"（绿色版）。
+   *   · exeDir 为空 → 返回**空串**（无路可走）。
+   *   · 结果必须以 "\logs" 结尾（可判定）。
+   *
+   * 为什么要有这个函数（2026-12-24）：
+   *   被控端日志要和客户端落在**同一个目录**（{app}\logs），不然同一台
+   *   机器上日志散成 {app}\logs / {app}\bin\User\logs / {app}\User\logs
+   *   三处，用户排查时不知道该看哪个。
+   *   这条规则必须和托管侧 AppPaths.ResolveRoot 同源，所以单独抽成
+   *   纯函数、可穷举测试，而不是散在路径拼接里。
+   */
+  std::string resolveAppLogDir(const std::string& exeDir);
+
+  /*
    * 获取 VNC 状态（日志）目录。在类 Unix 系统上，为以下之一：
    * - $XDG_STATE_HOME/tigervnc
    * - $HOME/.local/state/tigervnc
