@@ -840,6 +840,11 @@ public partial class SessionWindow : Window
                 // 必须单独计数——「发出次数」在空闲跳不计数，用它做分母
                 // 会把周期算小。
                 $"Pointer.TimerFireCount[{_pointer.TimerFireCount}] " +
+                // **发出周期**（用户直接感受到的量）：上一跳发出 → 这一跳发出。
+                // 判据：≤ 24ms（名义 17ms 的 1.4 倍）。
+                $"Pointer.SentPeriodAvgMs[{(_pointer.SentPeriodCount > 0 ? (double)_pointer.SentPeriodSumMs / _pointer.SentPeriodCount : 0):F1}] " +
+                $"Pointer.SentPeriodMaxMs[{_pointer.SentPeriodMaxMs}] " +
+                $"Pointer.SentPeriodCount[{_pointer.SentPeriodCount}] " +
                 // Dispatcher 忙闲度（#65）：最低优先级回调的排队延迟。
                 // 接近 0 = UI 线程空闲；明显大于 = 被占住了。
                 // 这是**直接**测「UI 线程有多忙」的指标——
