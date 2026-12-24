@@ -57,6 +57,8 @@ public partial class SessionWindow : Window
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _middleTimer;
     private readonly DispatcherTimer _statsTimer;
+    /// <summary>Dispatcher 忙闲度探针（#65）：量 UI 线程被占用的程度。</summary>
+    private readonly Services.DispatcherLoadProbe _dispatcherLoad;
     // 测试钩子：注入状态来源；生产中为 null，仍从核心读取，不改变行为。
     internal Func<uint>? AppleChannelStateOverrideForTest { get; set; }
     private (uint Updates, uint Pixels, uint Bytes, ulong BitsPerSecond) _lastStats;
@@ -248,6 +250,9 @@ public partial class SessionWindow : Window
         // 网络统计 1 秒刷新一次：太频繁只会让界面抖动，看不出趋势。
         _statsTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background,
             (_, _) => RefreshStats(), Dispatcher);
+        // Dispatcher 忙闲度探针（#65）：每秒采一次「最低优先级回调的排队延迟」，
+        // 直接反映 UI 线程有多忙。渲染耗时和核心耗时都测不到非渲染部分的阻塞。
+        _dispatcherLoad = new Services.DispatcherLoadProbe(Dispatcher);
         // 不变量：即使一直没有首帧，也必须轮询通道状态并显示降级提示；
         // 统计数字仍等首帧后才更新。四参构造已自动启动计时器。
         SourceInitialized += (_, _) => App.ApplyDarkTitleBar(this);
@@ -652,6 +657,9 @@ public partial class SessionWindow : Window
         if (_closing) return;
         try
         {
+            // 发起一次 Dispatcher 忙闲度采样（#65）。不阻塞：排队和执行
+            // 都在 Dispatcher 上，结果下次快照取。
+            _dispatcherLoad.Sample();
             AppleChannelWarning.Visibility = (AppleChannelStateOverrideForTest?.Invoke() ?? _session.GetAppleChannel().ChannelState) == 2
                 ? Visibility.Visible : Visibility.Collapsed;
             var frameSamples = _session.GetFrameRequestSamples();
@@ -789,6 +797,9 @@ public partial class SessionWindow : Window
     {
         try
         {
+            // 取回上次采样的 Dispatcher 忙闲度（#65）。取回后 LastQueueDelayMs
+            // 才是最新值——不取回的话打出来的永远是上上次的数据。
+            _dispatcherLoad.TryCollect();
             var snap = _perf.GetSnapshot();
             var (decodeUs, copyUs, frameUs, completedFrames) = _session.GetFrameTiming();
 
@@ -816,11 +827,24 @@ public partial class SessionWindow : Window
                 $"Pointer.SentMovesTotal[{_pointer.SentMoves}] " +
                 $"Pointer.SentButtonChangesTotal[{_pointer.SentButtonChanges}] " +
                 $"Pointer.MergedDropsTotal[{_pointer.MergedDrops}] " +
-                // 定时器实际触发延迟：Avg=Sum/Count（单批口径靠增量差算，
-                // 不能拿累计值直接当单次值），Max 反映最坏饿死程度。
-                $"Pointer.TimerLatencyAvgMs[{(_pointer.LatencyCount > 0 ? (double)_pointer.LatencySumMs / _pointer.LatencyCount : 0):F1}] " +
-                $"Pointer.TimerLatencyMaxMs[{_pointer.LatencyMaxMs}] " +
-                $"Pointer.TimerLatencyCount[{_pointer.LatencyCount}]");
+                // 定时器**真实触发周期**（#65，2026-12-24 修正）：
+                // 测的是「上一跳触发 → 这一跳触发」，不是「入队 → 触发」。
+                // 旧指标在鼠标持续涌入时永远报几毫秒，把饿死完全掩盖了
+                // （实测真周期 68.5ms 时它报 5.2ms）——12-23 的验收判据
+                // 「≈17ms 就算修好」因此是无效的。
+                // 现在这几行是**验收依据**：真实周期 ≤ 24ms 才算修好。
+                $"Pointer.TimerPeriodAvgMs[{(_pointer.PeriodCount > 0 ? (double)_pointer.PeriodSumMs / _pointer.PeriodCount : 0):F1}] " +
+                $"Pointer.TimerPeriodMaxMs[{_pointer.PeriodMaxMs}] " +
+                $"Pointer.TimerPeriodCount[{_pointer.PeriodCount}] " +
+                // 定时器回调触发次数：真实周期 = 拖动时长 / 触发次数。
+                // 必须单独计数——「发出次数」在空闲跳不计数，用它做分母
+                // 会把周期算小。
+                $"Pointer.TimerFireCount[{_pointer.TimerFireCount}] " +
+                // Dispatcher 忙闲度（#65）：最低优先级回调的排队延迟。
+                // 接近 0 = UI 线程空闲；明显大于 = 被占住了。
+                // 这是**直接**测「UI 线程有多忙」的指标——
+                // 渲染耗时和核心耗时都测不到非渲染部分的阻塞。
+                $"Dispatcher.QueueDelayMs[{_dispatcherLoad.LastQueueDelayMs}]");
         }
         catch (Exception ex)
         {
