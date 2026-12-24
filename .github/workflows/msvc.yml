@@ -658,14 +658,26 @@ jobs:
           # 提交信息含中文，强制 UTF-8 输出，否则按系统代码页读会乱码。
           $OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
+          # ⚠️ 区间终点用**构建提交 SHA**，不用 HEAD。
+          #
+          # 为什么：恢复路径（标签已推、Release 没建出来，重跑）下，
+          # 打标签那步会把工作区 checkout 到**版本提交**（HEAD = 版本提交），
+          # 而正常路径下 HEAD = 构建提交。两者差一条
+          # `chore: 自动发布 vX.Y.Z [skip ci]` —— 那条会被当成「修复」列进
+          # 发布说明，是噪音。两种路径必须产出**同一份**发布说明，
+          # 所以终点统一钉死在构建提交上。
+          $rangeEnd = $env:GITHUB_SHA
+
           # 变更区间起点用「当前版本」的 tag（即上一个已发布的版本）。
           $prev = "v$env:PREVIOUS_VERSION"
           $hasPrev = [bool](git rev-parse -q --verify "refs/tags/$prev" 2>$null)
           if ($hasPrev) {
-            $range = "$prev..HEAD"
+            $range = "$prev..$rangeEnd"
           } else {
-            # 上一版 tag 不存在（首次发布）时取最近 50 条提交
-            $range = "--max-count=50"
+            # 上一版 tag 不存在（首次发布）时取最近 50 条提交。
+            # 同样钉死终点：恢复路径下 HEAD 是版本提交，不钉的话会多一条
+            # `chore: 自动发布 ... [skip ci]` 混进发布说明。
+            $range = "--max-count=50 $rangeEnd"
           }
           $commits = git -c core.quotepath=false log $range --no-merges --pretty=format:"%s" 2>$null
 
@@ -721,26 +733,144 @@ jobs:
           Write-Host "生成的更新说明："
           Write-Host $body
 
+      # 提交版本更新并打标签。**可重入**（2026-12-24 改）。
+      #
+      # 为什么要可重入：标签推送和 Release 创建是两步，推完标签再创建
+      # Release。如果 Release 那步失败（网络、限流、上传超时），远端就留下
+      # 「标签在、发布页没有或不全」的状态，而原来这里**没法补救**——
+      # 重跑会先撞上 `git tag`（标签已存在）直接失败，跑不到 Release 那步。
+      #
+      # 现在的做法：先判断远端处在哪个状态，再决定推不推。
+      #   状态 A：标签不存在 + main 仍指本次构建提交 → 正常原子推送
+      #   状态 B：标签存在，且它指向的提交就是「本次的版本提交」
+      #          （= 构建提交 + 一次版本号提交，可逐项核对）→ 跳过推送，
+      #          继续往下建 Release（action 对同一 tag 是幂等的，会补齐发布页和附件）
+      #   状态 C：标签存在但指向别的提交 / main 指向别的东西
+      #          → **停下报错，绝不覆盖**
+      #
+      # ⚠️ 状态 B 的核对不是「存在就跳过」，必须逐项核对：
+      #   · 标签 peel 到提交后，其父提交 == 本次构建提交（SHA 精确比对）
+      #   · 那个提交只改了版本文件（CMakeLists.txt + Directory.Build.props，不多不少）
+      #   · 那个提交里的版本号 == 本次要发布的版本号
+      #   · 远端 main 已经指到那个提交（否则说明有人动过 main）
+      # 四条全中才认它是「上次推成功的同一个版本提交」。
+      # 少一条就是状态 C —— 宁可不发，也不能把错的包挂到已有版本上。
+      #
+      # 【不变量】对任意远端状态，本步骤**只允许两种终态**：
+      #   终态 1：远端标签与远端 main 同时指向「构建提交 + 一次只改版本文件的提交」，
+      #           且该提交的版本号 == 本次要发布的版本号；
+      #   终态 2：本次运行以异常终止，远端**一个字节都没变**。
+      # 任何其它终态（标签指向别的提交、main 与标签不一致、版本号冲突、
+      # 改动范围多出或少掉文件）都不允许 —— 尤其不允许
+      # 「带着错的版本继续发版」。
+      # 可判定：跑完这一步后，git ls-remote 的两条 ref 要么都等于终态 1 的那个 SHA，
+      # 要么跟运行前一模一样。
       - name: 提交版本更新并打标签
         shell: pwsh
         run: |
           $main = 'refs/heads/main'
           $tag = "v$env:RELEASE_VERSION"
           $tagRef = "refs/tags/$tag"
-          $remote = git ls-remote --exit-code origin $main
-          if ($LASTEXITCODE -ne 0 -or ($remote -split '\s+')[0] -cne $env:GITHUB_SHA) {
-            throw 'main 已变化或不可读取，不发布过期候选'
-          }
+          $buildSha = $env:GITHUB_SHA
+
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m "chore: 自动发布 $tag [skip ci]"
-          if ($LASTEXITCODE -ne 0) { throw '提交候选版本失败' }
-          git tag -a $tag -m "TuPigVNC $tag"
-          if ($LASTEXITCODE -ne 0) { throw '创建候选标签失败' }
-          # 精确要求 main 仍指向构建提交，且远端标签不存在；不允许只推成功一处。
-          git push --atomic "--force-with-lease=${main}:$env:GITHUB_SHA" "--force-with-lease=${tagRef}:" origin "HEAD:$main" "${tagRef}:$tagRef"
-          if ($LASTEXITCODE -ne 0) { throw '版本提交与标签未能一起推送，不创建 Release' }
 
+          # ---- 先看远端现在是什么状态 ----
+          $remoteMain = git ls-remote --exit-code origin $main
+          if ($LASTEXITCODE -ne 0) { throw '无法读取远端 main' }
+          $remoteMainSha = ($remoteMain -split '\s+')[0]
+
+          # 远端标签（不存在时 ls-remote 返回非零，属正常情况）
+          $remoteTag = git ls-remote origin $tagRef 2>$null
+          $remoteTagSha = ''
+          if ($LASTEXITCODE -eq 0 -and $remoteTag) {
+            $remoteTagSha = ($remoteTag -split '\s+')[0]
+          }
+          Write-Host "远端 main = $remoteMainSha"
+          Write-Host "远端标签 $tag = $(if($remoteTagSha){$remoteTagSha}else{'<不存在>'})"
+
+          $skipPush = $false
+          if ($remoteTagSha) {
+            # ---------- 状态 B / C：标签已存在 ----------
+            # 标签是附注标签对象，用 ^{} 强制 peel 到 commit 再比对。
+            $peeled = git ls-remote origin "${tagRef}^{}" 2>$null
+            if ($LASTEXITCODE -ne 0 -or -not $peeled) {
+              throw "标签 $tag 已存在但无法解析到提交，停下不覆盖"
+            }
+            $tagCommit = ($peeled -split '\s+')[0]
+            Write-Host "标签 $tag 指向提交 $tagCommit"
+
+            # 核对 1：该提交的父提交必须正好是本次构建提交
+            $parent = (git rev-parse "${tagCommit}^" 2>$null)
+            if ($LASTEXITCODE -ne 0 -or $parent -cne $buildSha) {
+              throw "标签 $tag 指向的提交 $tagCommit 的父提交不是本次构建提交 $buildSha —— 停下不覆盖"
+            }
+
+            # 核对 2：那个提交只改了版本文件
+            $changed = @(git diff-tree --no-commit-id --name-only -r $tagCommit)
+            if ($changed.Count -ne 2 -or
+                $changed -notcontains 'CMakeLists.txt' -or
+                $changed -notcontains 'Directory.Build.props') {
+              throw "标签 $tag 指向的提交改动范围异常（$($changed -join ',')）—— 停下不覆盖"
+            }
+
+            # 核对 3：那个提交里的版本号必须正好是本次要发的版本
+            # ⚠️ 两个坑都在这行（实测踩过 2026-12-24）：
+            #  1) 不能用 `$cm -match ...` 直接取 $matches[1]：`git show` 输出是**多行**
+            #     文本，-match 对多行返回**数组**，$matches 变成「每行各自的捕获组」，
+            #     结构对不上 → $matches[1] 可能为空数组 → 抛「不能为空数组建立索引」。
+            #  2) **不能用 `^...$` 行锚点**：Windows 上 `git show` 的中文输出按系统
+            #     代码页解码，乱码会吃掉换行符（多行粘成一行），行锚点就匹配不上。
+            #     所以只搜「不锚定」的版本行文本。
+            $tagVersion = $null
+            $cmText = (git show "${tagCommit}:CMakeLists.txt" 2>$null) -join "`n"
+            $cmMatch = [regex]::Match($cmText, 'set\(VERSION ([0-9.]+)\)')
+            if ($cmMatch.Success) {
+              $tagVersion = $cmMatch.Groups[1].Value
+            }
+            if ($tagVersion -cne $env:RELEASE_VERSION) {
+              throw "标签 $tag 的版本号是 $tagVersion，本次要发 $env:RELEASE_VERSION —— 版本冲突，停下不覆盖"
+            }
+
+            # 核对 4：远端 main 必须已经指到这个版本提交
+            if ($remoteMainSha -cne $tagCommit) {
+              throw "远端 main 是 $remoteMainSha，与标签 $tag 指向的 $tagCommit 不一致 —— 停下不覆盖"
+            }
+
+            # 四条核对全过 → 这是「上次推成功、只是没建出发布页」的同一版本
+            $skipPush = $true
+            Write-Host "识别为同一版本的已推送标签，跳过推送，继续补建发布页"
+          }
+          else {
+            # ---------- 状态 A：标签不存在，走首次推送 ----------
+            if ($remoteMainSha -cne $buildSha) {
+              throw "远端 main 已变化（$remoteMainSha != $buildSha），不发布过期候选"
+            }
+            git commit -m "chore: 自动发布 $tag [skip ci]"
+            if ($LASTEXITCODE -ne 0) { throw '提交候选版本失败' }
+            git tag -a $tag -m "TuPigVNC $tag"
+            if ($LASTEXITCODE -ne 0) { throw '创建候选标签失败' }
+            # 精确要求 main 仍指向构建提交，且远端标签不存在；不允许只推成功一处。
+            git push --atomic "--force-with-lease=${main}:$buildSha" "--force-with-lease=${tagRef}:" origin "HEAD:$main" "${tagRef}:$tagRef"
+            if ($LASTEXITCODE -ne 0) { throw '版本提交与标签未能一起推送，不创建 Release' }
+          }
+
+          # 恢复路径下，把版本提交检出到工作区，好让发布说明读得到它
+          if ($skipPush) {
+            git fetch origin $main --quiet
+            git checkout --quiet $remoteMainSha
+          }
+
+      # 创建发布。
+      #
+      # 这个 action 对同一个 tag 是**幂等**的：发布页已存在就更新它，
+      # 不存在就新建。所以上一段的「可重入」逻辑走通后，这一步
+      # 既能首次发布，也能在「标签已推但发布页没建出来」时补建。
+      #
+      # overwrite_files: true —— 附件重传时覆盖同名附件。
+      # 恢复路径可能遇到「发布页建了但附件没传完」的半截状态，
+      # 没有这一项，重跑会因为同名附件已存在而报错。
       - name: 创建发布
         uses: softprops/action-gh-release@v3
         with:
@@ -751,6 +881,7 @@ jobs:
             logs/cache/release-candidate/TuPigVNC_x64.exe
             logs/cache/release-candidate/TuPigVNC_x64.exe.sha256
           fail_on_unmatched_files: true
+          overwrite_files: true
           draft: false
           prerelease: false
 
