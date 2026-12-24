@@ -75,7 +75,9 @@ static unsigned short ipow(unsigned short val, unsigned short lut[])
     b = lut[idx];
   }
 
-  return (val & 0x7ff) * (b-a) / 0x7ff + a;
+  /* 显式窄化 = 原来的隐式转换（同值，2026-12-24 修 /W4 警告）。
+     结果是 0..0xffff 的像素差值。 */
+  return (unsigned short)((val & 0x7ff) * (b-a) / 0x7ff + a);
 }
 
 static unsigned short srgb_to_lin(unsigned char srgb)

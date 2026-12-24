@@ -680,7 +680,7 @@ void VNCSConnectionST::setDesktopSize(int fb_width, int fb_height,
     result = server->setDesktopSize(this, fb_width, fb_height, layout);
   }
 
-  writer()->writeDesktopSize(reasonClient, result);
+  writer()->writeDesktopSize(reasonClient, (uint16_t)result);
 }
 
 void VNCSConnectionST::fence(uint32_t flags, unsigned len, const uint8_t data[])

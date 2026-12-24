@@ -53,7 +53,7 @@ CMsgWriter::~CMsgWriter()
 
 void CMsgWriter::writeClientInit(bool shared)
 {
-  os->writeU8(shared);
+  os->writeU8((uint8_t)shared);
   endMsg();
 }
 
@@ -75,7 +75,7 @@ void CMsgWriter::writeSetEncodings(const std::list<uint32_t> encodings)
     throw std::invalid_argument("Too many encodings for SetEncodings message");
   os->writeU16(static_cast<uint16_t>(encodings.size()));
   for (uint32_t encoding : encodings)
-    os->writeU32(encoding);
+    os->writeU32((uint32_t)encoding);
   endMsg();
 }
 
@@ -88,20 +88,20 @@ void CMsgWriter::writeSetDesktopSize(int width, int height,
   startMsg(msgTypeSetDesktopSize);
   os->pad(1);
 
-  os->writeU16(width);
-  os->writeU16(height);
+  os->writeU16((uint16_t)width);
+  os->writeU16((uint16_t)height);
 
-  os->writeU8(layout.num_screens());
+  os->writeU8((uint8_t)layout.num_screens());
   os->pad(1);
 
   ScreenSet::const_iterator iter;
   for (iter = layout.begin();iter != layout.end();++iter) {
-    os->writeU32(iter->id);
-    os->writeU16(iter->dimensions.tl.x);
-    os->writeU16(iter->dimensions.tl.y);
-    os->writeU16(iter->dimensions.width());
-    os->writeU16(iter->dimensions.height());
-    os->writeU32(iter->flags);
+    os->writeU32((uint32_t)iter->id);
+    os->writeU16((uint16_t)iter->dimensions.tl.x);
+    os->writeU16((uint16_t)iter->dimensions.tl.y);
+    os->writeU16((uint16_t)iter->dimensions.width());
+    os->writeU16((uint16_t)iter->dimensions.height());
+    os->writeU32((uint32_t)iter->flags);
   }
 
   endMsg();
@@ -111,11 +111,11 @@ void CMsgWriter::writeFramebufferUpdateRequest(const core::Rect& r,
                                                bool incremental)
 {
   startMsg(msgTypeFramebufferUpdateRequest);
-  os->writeU8(incremental);
-  os->writeU16(r.tl.x);
-  os->writeU16(r.tl.y);
-  os->writeU16(r.width());
-  os->writeU16(r.height());
+  os->writeU8((uint8_t)incremental);
+  os->writeU16((uint16_t)r.tl.x);
+  os->writeU16((uint16_t)r.tl.y);
+  os->writeU16((uint16_t)r.width());
+  os->writeU16((uint16_t)r.height());
   endMsg();
 }
 
@@ -127,12 +127,12 @@ void CMsgWriter::writeEnableContinuousUpdates(bool enable,
 
   startMsg(msgTypeEnableContinuousUpdates);
 
-  os->writeU8(!!enable);
+  os->writeU8((uint8_t)!!enable);
 
-  os->writeU16(x);
-  os->writeU16(y);
-  os->writeU16(w);
-  os->writeU16(h);
+  os->writeU16((uint16_t)x);
+  os->writeU16((uint16_t)y);
+  os->writeU16((uint16_t)w);
+  os->writeU16((uint16_t)h);
 
   endMsg();
 }
@@ -149,9 +149,9 @@ void CMsgWriter::writeFence(uint32_t flags, unsigned len, const uint8_t data[])
   startMsg(msgTypeClientFence);
   os->pad(3);
 
-  os->writeU32(flags);
+  os->writeU32((uint32_t)flags);
 
-  os->writeU8(len);
+  os->writeU8((uint8_t)len);
   os->writeBytes(data, len);
 
   endMsg();
@@ -175,16 +175,16 @@ void CMsgWriter::writeKeyEvent(uint32_t keysym, uint32_t keycode, bool down)
       return;
 
     startMsg(msgTypeKeyEvent);
-    os->writeU8(down);
+    os->writeU8((uint8_t)down);
     os->pad(2);
-    os->writeU32(keysym);
+    os->writeU32((uint32_t)keysym);
     endMsg();
   } else {
     startMsg(msgTypeQEMUClientMessage);
-    os->writeU8(qemuExtendedKeyEvent);
-    os->writeU16(down);
-    os->writeU32(keysym);
-    os->writeU32(keycode);
+    os->writeU8((uint8_t)qemuExtendedKeyEvent);
+    os->writeU16((uint16_t)down);
+    os->writeU32((uint32_t)keysym);
+    os->writeU32((uint32_t)keycode);
     endMsg();
   }
 }
@@ -218,10 +218,10 @@ void CMsgWriter::writePointerEvent(const core::Point& pos,
     lowerBits = buttonMask & 0x7f;
     lowerBits |= 0x80; /* Set marker bit to 1 */
 
-    os->writeU8(lowerBits);
-    os->writeU16(p.x);
-    os->writeU16(p.y);
-    os->writeU8(higherBits);
+    os->writeU8((uint8_t)lowerBits);
+    os->writeU16((uint16_t)p.x);
+    os->writeU16((uint16_t)p.y);
+    os->writeU8((uint8_t)higherBits);
   } else {
     /* 标记位必须置 0，否则服务端可能把标记位
      * 和普通 PointerEvent 里的最高位搞混
@@ -231,8 +231,8 @@ void CMsgWriter::writePointerEvent(const core::Point& pos,
     // buttonMask 是 uint16_t，& 0x7f 之后必然落在 0..127，转 uint8_t
     // 不会丢位。
     os->writeU8(static_cast<uint8_t>(buttonMask));
-    os->writeU16(p.x);
-    os->writeU16(p.y);
+    os->writeU16((uint16_t)p.x);
+    os->writeU16((uint16_t)p.y);
   }
   endMsg();
 }
@@ -296,12 +296,12 @@ void CMsgWriter::writeClipboardCaps(uint32_t caps,
   // 无符号取负在 C++ 里结果仍是无符号（C4146），写进协议会是天文数字。
   os->writeS32(-static_cast<int32_t>(4 + 4 * count));
 
-  os->writeU32(caps | clipboardCaps);
+  os->writeU32((uint32_t)caps | clipboardCaps);
 
   count = 0;
   for (i = 0;i < 16;i++) {
     if (caps & (1 << i))
-      os->writeU32(lengths[count++]);
+      os->writeU32((uint32_t)lengths[count++]);
   }
 
   endMsg();
@@ -315,7 +315,7 @@ void CMsgWriter::writeClipboardRequest(uint32_t flags)
   startMsg(msgTypeClientCutText);
   os->pad(3);
   os->writeS32(-4);
-  os->writeU32(flags | clipboardRequest);
+  os->writeU32((uint32_t)flags | clipboardRequest);
   endMsg();
 }
 
@@ -327,7 +327,7 @@ void CMsgWriter::writeClipboardPeek(uint32_t flags)
   startMsg(msgTypeClientCutText);
   os->pad(3);
   os->writeS32(-4);
-  os->writeU32(flags | clipboardPeek);
+  os->writeU32((uint32_t)flags | clipboardPeek);
   endMsg();
 }
 
@@ -339,7 +339,7 @@ void CMsgWriter::writeClipboardNotify(uint32_t flags)
   startMsg(msgTypeClientCutText);
   os->pad(3);
   os->writeS32(-4);
-  os->writeU32(flags | clipboardNotify);
+  os->writeU32((uint32_t)flags | clipboardNotify);
   endMsg();
 }
 
@@ -376,7 +376,7 @@ void CMsgWriter::writeClipboardProvide(uint32_t flags,
   os->pad(3);
   // 同上：负长度约定必须用有符号算（mos.length() 是 size_t）。
   os->writeS32(-static_cast<int32_t>(4 + mos.length()));
-  os->writeU32(flags | clipboardProvide);
+  os->writeU32((uint32_t)flags | clipboardProvide);
   os->writeBytes(mos.data(), mos.length());
   endMsg();
 }
@@ -384,8 +384,8 @@ void CMsgWriter::writeClipboardProvide(uint32_t flags,
 void CMsgWriter::writeQEMUAudioEnable(bool enable)
 {
   startMsg(msgTypeQEMUClientMessage);
-  os->writeU8(qemuAudio);
-  os->writeU16(enable ? msgToQemuEnableAudio : msgToQemuDisableAudio);
+  os->writeU8((uint8_t)qemuAudio);
+  os->writeU16((uint16_t)enable ? msgToQemuEnableAudio : msgToQemuDisableAudio);
   endMsg();
 }
 
@@ -394,17 +394,17 @@ void CMsgWriter::writeQEMUAudioSetFormat(uint8_t sampleFormat,
                                          uint32_t frequency)
 {
   startMsg(msgTypeQEMUClientMessage);
-  os->writeU8(qemuAudio);
-  os->writeU16(msgToQemuSetAudioFormat);
-  os->writeU8(sampleFormat);
-  os->writeU8(channels);
-  os->writeU32(frequency);
+  os->writeU8((uint8_t)qemuAudio);
+  os->writeU16((uint16_t)msgToQemuSetAudioFormat);
+  os->writeU8((uint8_t)sampleFormat);
+  os->writeU8((uint8_t)channels);
+  os->writeU32((uint32_t)frequency);
   endMsg();
 }
 
 void CMsgWriter::startMsg(int type)
 {
-  os->writeU8(type);
+  os->writeU8((uint8_t)type);
 }
 
 void CMsgWriter::endMsg()

@@ -305,7 +305,7 @@ bool SMsgReader::readPointerEvent()
   }
 
   is->clearRestorePoint();
-  handler->pointerEvent({x, y}, mask);
+  handler->pointerEvent({(uint16_t)x, (uint16_t)y}, (uint16_t)mask);
   return true;
 }
 

@@ -624,7 +624,7 @@ void SConnection::desktopReady()
 {
   if (state() != RFBSTATE_CLIENT_READY)
     return;
-  writer_->writeServerInit(client.width(), client.height(),
+  writer_->writeServerInit((uint16_t)client.width(), (uint16_t)client.height(),
                            client.pf(), client.name());
   state_ = RFBSTATE_NORMAL;
 }

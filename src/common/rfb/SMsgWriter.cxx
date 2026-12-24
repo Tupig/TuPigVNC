@@ -78,8 +78,8 @@ void SMsgWriter::writeSetColourMapEntries(int firstColour, int nColours,
 {
   startMsg(msgTypeSetColourMapEntries);
   os->pad(1);
-  os->writeU16(firstColour);
-  os->writeU16(nColours);
+  os->writeU16((uint16_t)firstColour);
+  os->writeU16((uint16_t)nColours);
   for (int i = firstColour; i < firstColour+nColours; i++) {
     os->writeU16(red[i]);
     os->writeU16(green[i]);
@@ -233,7 +233,7 @@ void SMsgWriter::writeFence(uint32_t flags, unsigned len,
 
   os->writeU32(flags);
 
-  os->writeU8(len);
+  os->writeU8((uint8_t)len);
 
   if (len > 0)
     os->writeBytes(data, len);
@@ -386,7 +386,7 @@ void SMsgWriter::writeFramebufferUpdateStart(int nRects)
       nRects++;
   }
 
-  os->writeU16(nRects);
+  os->writeU16((uint16_t)nRects);
 
   nRectsInUpdate = 0;
   if (nRects == 0xFFFF)
@@ -409,7 +409,7 @@ void SMsgWriter::writeFramebufferUpdateEnd()
     os->writeS16(0);
     os->writeU16(0);
     os->writeU16(0);
-    os->writeU32(pseudoEncodingLastRect);
+    os->writeU32((uint32_t)pseudoEncodingLastRect);
   }
 
   endMsg();
@@ -418,8 +418,8 @@ void SMsgWriter::writeFramebufferUpdateEnd()
 void SMsgWriter::writeCopyRect(const core::Rect& r, int srcX, int srcY)
 {
   startRect(r,encodingCopyRect);
-  os->writeU16(srcX);
-  os->writeU16(srcY);
+  os->writeU16((uint16_t)srcX);
+  os->writeU16((uint16_t)srcY);
   endRect();
 }
 
@@ -428,10 +428,10 @@ void SMsgWriter::startRect(const core::Rect& r, int encoding)
   if (++nRectsInUpdate > nRectsInHeader && nRectsInHeader)
     throw std::logic_error("SMsgWriter::startRect: nRects out of sync");
 
-  os->writeS16(r.tl.x);
-  os->writeS16(r.tl.y);
-  os->writeU16(r.width());
-  os->writeU16(r.height());
+  os->writeS16((int16_t)r.tl.x);
+  os->writeS16((int16_t)r.tl.y);
+  os->writeU16((uint16_t)r.width());
+  os->writeU16((uint16_t)r.height());
   os->writeU32(encoding);
 }
 
@@ -442,7 +442,7 @@ void SMsgWriter::endRect()
 
 void SMsgWriter::startMsg(int type)
 {
-  os->writeU8(type);
+  os->writeU8((uint8_t)type);
 }
 
 void SMsgWriter::endMsg()
@@ -515,7 +515,7 @@ void SMsgWriter::writePseudoRects()
   }
 
   if (needLEDState) {
-    writeLEDStateRect(client->ledState());
+    writeLEDStateRect((uint8_t)client->ledState());
     needLEDState = false;
   }
 
@@ -560,9 +560,9 @@ void SMsgWriter::writeSetDesktopSizeRect(int width, int height)
 
   os->writeS16(0);
   os->writeS16(0);
-  os->writeU16(width);
-  os->writeU16(height);
-  os->writeU32(pseudoEncodingDesktopSize);
+  os->writeU16((uint16_t)width);
+  os->writeU16((uint16_t)height);
+  os->writeU32((uint32_t)pseudoEncodingDesktopSize);
 }
 
 void SMsgWriter::writeExtendedDesktopSizeRect(uint16_t reason,
@@ -580,19 +580,19 @@ void SMsgWriter::writeExtendedDesktopSizeRect(uint16_t reason,
 
   os->writeU16(reason);
   os->writeU16(result);
-  os->writeU16(fb_width);
-  os->writeU16(fb_height);
-  os->writeU32(pseudoEncodingExtendedDesktopSize);
+  os->writeU16((uint16_t)fb_width);
+  os->writeU16((uint16_t)fb_height);
+  os->writeU32((uint32_t)pseudoEncodingExtendedDesktopSize);
 
-  os->writeU8(layout.num_screens());
+  os->writeU8((uint8_t)layout.num_screens());
   os->pad(3);
 
   for (si = layout.begin();si != layout.end();++si) {
     os->writeU32(si->id);
-    os->writeU16(si->dimensions.tl.x);
-    os->writeU16(si->dimensions.tl.y);
-    os->writeU16(si->dimensions.width());
-    os->writeU16(si->dimensions.height());
+    os->writeU16((uint16_t)si->dimensions.tl.x);
+    os->writeU16((uint16_t)si->dimensions.tl.y);
+    os->writeU16((uint16_t)si->dimensions.width());
+    os->writeU16((uint16_t)si->dimensions.height());
     os->writeU32(si->flags);
   }
 }
@@ -608,7 +608,7 @@ void SMsgWriter::writeSetDesktopNameRect(const char *name)
   os->writeS16(0);
   os->writeU16(0);
   os->writeU16(0);
-  os->writeU32(pseudoEncodingDesktopName);
+  os->writeU32((uint32_t)pseudoEncodingDesktopName);
   os->writeU32(static_cast<uint32_t>(strlen(name)));
   os->writeBytes((const uint8_t*)name, strlen(name));
 }
@@ -623,11 +623,11 @@ void SMsgWriter::writeSetCursorRect(int width, int height,
   if (++nRectsInUpdate > nRectsInHeader && nRectsInHeader)
     throw std::logic_error("SMsgWriter::writeSetCursorRect: nRects out of sync");
 
-  os->writeS16(hotspotX);
-  os->writeS16(hotspotY);
-  os->writeU16(width);
-  os->writeU16(height);
-  os->writeU32(pseudoEncodingCursor);
+  os->writeS16((int16_t)hotspotX);
+  os->writeS16((int16_t)hotspotY);
+  os->writeU16((uint16_t)width);
+  os->writeU16((uint16_t)height);
+  os->writeU32((uint32_t)pseudoEncodingCursor);
   os->writeBytes(data, static_cast<size_t>(width) * height * (client->pf().bpp/8));
   os->writeBytes(mask, (static_cast<size_t>(width)+7)/8 * height);
 }
@@ -642,11 +642,11 @@ void SMsgWriter::writeSetXCursorRect(int width, int height,
   if (++nRectsInUpdate > nRectsInHeader && nRectsInHeader)
     throw std::logic_error("SMsgWriter::writeSetXCursorRect: nRects out of sync");
 
-  os->writeS16(hotspotX);
-  os->writeS16(hotspotY);
-  os->writeU16(width);
-  os->writeU16(height);
-  os->writeU32(pseudoEncodingXCursor);
+  os->writeS16((int16_t)hotspotX);
+  os->writeS16((int16_t)hotspotY);
+  os->writeU16((uint16_t)width);
+  os->writeU16((uint16_t)height);
+  os->writeU32((uint32_t)pseudoEncodingXCursor);
   if (width * height > 0) {
     os->writeU8(255);
     os->writeU8(255);
@@ -668,11 +668,11 @@ void SMsgWriter::writeSetCursorWithAlphaRect(int width, int height,
   if (++nRectsInUpdate > nRectsInHeader && nRectsInHeader)
     throw std::logic_error("SMsgWriter::writeSetCursorWithAlphaRect: nRects out of sync");
 
-  os->writeS16(hotspotX);
-  os->writeS16(hotspotY);
-  os->writeU16(width);
-  os->writeU16(height);
-  os->writeU32(pseudoEncodingCursorWithAlpha);
+  os->writeS16((int16_t)hotspotX);
+  os->writeS16((int16_t)hotspotY);
+  os->writeU16((uint16_t)width);
+  os->writeU16((uint16_t)height);
+  os->writeU32((uint32_t)pseudoEncodingCursorWithAlpha);
 
   // FIXME: 用带压缩的编码器？
   os->writeU32(encodingRaw);
@@ -696,10 +696,10 @@ void SMsgWriter::writeSetVMwareCursorRect(int width, int height,
   if (++nRectsInUpdate > nRectsInHeader && nRectsInHeader)
     throw std::logic_error("SMsgWriter::writeSetVMwareCursorRect: nRects out of sync");
 
-  os->writeS16(hotspotX);
-  os->writeS16(hotspotY);
-  os->writeU16(width);
-  os->writeU16(height);
+  os->writeS16((int16_t)hotspotX);
+  os->writeS16((int16_t)hotspotY);
+  os->writeU16((uint16_t)width);
+  os->writeU16((uint16_t)height);
   os->writeU32(pseudoEncodingVMwareCursor);
 
   os->writeU8(1); // Alpha cursor
@@ -716,8 +716,8 @@ void SMsgWriter::writeSetVMwareCursorPositionRect(int hotspotX, int hotspotY)
   if (++nRectsInUpdate > nRectsInHeader && nRectsInHeader)
     throw std::logic_error("SMsgWriter::writeSetVMwareCursorRect: nRects out of sync");
 
-  os->writeS16(hotspotX);
-  os->writeS16(hotspotY);
+  os->writeS16((int16_t)hotspotX);
+  os->writeS16((int16_t)hotspotY);
   os->writeU16(0);
   os->writeU16(0);
   os->writeU32(pseudoEncodingVMwareCursorPosition);
@@ -738,7 +738,7 @@ void SMsgWriter::writeLEDStateRect(uint8_t state)
   os->writeU16(0);
   os->writeU16(0);
   if (client->supportsEncoding(pseudoEncodingLEDState)) {
-    os->writeU32(pseudoEncodingLEDState);
+    os->writeU32((uint32_t)pseudoEncodingLEDState);
     os->writeU8(state);
   } else {
     os->writeU32(pseudoEncodingVMwareLEDState);
@@ -757,7 +757,7 @@ void SMsgWriter::writeQEMUKeyEventRect()
   os->writeS16(0);
   os->writeU16(0);
   os->writeU16(0);
-  os->writeU32(pseudoEncodingQEMUKeyEvent);
+  os->writeU32((uint32_t)pseudoEncodingQEMUKeyEvent);
 }
 
 void SMsgWriter::writeExtendedMouseButtonsRect()
@@ -771,5 +771,5 @@ void SMsgWriter::writeExtendedMouseButtonsRect()
   os->writeS16(0);
   os->writeU16(0);
   os->writeU16(0);
-  os->writeU32(pseudoEncodingExtendedMouseButtons);
+  os->writeU32((uint32_t)pseudoEncodingExtendedMouseButtons);
 }

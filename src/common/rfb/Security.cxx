@@ -72,9 +72,13 @@ const std::list<uint8_t> Security::GetEnabledSecTypes(void)
     }
   }
 
+  /*
+   * ⚠️ 显式窄化 = 原来的隐式转换（同值，2026-12-24 修 /W4 警告）。
+   * 上面的 `type < 0x100` 保证值域 0..255，赋给 uint8_t 无损。
+   */
   for (uint32_t type : enabledSecTypes)
     if (type < 0x100)
-      result.push_back(type);
+      result.push_back((uint8_t)type);
 
   return result;
 }

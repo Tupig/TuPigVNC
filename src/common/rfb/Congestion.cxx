@@ -78,8 +78,12 @@ static core::LogWriter vlog("Congestion");
 
 Congestion::Congestion() :
     lastPosition(0), extraBuffer(0),
-    baseRTT(-1), congWindow(INITIAL_WINDOW), inSlowStart(true),
-    safeBaseRTT(-1), measurements(0), minRTT(-1), minCongestedRTT(-1)
+    /* 显式转换 = 原来的隐式转换（同值，2026-12-24 修 /W4 警告）。
+       -1 赋给 unsigned 得到 UINT_MAX，是上游表示「未测量」的哨兵值，
+       不能改成 0 或别的——那会让「还没测过 RTT」和「测出来是 0」混同。 */
+    baseRTT((unsigned)-1), congWindow(INITIAL_WINDOW), inSlowStart(true),
+    safeBaseRTT((unsigned)-1), measurements(0), minRTT((unsigned)-1),
+    minCongestedRTT((unsigned)-1)
 {
   gettimeofday(&lastUpdate, nullptr);
   gettimeofday(&lastSent, nullptr);
@@ -117,10 +121,10 @@ void Congestion::updatePosition(unsigned pos)
   // 关掉拥塞窗口，重新测线路延迟
     if (congWindow > INITIAL_WINDOW)
       congWindow = INITIAL_WINDOW;
-    baseRTT = -1;
+    baseRTT = (unsigned)-1;
     measurements = 0;
     gettimeofday(&lastAdjustment, nullptr);
-    minRTT = minCongestedRTT = -1;
+    minRTT = minCongestedRTT = (unsigned)-1;
     inSlowStart = true;
   }
 
@@ -479,6 +483,6 @@ void Congestion::updateCongestion()
 
   measurements = 0;
   gettimeofday(&lastAdjustment, nullptr);
-  minRTT = minCongestedRTT = -1;
+  minRTT = minCongestedRTT = (unsigned)-1;
 }
 

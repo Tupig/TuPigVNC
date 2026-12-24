@@ -404,7 +404,7 @@ bool CConnection::processSecurityTypesMsg()
 
   // 把我们的决定告诉服务端
     if (secType != secTypeInvalid) {
-      os->writeU8(secType);
+      os->writeU8((uint8_t)secType);
       os->flush();
       vlog.info(_("正在选择安全类型 %s (%d)"),
                 secTypeName(secType), secType);
@@ -1615,33 +1615,46 @@ void CConnection::updateEncodings()
 {
   std::list<uint32_t> encodings;
 
+  /*
+   * ⚠️ 这里的显式转换**保持原语义**（2026-12-24 修 /W4 警告）：
+   *
+   * pseudoEncodingXXX 是 `const int`，而且**大部分是负数**
+   * （-240 / -239 / -316 …）。协议里伪编码就是用 32 位无符号传的
+   * 补码表示，所以原来的隐式转换（int → uint32_t，模 2^32）
+   * 是**有意为之**的行为——负数变 0xFFFFFF10 之类。
+   *
+   * 写成 (uint32_t) 是同一个模 2^32 转换，值完全一致。
+   *
+   * ⚠️ 不能改成不转换的版本，也不能改这些常量的类型：
+   * 那会让服务端收到不同的编码号，编码协商直接坏掉。
+   */
   if (supportsLocalCursor) {
-    encodings.push_back(pseudoEncodingCursorWithAlpha);
-    encodings.push_back(pseudoEncodingVMwareCursor);
-    encodings.push_back(pseudoEncodingCursor);
-    encodings.push_back(pseudoEncodingXCursor);
+    encodings.push_back((uint32_t)pseudoEncodingCursorWithAlpha);
+    encodings.push_back((uint32_t)pseudoEncodingVMwareCursor);
+    encodings.push_back((uint32_t)pseudoEncodingCursor);
+    encodings.push_back((uint32_t)pseudoEncodingXCursor);
   }
   if (supportsCursorPosition) {
-    encodings.push_back(pseudoEncodingVMwareCursorPosition);
+    encodings.push_back((uint32_t)pseudoEncodingVMwareCursorPosition);
   }
   if (supportsDesktopResize) {
-    encodings.push_back(pseudoEncodingDesktopSize);
-    encodings.push_back(pseudoEncodingExtendedDesktopSize);
+    encodings.push_back((uint32_t)pseudoEncodingDesktopSize);
+    encodings.push_back((uint32_t)pseudoEncodingExtendedDesktopSize);
   }
   if (supportsLEDState) {
-    encodings.push_back(pseudoEncodingLEDState);
-    encodings.push_back(pseudoEncodingVMwareLEDState);
+    encodings.push_back((uint32_t)pseudoEncodingLEDState);
+    encodings.push_back((uint32_t)pseudoEncodingVMwareLEDState);
   }
   if (supportsAudio)
-    encodings.push_back(pseudoEncodingQEMUAudio);
+    encodings.push_back((uint32_t)pseudoEncodingQEMUAudio);
 
-  encodings.push_back(pseudoEncodingDesktopName);
-  encodings.push_back(pseudoEncodingLastRect);
-  encodings.push_back(pseudoEncodingExtendedClipboard);
-  encodings.push_back(pseudoEncodingContinuousUpdates);
-  encodings.push_back(pseudoEncodingFence);
-  encodings.push_back(pseudoEncodingQEMUKeyEvent);
-  encodings.push_back(pseudoEncodingExtendedMouseButtons);
+  encodings.push_back((uint32_t)pseudoEncodingDesktopName);
+  encodings.push_back((uint32_t)pseudoEncodingLastRect);
+  encodings.push_back((uint32_t)pseudoEncodingExtendedClipboard);
+  encodings.push_back((uint32_t)pseudoEncodingContinuousUpdates);
+  encodings.push_back((uint32_t)pseudoEncodingFence);
+  encodings.push_back((uint32_t)pseudoEncodingQEMUKeyEvent);
+  encodings.push_back((uint32_t)pseudoEncodingExtendedMouseButtons);
 
   if (Decoder::supported(preferredEncoding)) {
     if (!noJpeg || preferredEncoding != encodingJPEG)
@@ -1654,16 +1667,16 @@ void CConnection::updateEncodings()
     if ((i != preferredEncoding) && Decoder::supported(i)) {
       if (noJpeg && i == encodingJPEG)
         continue;
-      encodings.push_back(i);
+      encodings.push_back((uint32_t)i);
     }
   }
 
   if (compressLevel >= 0 && compressLevel <= 9)
-      encodings.push_back(pseudoEncodingCompressLevel0 + compressLevel);
+      encodings.push_back((uint32_t)(pseudoEncodingCompressLevel0 + compressLevel));
 // Tight JPEG 通过设置质量等级来启用
   if (!noJpeg) {
     if (qualityLevel >= 0 && qualityLevel <= 9)
-      encodings.push_back(pseudoEncodingQualityLevel0 + qualityLevel);
+      encodings.push_back((uint32_t)(pseudoEncodingQualityLevel0 + qualityLevel));
   }
 
   writer()->writeSetEncodings(encodings);
