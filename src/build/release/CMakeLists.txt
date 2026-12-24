@@ -107,39 +107,35 @@ add_custom_target(installer
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
   VERBATIM)
 
-if(BUILD_WINVNC)
-  set(TUPIGVNC_VNCCONFIG_EXE "$<TARGET_FILE:vncconfig>")
-  configure_file(winvnc.iss.in winvnc.iss @ONLY)
-
-  add_custom_command(OUTPUT ${CMAKE_PROJECT_NAME}${INST_SUFFIX}_winvnc.exe
-    COMMAND iscc -o. ${INST_DEFS}
-            "-DTUPIGVNC_SERVER_EXE=${TUPIGVNC_SERVER_EXE}"
-            "-DTUPIGVNC_WM_HOOKS_DLL=${TUPIGVNC_WM_HOOKS_DLL}"
-            "-DTUPIGVNC_VNCCONFIG_EXE=${TUPIGVNC_VNCCONFIG_EXE}"
-            -F${CMAKE_PROJECT_NAME}${INST_SUFFIX}_winvnc winvnc.iss
-    DEPENDS TuPigVNCServer wm_hooks vncconfig winvnc.iss)
-  add_custom_target(winvnc_installer DEPENDS ${CMAKE_PROJECT_NAME}${INST_SUFFIX}_winvnc.exe)
-endif()
-
 endif() # WIN32
 
 
 #
 # Mac DMG
 #
-
-if(APPLE)
-
-configure_file(makemacapp.in makemacapp)
-configure_file(Info.plist.in Info.plist)
-
-add_custom_command(OUTPUT TuPigVNC-${VERSION}.dmg
-  COMMAND sh makemacapp
-  DEPENDS makemacapp Info.plist)
-add_custom_target(dmg DEPENDS TuPigVNC-${VERSION}.dmg)
-
-endif() # APPLE
-
+#
+# ⚠️ **这里原来有一个 `dmg` 目标，2026-12-24 删掉了。**
+#
+# 它打包的是 **上游 TigerVNC 的 FLTK 查看器**（`vncviewer`），不是本项目的
+# WPF 客户端。而 `src/vncviewer/` 目录**早就不存在了**（根 CMakeLists.txt
+# 已移除 FLTK 查看器，见其中「src/assets 不依赖 add_subdirectory」那段注释
+# 附近），所以这个目标**从根上就跑不起来**：
+#   makemacapp.in 里 `install -m 755 $BINDIR/src/vncviewer/vncviewer ...`
+#   → 源文件不存在 → 构建直接失败。
+#
+# 为什么留着它是坏处：
+#   仓库里挂着一个「看起来能出 macOS 安装包」的目标，实际必然失败，
+#   容易被误当成「本项目支持 macOS 客户端发布」。而 README 明确写了
+#   「TuPigVNC 是一个 **Windows x64** 远程桌面客户端」，
+#   macOS/Linux 是「可以连接的远端系统」，不是本项目的分发目标。
+#
+# 顺带说明为什么 .icns 图标没删：
+#   `src/assets/icons/tupigvnc.icns` 实测**就是品牌猪头**（蓝色像素 4509、
+#   白色 37016，与品牌 ICO 的 4489 / 37329 一致），图标本身是对的，
+#   留着不影响；死的是打包链，不是图标。
+#
+# 如果以后真要做 macOS 客户端，需要重新设计：用什么前端（不是 FLTK）、
+# 怎么打包、怎么签名公证、怎么验证启动 —— 不是修这个脚本能解决的。
 
 #
 # Binary tarball

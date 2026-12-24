@@ -171,14 +171,21 @@ Windows
 
   使用 Inno Setup 创建 Windows 安装程序（TuPigVNC_x64.exe），输出位于
   logs/cache/build/native/release/。打包脚本源码位于 src/build/release
-  （tigervnc.iss.in / winvnc.iss.in 模板）。CI 会计算 SHA-256 并随
+  （tigervnc.iss.in 模板）。CI 会计算 SHA-256 并随
   Release 一起上传校验文件。
+
+  安装包里包含客户端、被控端 TuPigVNCServer.exe 和钩子 DLL —— 被控端是
+  **强制安装**的（[Tasks] 段为空，没有可选任务）。
 
 Unix / macOS（上游遗留，未纳入 CI 验证）
 ---------------------------------------
 
   make tarball    创建包含查看器的二进制压缩包
-  make dmg        创建 macOS 应用程序包磁盘映像
+
+  macOS 的 `make dmg` 目标已于 2026-12-24 删除：它打包的是上游 TigerVNC
+  的 FLTK 查看器，而该目录早已不存在，目标从根上就跑不起来。留着只会
+  让人误以为本项目支持 macOS 客户端发布。详见
+  src/build/release/CMakeLists.txt 里的说明。
 
 
 ======================================================================
