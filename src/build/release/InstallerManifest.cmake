@@ -26,6 +26,226 @@ endfunction()
 check_path("${OUTPUT_FILE}")
 set(candidate "${OUTPUT_FILE}.candidate")
 check_path("${candidate}")
+
+# ---------------- 安装脚本 [Files] 段的解析 ----------------
+#
+# 【不变量】安装器**实际会拷贝**的文件集合，必须与载荷清单登记的路径集合
+# 完全一致，且每个条目的源文件大小/哈希与清单记录一致。
+#
+# 为什么不能只核对「变量名」（2026-12-24 实测发现）：
+#   清单登记的是「装完应该有什么」，.iss 是「实际装什么」。
+#   只比对两边都写死的三个变量名，下面这些改动一个都发现不了：
+#     · .iss 里把 DestDir 从 {app}\bin 改成 {app}\lib → 文件装错位置；
+#     · .iss 里 Excludes 多排掉一个文件 → 那个文件装不上；
+#     · .iss 里 Source 的通配符范围变了 → 多装或漏装；
+#     · .iss 里漏掉一条 Source → 清单里那个文件永远装不上。
+#   这些都要等到 CI 真装一遍才发现，代价是整条流水线白跑一轮。
+#
+# 解析不了的写法（条件安装 Tasks/Components/Check、非 {app} 下的 DestDir）
+# 直接报错停下 —— 宁可停下，也不放行一份没核对过的安装脚本。
+
+# 从一行里取形如 Key: "value" 的参数值
+function(iss_get line key out_value)
+  set(${out_value} "" PARENT_SCOPE)
+  if(line MATCHES "${key}:[ \t]*\"([^\"]*)\"")
+    set(${out_value} "${CMAKE_MATCH_1}" PARENT_SCOPE)
+  endif()
+endfunction()
+
+# Unix 风格通配匹配 —— Inno 的 Excludes 用的就是这一套（官方文档：
+# 「a simple Unix-style pattern matching routine is used for Excludes.
+#  Dots in the pattern are always significant, thus *.* will not exclude
+#  a file with no extension」）。所以不能拿 file(GLOB) 展开排除项，
+#  那是 Windows 通配符语义，两者在点号上结论相反。
+function(unix_glob_match pattern text out_result)
+  set(p "${pattern}")
+  foreach(ch . + "(" ")" "[" "]" "^" "$" "|")
+    string(REPLACE "${ch}" "\\${ch}" p "${p}")
+  endforeach()
+  string(REPLACE "?" "." p "${p}")
+  string(REPLACE "*" ".*" p "${p}")
+  string(TOLOWER "${p}" p)
+  string(TOLOWER "${text}" t)
+  if(t MATCHES "^${p}$")
+    set(${out_result} TRUE PARENT_SCOPE)
+  else()
+    set(${out_result} FALSE PARENT_SCOPE)
+  endif()
+endfunction()
+
+# 解析 .iss 的 [Files] 段，得到安装器**实际会拷贝**的「源文件|目标相对路径」集合。
+#   var_map : 换行分隔的 "变量名=绝对路径"，把 {#VAR} 还原成真实源路径
+#   out_text: 换行分隔的 "源文件绝对路径|目标相对路径"
+#
+# 官方语义依据（ISetup.chm 的 [Files] 段）：
+#   · Source 的通配符不跨目录分隔符（`bin\*` 只匹配 bin 下的文件，不含子目录）；
+#   · Excludes 是 Unix 风格，点号有意义；
+#   · Excludes 不以反斜杠开头时，匹配路径名的末尾。
+#   · DestName 可改安装后的文件名。
+# 任何无法静态判定文件集合的写法（条件安装、递归子目录、外部文件、
+# 跳过不存在的源、带路径的排除模式）一律报错停下，不放行没核对过的脚本。
+function(iss_parse_install_set iss_script var_map out_text)
+  if(NOT EXISTS "${iss_script}")
+    message(FATAL_ERROR "找不到安装脚本：${iss_script}")
+  endif()
+  file(READ "${iss_script}" text)
+  string(REPLACE "\r\n" "\n" text "${text}")
+  string(REPLACE "\r" "\n" text "${text}")
+  # 分号是 CMake 列表分隔符，先换成不可见的单元分隔符；
+  # 所有参数提取都用正则，不依赖按分号拆列表，因此不影响解析。
+  # 先把整行注释去掉（Inno 里 ';' 开头就是注释）。
+  # 必须在换分号之前做：分号一旦被换成 0x1F，注释判断就失效了。
+  string(REGEX REPLACE "\n[ \t]*;[^\n]*" "\n" text "${text}")
+  string(REGEX REPLACE "^[ \t]*;[^\n]*" "" text "${text}")
+  # 分号是 CMake 列表分隔符，换成不可见的单元分隔符。
+  # 所有参数提取都用正则，不依赖按分号拆列表，因此不影响解析。
+  string(REPLACE ";" "" text "${text}")
+  string(REGEX MATCHALL "[^\n]*" lines "${text}")
+
+  set(pairs "")
+  set(in_files FALSE)
+  foreach(line IN LISTS lines)
+    if(line MATCHES "^\\[([A-Za-z]+)\\]")
+      if(CMAKE_MATCH_1 STREQUAL "Files")
+        set(in_files TRUE)
+      else()
+        set(in_files FALSE)
+      endif()
+      continue()
+    endif()
+    if(NOT in_files)
+      continue()
+    endif()
+    string(STRIP "${line}" line)
+    if(line STREQUAL "" OR line MATCHES "^;")
+      continue()
+    endif()
+    if(NOT line MATCHES "^Source:[ \t]*")
+      message(FATAL_ERROR "安装脚本 [Files] 段有无法解析的行：${line}")
+    endif()
+    # 会改变「装哪些文件」的参数 → 静态核对不了。
+    # 注意：Flags 本身**不**拦截（ignoreversion / isreadme 之类不影响文件集合），
+    # 只拦截其中真正改变集合的那几个标志（见下）。
+    foreach(bad Tasks Components Check SinceVersion UnlessVersion)
+      if(line MATCHES "(^| )${bad}:")
+        message(FATAL_ERROR "安装脚本 [Files] 段用了 ${bad} 参数，无法静态核对安装载荷：${line}")
+      endif()
+    endforeach()
+    # Flags 里影响集合的选项
+    iss_get("${line}" "Flags" _flags)
+    foreach(flag recursesubdirs dontcopy external download skipifsourcedoesntexist)
+      if(_flags MATCHES "(^| )${flag}( |$)")
+        message(FATAL_ERROR "安装脚本 [Files] 段用了 ${flag} 标志，无法静态核对安装载荷：${line}")
+      endif()
+    endforeach()
+
+    iss_get("${line}" "Source" src)
+    iss_get("${line}" "DestDir" dest)
+    if(src STREQUAL "" OR dest STREQUAL "")
+      message(FATAL_ERROR "安装脚本 [Files] 段的 Source 行缺少 Source 或 DestDir：${line}")
+    endif()
+    if(NOT dest MATCHES "^[{]app[}][/\\\\]?")
+      message(FATAL_ERROR "安装脚本 DestDir 必须位于 {app} 下，无法与载荷清单对应：${line}")
+    endif()
+    string(REGEX REPLACE "^[{]app[}]" "" destrel "${dest}")
+    string(REGEX REPLACE "^[/\\\\]" "" destrel "${destrel}")
+    string(REPLACE "\\" "/" destrel "${destrel}")
+
+    # DestName：改的是安装后的文件名
+    set(destname "")
+    iss_get("${line}" "DestName" destname)
+
+    set(isdir FALSE)
+    if(src MATCHES "^[{]#([A-Za-z0-9_]+)[}]$")
+      # {#VAR} 形式 → 还原成实际源路径（Inno 的 /D 预定义符号）
+      set(vname "${CMAKE_MATCH_1}")
+      set(vpath "")
+      foreach(entry IN LISTS var_map)
+        if(entry MATCHES "^${vname}=")
+          string(REGEX REPLACE "^${vname}=" "" vpath "${entry}")
+        endif()
+      endforeach()
+      if(vpath STREQUAL "")
+        message(FATAL_ERROR "安装脚本引用了未登记的路径变量 {#${vname}}：${line}")
+      endif()
+      string(REPLACE "\\" "/" vpath "${vpath}")
+      set(src "${vpath}")
+    else()
+      string(REPLACE "\\" "/" src "${src}")
+      if(NOT src MATCHES "^[A-Za-z]:")
+        message(FATAL_ERROR "安装脚本的 Source 不是绝对路径：${line}")
+      endif()
+      if(src MATCHES "[*?]")
+        set(isdir TRUE)
+      endif()
+    endif()
+
+    if(isdir)
+      # 路径里混着 / 和 \\（iss 里两种都有），先统一成 / 再拆目录与通配符
+      string(REPLACE "\\" "/" src "${src}")
+      string(REGEX REPLACE "^(.*)/([^/]*)$" "\\1" srcdir "${src}")
+      string(REGEX REPLACE "^(.*)/([^/]*)$" "\\2" pattern "${src}")
+      if(NOT IS_DIRECTORY "${srcdir}")
+        message(FATAL_ERROR "安装脚本的 Source 目录不存在：${srcdir}")
+      endif()
+      # Source 的通配符不跨目录分隔符 → 只取该目录下的文件，不含子目录
+      # ⚠️ pattern 必须是**完整路径**：裸 "*" 会在当前工作目录下搜索，
+      # 把工作目录里的无关文件全捞进来（实测捞到 775 个，含别的程序的 pid 文件）。
+      file(GLOB found RELATIVE "${srcdir}" LIST_DIRECTORIES false "${srcdir}/${pattern}")
+      # Excludes：Unix 风格；不支持带路径分隔符的模式（Inno 的规则更复杂）
+      set(excl_list "")
+      iss_get("${line}" "Excludes" excl)
+      if(NOT excl STREQUAL "")
+        string(REPLACE "," ";" excl_list "${excl}")
+      endif()
+      foreach(rel IN LISTS found)
+        set(skip FALSE)
+        foreach(pat IN LISTS excl_list)
+          string(STRIP "${pat}" pat)
+          if(pat STREQUAL "")
+            continue()
+          endif()
+          if(pat MATCHES "[/\\\\]")
+            message(FATAL_ERROR "安装脚本的 Excludes 用了带路径的模式，静态核对不支持：${pat}")
+          endif()
+          unix_glob_match("${pat}" "${rel}" hit)
+          if(hit)
+            set(skip TRUE)
+            break()
+          endif()
+        endforeach()
+        if(skip)
+          continue()
+        endif()
+        if(destname STREQUAL "")
+          set(target "${rel}")
+        else()
+          set(target "${destname}")
+        endif()
+        if(NOT destrel STREQUAL "")
+          set(target "${destrel}/${target}")
+        endif()
+        string(APPEND pairs "${srcdir}/${rel}|${target}\n")
+      endforeach()
+    else()
+      if(NOT EXISTS "${src}")
+        message(FATAL_ERROR "安装脚本引用的文件不存在：${src}")
+      endif()
+      get_filename_component(fname "${src}" NAME)
+      if(destname STREQUAL "")
+        set(target "${fname}")
+      else()
+        set(target "${destname}")
+      endif()
+      if(NOT destrel STREQUAL "")
+        set(target "${destrel}/${target}")
+      endif()
+      string(APPEND pairs "${src}|${target}\n")
+    endif()
+  endforeach()
+  set(${out_text} "${pairs}" PARENT_SCOPE)
+endfunction()
+
 if(PHASE STREQUAL "package")
   foreach(var LEGACY_OUTPUT GENERATOR FINGERPRINTS WPF_MANIFEST ISCC_SCRIPT ISCC_EXE INSTALLER_NAME)
     if(NOT DEFINED ${var} OR "${${var}}" STREQUAL "")
@@ -44,52 +264,23 @@ if(PHASE STREQUAL "package")
     COMMAND_ERROR_IS_FATAL ANY)
   # ---------------- 安装脚本与载荷清单的一致性校验 ----------------
   #
-  # 【不变量】清单里 optional=0 的每个文件，都必须在 .iss 里有一条对应的
-  # `Source:` 行；反过来，.iss 里用 {#VAR} 形式声明的每个单文件 Source，
-  # 都必须在清单里出现。两个方向都要对上。
+  # 【不变量】安装器**实际会拷贝**的文件集合，必须与载荷清单登记的路径集合
+  # 完全一致，且每个条目的源文件大小/哈希与清单记录一致。
   #
-  # 为什么需要这道校验（2026-12-24 实测发现）：
-  # 清单是「装完应该有什么」的**声明**，.iss 是**实际装什么**的脚本，
-  # 两者是**分别写的**，会脱节。实测：把 .iss 里 vncconfig 的 Source 行
-  # 删掉后，安装包里**没有** vncconfig.exe，但清单里**还列着**它。
-  # 这种不一致会让 CI 的安装目录校验对着一个「不存在的文件」发火，
-  # 报错信息还很难指向真因；更糟的情况是两边**同时**漏同一个文件，
-  # 那就完全静默了。
-  file(READ "${ISCC_SCRIPT}" _iss_text)
-  # .iss 里显式的单文件 Source（{#VAR} 形式）
-  set(_iss_explicit "")
-  string(REGEX MATCHALL "Source:[ \t]*\"\{#([A-Z0-9_]+)\}" _m "${_iss_text}")
-  foreach(_line ${_m})
-    string(REGEX REPLACE ".*\{#([A-Z0-9_]+)\}.*" "\\1" _var "${_line}")
-    list(APPEND _iss_explicit "${_var}")
-  endforeach()
-  # 清单里 optional=0 的文件 → 期望在 .iss 里有对应的 Source
-  # （用变量名反查：清单登记时记了变量名，这里按变量名比对）
-  foreach(_pair "TUPIGVNC_SERVER_EXE:bin/TuPigVNCServer.exe"
-               "TUPIGVNC_WM_HOOKS_DLL:bin/wm_hooks.dll"
-               "TUPIGVNC_VNCCONFIG_EXE:bin/vncconfig.exe")
-    string(REPLACE ":" ";" _p "${_pair}")
-    list(GET _p 0 _var)
-    list(GET _p 1 _path)
-    if(NOT "${_var}" IN_LIST _iss_explicit)
-      message(FATAL_ERROR "安装脚本与载荷清单不一致：${_path} 在清单里是必装项，但 .iss 里没有对应的 Source 行（变量 ${_var}）—— 会装不上")
-    endif()
-  endforeach()
-  # 反向：.iss 里声明的单文件必须在清单里
-  set(_manifest_vars "")
-  foreach(_pair "TUPIGVNC_SERVER_EXE:bin/TuPigVNCServer.exe"
-               "TUPIGVNC_WM_HOOKS_DLL:bin/wm_hooks.dll"
-               "TUPIGVNC_VNCCONFIG_EXE:bin/vncconfig.exe")
-    string(REPLACE ":" ";" _p "${_pair}")
-    list(GET _p 0 _var)
-    list(APPEND _manifest_vars "${_var}")
-  endforeach()
-  foreach(_var ${_iss_explicit})
-    if(NOT "${_var}" IN_LIST _manifest_vars)
-      message(FATAL_ERROR "安装脚本与载荷清单不一致：.iss 里装了 ${_var}，但清单里没有登记 —— CI 的安装目录校验会误报")
-    endif()
-  endforeach()
-
+  # 为什么不能只核对「变量名」（2026-12-24 实测发现）：
+  #   清单登记的是「装完应该有什么」，.iss 是「实际装什么」。
+  #   只比对两边都写死的三个变量名，下面这些改动一个都发现不了：
+  #     · .iss 里把 DestDir 从 {app}\bin 改成 {app}\lib → 文件装错位置；
+  #     · .iss 里 Excludes 多排掉一个文件 → 那个文件装不上；
+  #     · .iss 里 Source 的通配符范围变了 → 多装或漏装；
+  #     · .iss 里漏掉一条 Source → 清单里那个文件永远装不上。
+  #   这些都要等到 CI 真装一遍才发现，代价是整条流水线白跑一轮。
+  #
+  # 解析不了的写法（条件安装 Tasks/Components/Check、非 {app} 下的 DestDir）
+  # 直接报错停下 —— 宁可停下，也不放行一份没核对过的安装脚本。
+  #
+  # 双向核对放在 validate 阶段做：那时清单内容刚算出来、发布目录也在手上。
+  # （package 阶段拿不到完整清单，只有 ISCC 能用的输入。）
   set(iscc_args -o.)
   if(WIN64_INSTALLER STREQUAL "8")
     list(APPEND iscc_args -DWIN64)
@@ -231,7 +422,8 @@ foreach(i RANGE 0 ${last})
     message(FATAL_ERROR "清单大小或哈希不符: ${path}")
   endif()
   json_quote(qpath "${path}")
-  list(APPEND records "{\"component\":\"wpf\",\"path\":${qpath},\"size\":${real_size},\"sha256\":\"${real_hash}\"}")
+  # 用 '|' 分隔的中间格式：JSON 文本里的逗号会被 CMake 当成列表分隔符拆散
+  list(APPEND records "wpf|${path}|${real_size}|${real_hash}|0")
 endforeach()
 list(SORT expected)
 if(NOT "${expected}" STREQUAL "${actual}")
@@ -267,15 +459,163 @@ function(add_extra source path component)
   # 三个文件都在、内容与清单一致。
   set(optional 0)
   json_quote(qpath "${path}")
-  set(records ${records} "{\"component\":\"${component}\",\"optional\":${optional},\"path\":${qpath},\"size\":${size},\"sha256\":\"${hash}\"}" PARENT_SCOPE)
+  # 用 '|' 分隔的中间格式：JSON 文本里的逗号会被 CMake 当成列表分隔符拆散
+  set(records ${records} "${component}|${path}|${size}|${hash}|${optional}" PARENT_SCOPE)
 endfunction()
 add_extra("${SERVER_EXE}" "bin/TuPigVNCServer.exe" "server")
 add_extra("${HOOKS_DLL}" "bin/wm_hooks.dll" "server")
 add_extra("${VNCCONFIG_EXE}" "bin/vncconfig.exe" "server")
 add_extra("${README_FILE}" "README.rst" "documentation")
 add_extra("${LICENCE_FILE}" "LICENCE.TXT" "documentation")
-list(SORT records)
-list(JOIN records ",\n    " entries)
+
+# ---------------- 安装脚本 ↔ 载荷清单 的真实双向核对 ----------------
+#
+# 【不变量】安装器**实际会拷贝**的文件集合，与清单登记的路径集合必须完全相等；
+# 每个条目的源文件大小/哈希，必须与清单记录一致。
+#
+# 方向 A（脚本 → 清单）：.iss 会装的每个文件，清单里必须登记。
+#   漏登记 → CI 的安装目录校验会把装出来的文件判成「清单外文件」而误报。
+# 方向 B（清单 → 脚本）：清单里每个必装项，.iss 必须真的会装。
+#   漏装 → 清单说会装、实际装不上，等于「编了但装不上」。
+#
+# 清单里的 optional=0 是必装项；optional=1 是可选组件（由安装器任务决定），
+# 可选项不要求 .iss 一定有对应 Source，但要检查方向 A（.iss 装了就得登记）。
+if(NOT DEFINED ISS_SCRIPT OR "${ISS_SCRIPT}" STREQUAL "")
+  message(FATAL_ERROR "缺少参数 ISS_SCRIPT（用于核对安装脚本与载荷清单）")
+endif()
+check_path("${ISS_SCRIPT}")
+
+set(_var_map "")
+foreach(_pair "TUPIGVNC_SERVER_EXE=${SERVER_EXE}"
+             "TUPIGVNC_WM_HOOKS_DLL=${HOOKS_DLL}"
+             "TUPIGVNC_VNCCONFIG_EXE=${VNCCONFIG_EXE}"
+             "TUPIGVNC_PUBLISH_DIR=${PUBLISH_DIR}"
+             "CMAKE_SOURCE_DIR=${CMAKE_SOURCE_DIR}")
+  string(REPLACE "\\" "/" _pair "${_pair}")
+  list(APPEND _var_map "${_pair}")
+endforeach()
+
+iss_parse_install_set("${ISS_SCRIPT}" "${_var_map}" _iss_pairs)
+if(_iss_pairs STREQUAL "")
+  message(FATAL_ERROR "安装脚本 [Files] 段解析不出任何文件，核对失效")
+endif()
+
+# 脚本侧集合：目标相对路径 → 源文件绝对路径
+set(_iss_targets "")
+set(_iss_source "")
+set(_iss_pairs_sorted "")
+string(REPLACE "\n" ";" _pair_list "${_iss_pairs}")
+foreach(_pair IN LISTS _pair_list)
+  if(_pair STREQUAL "")
+    continue()
+  endif()
+  string(REPLACE "|" ";" _kv "${_pair}")
+  list(LENGTH _kv _kv_len)
+  if(NOT _kv_len EQUAL 2)
+    message(FATAL_ERROR "安装脚本解析出的条目非法：${_pair}")
+  endif()
+  list(GET _kv 0 _src)
+  list(GET _kv 1 _dst)
+  if(_dst IN_LIST _iss_targets)
+    message(FATAL_ERROR "安装脚本有两个条目装到同一路径：${_dst}")
+  endif()
+  list(APPEND _iss_targets "${_dst}")
+  # 路径与源文件**绑在一起**排序：两个独立列表各自 SORT 后不再一一对应
+  # （实测踩过：排序后源文件与路径错位，vncconfig.exe 被配到了别的路径上）。
+  list(APPEND _iss_pairs_sorted "${_dst}=${_src}")
+endforeach()
+list(SORT _iss_pairs_sorted)
+
+# 清单侧集合（records 是 'component|path|size|sha256|optional' 的 pipe 格式）
+set(_manifest_paths "")
+set(_manifest_required "")
+foreach(_rec IN LISTS records)
+  string(REPLACE "|" ";" _f "${_rec}")
+  list(LENGTH _f _f_len)
+  if(NOT _f_len EQUAL 5)
+    message(FATAL_ERROR "清单记录格式非法：${_rec}")
+  endif()
+  list(GET _f 1 _p)
+  list(GET _f 4 _opt)
+  list(APPEND _manifest_paths "${_p}")
+  if(_opt EQUAL 0)
+    list(APPEND _manifest_required "${_p}")
+  endif()
+endforeach()
+list(SORT _manifest_paths)
+
+# 方向 A：脚本会装的每个文件，清单里必须登记
+foreach(_dst IN LISTS _iss_targets)
+  if(NOT _dst IN_LIST _manifest_paths)
+    message(FATAL_ERROR "安装脚本与载荷清单不一致：脚本会安装 ${_dst}，但清单里没有登记 —— CI 的安装目录校验会把它误判成多余文件")
+  endif()
+endforeach()
+
+# 方向 B：清单里的必装项，脚本必须真的会装
+foreach(_p IN LISTS _manifest_required)
+  if(NOT _p IN_LIST _iss_targets)
+    message(FATAL_ERROR "安装脚本与载荷清单不一致：${_p} 在清单里是必装项，但安装脚本不会安装它 —— 会装不上")
+  endif()
+endforeach()
+
+# 内容核对：清单记的大小/哈希，必须与脚本真正会拷的那个源文件一致。
+# 两侧都按「目标路径」排序后一一对应（不能靠构造顺序对齐：
+# 清单里 WPF 项在前面、被控端项在后面追加，顺序本就不同）。
+list(LENGTH records _rec_count)
+list(LENGTH _iss_targets _tgt_count)
+if(NOT _rec_count EQUAL _tgt_count)
+  message(FATAL_ERROR "安装载荷数量对不上：清单 ${_rec_count} 项，安装脚本 ${_tgt_count} 项")
+endif()
+# 按 path 排 records（pipe 格式：component|path|size|sha256|optional）
+set(_rec_sorted "")
+foreach(_rec IN LISTS records)
+  string(REPLACE "|" ";" _f "${_rec}")
+  list(GET _f 1 _p)
+  list(APPEND _rec_sorted "${_p}=${_rec}")
+endforeach()
+list(SORT _rec_sorted)
+math(EXPR _last "${_tgt_count} - 1")
+foreach(_i RANGE 0 ${_last})
+  list(GET _iss_pairs_sorted ${_i} _kv)
+  string(REPLACE "=" ";" _pair2 "${_kv}")
+  list(GET _pair2 0 _dst)
+  list(GET _pair2 1 _src)
+  list(GET _rec_sorted ${_i} _rkv)
+  string(REPLACE "=" ";" _rp2 "${_rkv}")
+  list(GET _rp2 0 _rp)
+  if(NOT _rp STREQUAL "${_dst}")
+    message(FATAL_ERROR "安装载荷与清单记录错位：清单 ${_rp}，脚本 ${_dst}")
+  endif()
+  list(GET _rp2 1 _rec)
+  string(REPLACE "|" ";" _f "${_rec}")
+  list(GET _f 2 _rs)
+  list(GET _f 3 _rh)
+  file(SIZE "${_src}" _actual_size)
+  file(SHA256 "${_src}" _actual_hash)
+  if(NOT "${_rs}" STREQUAL "${_actual_size}" OR NOT "${_rh}" STREQUAL "${_actual_hash}")
+    message(FATAL_ERROR "安装载荷与清单记录不一致：${_dst}（源 ${_src}）大小/哈希与清单不符")
+  endif()
+endforeach()
+
+# 输出成 JSON（records 是 pipe 中间格式，转成 JSON 对象数组）
+set(_entries "")
+foreach(_rec IN LISTS records)
+  string(REPLACE "|" ";" _f "${_rec}")
+  list(GET _f 0 _comp)
+  list(GET _f 1 _p)
+  list(GET _f 2 _sz)
+  list(GET _f 3 _ha)
+  list(GET _f 4 _opt)
+  json_quote(qcomp "${_comp}")
+  json_quote(qpath "${_p}")
+  set(_one "{\"component\":${qcomp},\"optional\":${_opt},\"path\":${qpath},\"size\":${_sz},\"sha256\":\"${_ha}\"}")
+  if(_entries STREQUAL "")
+    set(_entries "${_one}")
+  else()
+    string(APPEND _entries ",\n    ${_one}")
+  endif()
+endforeach()
+set(entries "${_entries}")
 json_quote(qversion "${APP_VERSION}")
 file(WRITE "${candidate}" "{\n  \"schema\": \"tupigvnc-installer-payload-manifest\",\n  \"schemaVersion\": 1,\n  \"appVersion\": ${qversion},\n  \"scope\": \"installer-file-inputs\",\n  \"files\": [\n    ${entries}\n  ]\n}\n")
 message(STATUS "安装载荷清单: ${OUTPUT_FILE}")
