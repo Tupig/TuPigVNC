@@ -40,10 +40,20 @@ jobs:
       # 显式固定 vcpkg 安装根目录。runner 自带的是 C:\vcpkg，
       # 但它是 runner 自动设的环境变量，不能出现在 ${{ env.* }} 上下文里，
       # 所以这里显式声明，供 cache 步骤的 path 引用。
-      VCPKG_INSTALLATION_ROOT: C:\vcpkg
+      # vcpkg 根目录指向**仓库内入库的那份**（third_party/vcpkg），
+      # 与本地 build.cmd / build.cs 用的是同一份。
+      #
+      # 原来这里指 runner 自带的 C:\vcpkg，并跑 `vcpkg install` 联网装
+      # zlib/libjpeg-turbo/pixman/nettle —— 这是项目「克隆即可用、零配置、
+      # 不联网」原则**最后还开着的口子**：CI 依赖能下载成功、下载下来的
+      # 版本还跟本地入库的那份对得上。2026-12-21 已为 .NET SDK 做过同样
+      # 的改造（见「配置 .NET」步骤的注释），vcpkg 这一半当时漏了。
+      #
+      # 改成用入库的之后：依赖版本与本地**字节级一致**，CI 断网也能编。
+      VCPKG_INSTALLATION_ROOT: ${{ github.workspace }}\third_party\vcpkg
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/logs/cache/vcpkg/binary-cache
-      # 依赖集合（vcpkg install 列表）或缓存布局变化时手动递增，用于让缓存失效
-      VCPKG_CACHE_VERSION: v2
+      # 依赖已入库，缓存里只有二进制中间产物；依赖布局变化时手动递增让缓存失效
+      VCPKG_CACHE_VERSION: v3
       # sccache 使用 GitHub Actions 缓存后端，无需额外对象存储
       SCCACHE_GHA_ENABLED: "true"
     steps:
@@ -112,43 +122,43 @@ jobs:
           }
           Set-Content Directory.Build.props $propsLines
 
+      # 依赖缓存：现在依赖**已入库**（third_party/vcpkg/installed），
+      # 不再需要 vcpkg install，所以这里只缓存 CMake 的二进制缓存目录
+      # （third_party/vcpkg 里的 .lib 在 MSVC 上是构建产物缓存，能省重复编译）。
+      #
+      # 为什么不再缓存 installed / downloads：
+      #   它们现在指向**仓库内**的 third_party/vcpkg —— 那是入库的源码内容，
+      #   缓存它既没意义（本来就是 checkout 出来的），又可能让缓存里的
+      #   旧版本覆盖仓库里的新版本（依赖升级后拿到旧库，最难查）。
       - name: 恢复 vcpkg 缓存
         id: vcpkg-cache
         uses: actions/cache/restore@v6
         with:
-          # 同时缓存 vcpkg 的二进制包目录与已安装的库。
-          # 只缓存 vcpkg-cache 时，vcpkg 仍会逐包重算 ABI 并解压全部依赖；
-          # 缓存 installed 后，命中时 vcpkg install 直接判定已安装，几秒完成。
-          # downloads 缓存源码压缩包，避免联网重复下载。
           path: |
             logs/cache/vcpkg/binary-cache
-            ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
-            ${{ env.VCPKG_INSTALLATION_ROOT }}/downloads
           # 依赖集合变化时才递增 VCPKG_CACHE_VERSION。
-          # 不要用 hashFiles('msvc.yml')：那样每次调整工作流都会让缓存失效，
-          # 白白多花二十多分钟重装依赖。
+          # 不要用 hashFiles('msvc.yml')：那样每次调整工作流都会让缓存失效。
           key: vcpkg-msvc-${{ env.VCPKG_CACHE_VERSION }}-${{ runner.os }}
 
-      - name: 安装依赖
-        id: install-deps
-        run: |
-          New-Item -ItemType Directory -Force logs/cache/vcpkg/binary-cache
-          vcpkg install --triplet x64-windows-static `
-            zlib libjpeg-turbo pixman nettle
-
-      # 依赖装完立即保存缓存：actions/cache 的 post 默认 success()，
-      # 后续编译失败时不会保存，导致每次重装五十分钟依赖。
-      # 但不能用 always() 单独判断——install 本身失败时 installed 目录
-      # 是半截状态，存下来下次 cache-hit 会跳过重装，编译期缺库还难排查。
-      # 只在前置步骤没失败、且 install 真的 success 时保存。
+      # ⚠️ **不再有「安装依赖」步骤**（2026-12-24）。
+      #
+      # 原来这里跑 `vcpkg install zlib libjpeg-turbo pixman nettle`——
+      # **联网**下载并编译这四个依赖。它们现在**已经入库**在
+      # third_party/vcpkg/installed/x64-windows-static 里（与本地
+      # build.cmd / build.cs 用的是同一份），所以：
+      #   · 删掉这步 → CI 断网也能编，与「克隆即可用」一致；
+      #   · 依赖版本与本地**字节级一致** → CI 编出来的东西
+      #     和用户本地编的是同一套库，不会出现「本地过、CI 挂」。
+      #
+      # 保留 binary-cache 缓存：虽然依赖已入库、不再由 vcpkg 构建，
+      # 但它记的是 CMake 侧的构建中间产物，命中能省几分钟。
+      # 依赖真要升级时，把 VCPKG_CACHE_VERSION 往上加一位即可让缓存失效。
       - name: 保存 vcpkg 缓存
-        if: steps.install-deps.outcome == 'success' && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: |
             logs/cache/vcpkg/binary-cache
-            ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
-            ${{ env.VCPKG_INSTALLATION_ROOT }}/downloads
           key: vcpkg-msvc-${{ env.VCPKG_CACHE_VERSION }}-${{ runner.os }}
 
       # 编译缓存：跨 run 复用 .obj，全量编译从三十分钟降到几分钟。
@@ -357,7 +367,7 @@ jobs:
       # 注意：Chocolatey 上的 innosetup 包只到 6.3.x，而
       # SetupArchitecture=x64（生成 64 位 PE 安装器）是 Inno Setup 7 才有的指令。
       - name: 安装 Inno Setup
-        if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer)
+        if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer) || github.event_name == 'pull_request'
         shell: pwsh
         run: |
           $installer = Join-Path $env:GITHUB_WORKSPACE "third_party\innosetup\innosetup-7.1.1-x64.exe"
@@ -376,7 +386,7 @@ jobs:
           }
 
       - name: 打包安装程序
-        if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer)
+        if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer) || github.event_name == 'pull_request'
         shell: pwsh
         run: |
           $env:PATH = "C:\Program Files\Inno Setup 7;C:\Program Files (x86)\Inno Setup 7;$env:PATH"
@@ -385,7 +395,7 @@ jobs:
           cmake --build logs/cache/build/ci-native --config Release --target installer
 
       - name: 冒烟测试已安装的客户端
-        if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer)
+        if: steps.version.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.verify_installer) || github.event_name == 'pull_request'
         shell: pwsh
         run: |
           # 只在 GitHub 临时运行器安装；不用默认安装目录，不创建额外快捷方式。
@@ -768,26 +778,31 @@ jobs:
       contents: read
       security-events: write
     env:
-      VCPKG_INSTALLATION_ROOT: C:\vcpkg
+      # vcpkg 根目录指向**仓库内入库的那份**（third_party/vcpkg），
+      # 与本地 build.cmd / build.cs 用的是同一份。
+      #
+      # 原来这里指 runner 自带的 C:\vcpkg，并跑 `vcpkg install` 联网装
+      # zlib/libjpeg-turbo/pixman/nettle —— 这是项目「克隆即可用、零配置、
+      # 不联网」原则**最后还开着的口子**：CI 依赖能下载成功、下载下来的
+      # 版本还跟本地入库的那份对得上。2026-12-21 已为 .NET SDK 做过同样
+      # 的改造（见「配置 .NET」步骤的注释），vcpkg 这一半当时漏了。
+      #
+      # 改成用入库的之后：依赖版本与本地**字节级一致**，CI 断网也能编。
+      VCPKG_INSTALLATION_ROOT: ${{ github.workspace }}\third_party\vcpkg
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/logs/cache/vcpkg/binary-cache
-      VCPKG_CACHE_VERSION: v2
+      VCPKG_CACHE_VERSION: v3
     steps:
       - uses: actions/checkout@v6
 
+      # 依赖**已入库**（third_party/vcpkg/installed），不需要 vcpkg install，
+      # 也不该缓存 installed/downloads（那是仓库内容，缓存旧版本反而危险）。
+      # 理由与 build job 里的同名注释一致。
       - name: 恢复 vcpkg 缓存
         uses: actions/cache/restore@v6
         with:
           path: |
             logs/cache/vcpkg/binary-cache
-            ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
-            ${{ env.VCPKG_INSTALLATION_ROOT }}/downloads
           key: vcpkg-msvc-${{ env.VCPKG_CACHE_VERSION }}-${{ runner.os }}
-
-      - name: 安装依赖
-        run: |
-          New-Item -ItemType Directory -Force logs/cache/vcpkg/binary-cache
-          vcpkg install --triplet x64-windows-static `
-            zlib libjpeg-turbo pixman nettle
 
       - name: 初始化 CodeQL
         uses: github/codeql-action/init@v4

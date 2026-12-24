@@ -120,8 +120,8 @@ namespace rfb {
         switch (id) {
         case IDC_HOSTS:
           {
-            DWORD selected = SendMessage(GetDlgItem(handle, IDC_HOSTS), LB_GETCURSEL, 0, 0);
-            DWORD count = SendMessage(GetDlgItem(handle, IDC_HOSTS), LB_GETCOUNT, 0, 0);
+            DWORD selected = (DWORD)SendMessage(GetDlgItem(handle, IDC_HOSTS), LB_GETCURSEL, 0, 0);
+            DWORD count = (DWORD)SendMessage(GetDlgItem(handle, IDC_HOSTS), LB_GETCOUNT, 0, 0);
             bool enable = selected != (DWORD)LB_ERR;
             enableItem(IDC_HOST_REMOVE, enable);
             enableItem(IDC_HOST_UP, enable && (selected > 0));
@@ -173,14 +173,14 @@ namespace rfb {
         case IDC_HOST_EDIT:
           {
             HWND listBox = GetDlgItem(handle, IDC_HOSTS);
-            int item = SendMessage(listBox, LB_GETCURSEL, 0, 0);
-            std::vector<char> pattern(SendMessage(listBox, LB_GETTEXTLEN, item, 0)+1);
+            int item = (int)SendMessage(listBox, LB_GETCURSEL, 0, 0);
+            std::vector<char> pattern((int)SendMessage(listBox, LB_GETTEXTLEN, item, 0)+1);
             SendMessage(listBox, LB_GETTEXT, item, (LPARAM)pattern.data());
 
             if (hostDialog.showDialog(pattern.data())) {
               const char* newPat = hostDialog.getPattern();
               if (newPat) {
-                item = SendMessage(listBox, LB_FINDSTRINGEXACT, item, (LPARAM)pattern.data());
+                item = (int)SendMessage(listBox, LB_FINDSTRINGEXACT, item, (LPARAM)pattern.data());
                 if (item != LB_ERR) {
                   SendMessage(listBox, LB_DELETESTRING, item, 0); 
                   SendMessage(listBox, LB_INSERTSTRING, item, (LPARAM)newPat);
@@ -195,8 +195,8 @@ namespace rfb {
         case IDC_HOST_UP:
           {
             HWND listBox = GetDlgItem(handle, IDC_HOSTS);
-            int item = SendMessage(listBox, LB_GETCURSEL, 0, 0);
-            std::vector<char> pattern(SendMessage(listBox, LB_GETTEXTLEN, item, 0)+1);
+            int item = (int)SendMessage(listBox, LB_GETCURSEL, 0, 0);
+            std::vector<char> pattern((int)SendMessage(listBox, LB_GETTEXTLEN, item, 0)+1);
             SendMessage(listBox, LB_GETTEXT, item, (LPARAM)pattern.data());
             SendMessage(listBox, LB_DELETESTRING, item, 0);
             SendMessage(listBox, LB_INSERTSTRING, item-1, (LPARAM)pattern.data());
@@ -208,8 +208,8 @@ namespace rfb {
         case IDC_HOST_DOWN:
           {
             HWND listBox = GetDlgItem(handle, IDC_HOSTS);
-            int item = SendMessage(listBox, LB_GETCURSEL, 0, 0);
-            std::vector<char> pattern(SendMessage(listBox, LB_GETTEXTLEN, item, 0)+1);
+            int item = (int)SendMessage(listBox, LB_GETCURSEL, 0, 0);
+            std::vector<char> pattern((int)SendMessage(listBox, LB_GETTEXTLEN, item, 0)+1);
             SendMessage(listBox, LB_GETTEXT, item, (LPARAM)pattern.data());
             SendMessage(listBox, LB_DELETESTRING, item, 0);
             SendMessage(listBox, LB_INSERTSTRING, item+1, (LPARAM)pattern.data());
@@ -221,7 +221,7 @@ namespace rfb {
         case IDC_HOST_REMOVE:
           {
             HWND listBox = GetDlgItem(handle, IDC_HOSTS);
-            int item = SendMessage(listBox, LB_GETCURSEL, 0, 0);
+            int item = (int)SendMessage(listBox, LB_GETCURSEL, 0, 0);
             SendMessage(listBox, LB_DELETESTRING, item, 0);
             onCommand(IDC_HOSTS, EN_CHANGE);
           }
@@ -251,12 +251,12 @@ namespace rfb {
         int bufLen = 1, i;
         HWND listBox = GetDlgItem(handle, IDC_HOSTS);
         for (i=0; i<SendMessage(listBox, LB_GETCOUNT, 0, 0); i++)
-          bufLen+=SendMessage(listBox, LB_GETTEXTLEN, i, 0)+1;
+          bufLen+=(int)SendMessage(listBox, LB_GETTEXTLEN, i, 0)+1;
         std::vector<char> hosts_str(bufLen);
         hosts_str[0] = 0;
         char* outPos = hosts_str.data();
         for (i=0; i<SendMessage(listBox, LB_GETCOUNT, 0, 0); i++) {
-          outPos += SendMessage(listBox, LB_GETTEXT, i, (LPARAM)outPos);
+          outPos += (int)SendMessage(listBox, LB_GETTEXT, i, (LPARAM)outPos);
           outPos[0] = ',';
           outPos[1] = 0;
           outPos++;
