@@ -68,15 +68,20 @@ PixelFormat::Init::Init()
     subUpTable = &upconvTable[(bits-1)*256];
     subDownTable = &downconvTable[(bits-1)*256];
 
+  /*
+   * ⚠️ 这里的显式窄化**保持原语义**（2026-12-24 修 /W4 警告）：
+   * `i * 255 / maxVal` 是 int 计算，结果落在 0..255（i ≤ maxVal ≤ 255），
+   * 赋给 uint8_t 元素本来就是无损的；显式转换是同一个值。
+   */
     for (i = 0;i <= maxVal;i++)
-      subUpTable[i] = i * 255 / maxVal;
+      subUpTable[i] = (uint8_t)(i * 255 / maxVal);
 
   // 把 up 表复制一份，这样查表时就不用管高位了
     for (;i < 256;i += maxVal+1)
       memcpy(&subUpTable[i], &subUpTable[0], maxVal+1);
 
     for (i = 0;i <= 255;i++)
-      subDownTable[i] = (i * maxVal + 128) / 255;
+      subDownTable[i] = (uint8_t)((i * maxVal + 128) / 255);
   }
 }
 
@@ -188,16 +193,24 @@ void PixelFormat::read(rdr::InStream* is)
 
 void PixelFormat::write(rdr::OutStream* os) const
 {
-  os->writeU8(bpp);
-  os->writeU8(depth);
-  os->writeU8(bigEndian);
-  os->writeU8(trueColour);
-  os->writeU16(redMax);
-  os->writeU16(greenMax);
-  os->writeU16(blueMax);
-  os->writeU8(redShift);
-  os->writeU8(greenShift);
-  os->writeU8(blueShift);
+  /*
+   * ⚠️ 这里的显式窄化**保持原语义**（2026-12-24 修 /W4 警告）：
+   * bpp/depth/redShift 等成员是 int，而 RFB 协议里这些字段就是
+   * 1 字节（writeU8）、redMax/greenMax/blueMax 是 2 字节（writeU16）。
+   * 原来的隐式转换按 C++ 规则取低 8/16 位，显式转换是同一个值。
+   *
+   * 不能改成不截断的版本——协议字段宽度是固定的。
+   */
+  os->writeU8((uint8_t)bpp);
+  os->writeU8((uint8_t)depth);
+  os->writeU8((uint8_t)bigEndian);
+  os->writeU8((uint8_t)trueColour);
+  os->writeU16((uint16_t)redMax);
+  os->writeU16((uint16_t)greenMax);
+  os->writeU16((uint16_t)blueMax);
+  os->writeU8((uint8_t)redShift);
+  os->writeU8((uint8_t)greenShift);
+  os->writeU8((uint8_t)blueShift);
   os->pad(3);
 }
 
@@ -642,9 +655,9 @@ void PixelFormat::updateState(void)
 {
   int endianTest = 1;
 
-  redBits = bits(redMax);
-  greenBits = bits(greenMax);
-  blueBits = bits(blueMax);
+  redBits = bits((uint16_t)redMax);
+  greenBits = bits((uint16_t)greenMax);
+  blueBits = bits((uint16_t)blueMax);
 
   maxBits = redBits;
   if (greenBits > maxBits)
@@ -693,15 +706,15 @@ bool PixelFormat::isSane(void)
   if (blueMax >= (1 << 8))
     return false;
 
-  totalBits = bits(redMax) + bits(greenMax) + bits(blueMax);
+  totalBits = bits((uint16_t)redMax) + bits((uint16_t)greenMax) + bits((uint16_t)blueMax);
   if (totalBits > depth)
     return false;
 
-  if ((bits(redMax) + redShift) > bpp)
+  if ((bits((uint16_t)redMax) + redShift) > bpp)
     return false;
-  if ((bits(greenMax) + greenShift) > bpp)
+  if ((bits((uint16_t)greenMax) + greenShift) > bpp)
     return false;
-  if ((bits(blueMax) + blueShift) > bpp)
+  if ((bits((uint16_t)blueMax) + blueShift) > bpp)
     return false;
 
   if (((redMax << redShift) & (greenMax << greenShift)) != 0)

@@ -125,7 +125,7 @@ inline bool rfb::Palette::insert(uint32_t colour, int numPixels)
     hash[hash_key] = pnode;
 
   // 把像素数更少的调色板条目往后挪。
-  idx = numColours;
+  idx = (unsigned char)numColours;
   while (idx > 0) {
     if (entry[idx-1].numPixels >= numPixels)
       break;
@@ -181,7 +181,7 @@ inline unsigned char rfb::Palette::genHash(uint32_t colour) const
   // djb2 哈希函数
   hash_key = 5; // 5381 & 0xff
   for (int i = 0; i < 32; i += 8)
-    hash_key = ((hash_key << 5) + hash_key) ^ (colour >> i);
+    hash_key = (unsigned char)(((hash_key << 5) + hash_key) ^ (colour >> i));
 
   return hash_key;
 }

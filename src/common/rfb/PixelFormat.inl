@@ -107,9 +107,26 @@ inline void PixelFormat::rgbFromPixel(Pixel p, uint16_t *r, uint16_t *g, uint16_
 {
   uint8_t _r, _g, _b;
 
-  _r = p >> redShift;
-  _g = p >> greenShift;
-  _b = p >> blueShift;
+  /*
+   * ⚠️ 这里的显式窄化**保持原语义**（2026-12-24 修 /W4 警告）：
+   *
+   * 原来写的是 `_r = p >> redShift;`（隐式 uint32_t → uint8_t 截断）。
+   * 显式写成 (uint8_t) 是**同一个截断**，不是新行为。
+   *
+   * 为什么可以确定是同一个：_r 的类型是 uint8_t，隐式赋值本来就按
+   * C++ 的「转换赋值」规则截断低 8 位；写成显式转换结果完全一致。
+   *
+   * 为什么需要显式：/W4 下 C4244「可能丢失数据」会报 162 次
+   * （这个头被多个 .cxx 包含，每处重复报）。
+   *
+   * 注意：这里**不能**改成不截断的版本。像素总位深可以到 32 位
+   * （redBits+greenBits+blueBits ≤ 32），`p >> redShift` 的结果可能
+   * 超过 8 位；而 upconvTable 只按 8 位索引。原代码的截断是上游
+   * 有意为之的行为，改了会改变像素转换结果。
+   */
+  _r = (uint8_t)(p >> redShift);
+  _g = (uint8_t)(p >> greenShift);
+  _b = (uint8_t)(p >> blueShift);
 
   _r = upconvTable[(redBits-1)*256 + _r];
   _g = upconvTable[(greenBits-1)*256 + _g];
@@ -125,9 +142,10 @@ inline void PixelFormat::rgbFromPixel(Pixel p, uint8_t *r, uint8_t *g, uint8_t *
 {
   uint8_t _r, _g, _b;
 
-  _r = p >> redShift;
-  _g = p >> greenShift;
-  _b = p >> blueShift;
+  /* 同上：显式窄化 = 原有的隐式截断，语义不变。 */
+  _r = (uint8_t)(p >> redShift);
+  _g = (uint8_t)(p >> greenShift);
+  _b = (uint8_t)(p >> blueShift);
 
   *r = upconvTable[(redBits-1)*256 + _r];
   *g = upconvTable[(greenBits-1)*256 + _g];
