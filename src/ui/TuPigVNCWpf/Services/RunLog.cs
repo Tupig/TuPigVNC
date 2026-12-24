@@ -56,6 +56,54 @@ internal static class RunLog
         }
     }
 
+    /// <summary>
+    /// 把被控端的旧日志目录内容搬到当前日志目录，再清掉旧目录。
+    ///
+    /// <para>
+    /// <b>为什么</b>（2026-12-24 用户拍板）：被控端日志目录换过位置，
+    /// 同机散成三处——<c>{app}\logs</c>（客户端）、
+    /// <c>{app}\bin\User\logs</c>（被控端旧行为）、
+    /// <c>{app}\User\logs</c>（客户端搬 <c>bin\User</c> 时顺带带过来的）。
+    /// 用户要求「日志都应该在 <c>{app}\logs</c> 目录下」，
+    /// 且旧的都要「迁移后清理掉」。
+    /// </para>
+    ///
+    /// <para>
+    /// <b>为什么单独一个入口、而不是塞进 <see cref="Directory"/></b>：
+    /// 目录解析那段在 <c>lock</c> 里，而搬文件可能耗时——在锁里做会
+    /// 阻塞其它写日志的线程。迁移由启动流程（App.OnStartup）显式调用，
+    /// 在锁外做。
+    /// </para>
+    ///
+    /// <para>
+    /// <b>为什么和被控端各做一遍</b>：服务可能先于客户端启动，
+    /// 用户也可能只装被控端。两边都做是<b>幂等</b>的——谁先搬谁搬，
+    /// 后来的看到源已空就不动。
+    /// </para>
+    ///
+    /// 迁移失败静默——锦上添花，不能挡住程序启动。
+    /// </summary>
+    public static void MigrateLegacyServerLogs()
+    {
+        try
+        {
+            string targetDir = Directory;
+            string root = AppPaths.RootDir;
+            LegacyLogDirMigration.Result r = LegacyLogDirMigration.Migrate(root, targetDir, Warn);
+            if (r.Moved > 0 || r.BakFiles > 0 || r.Failed > 0)
+            {
+                Write("INFO",
+                    $"[logdir] 被控端历史日志迁移：搬走 {r.Moved} 个、改名保留 {r.BakFiles} 个、失败 {r.Failed} 个（目标 {targetDir}）");
+            }
+        }
+        catch (Exception ex)
+        {
+            // 迁移失败绝不影响启动：日志写不进去顶多没日志，
+            // 程序起不来就是彻底不能用。
+            Write("WARN", $"[logdir] 被控端历史日志迁移异常：{ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
     private static bool TryCreateWritable(string dir)
     {
         try

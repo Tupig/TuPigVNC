@@ -36,6 +36,17 @@ public partial class App : Application
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
 
+        // 被控端的旧日志目录（{app}\User\logs、{app}\bin\User\logs）
+        // 统一并入 {app}\logs，然后清掉旧目录（2026-12-24 用户拍板：
+        // 「日志都应该在 {app}\logs 目录下」）。
+        //
+        // 放在这里而不是日志目录解析里：解析那段在锁里，搬文件耗时，
+        // 在锁里做会阻塞其它写日志的线程。
+        //
+        // 被控端（core 层）启动时也做同一件事——服务可能先于客户端启动，
+        // 两边都做是幂等的。
+        TuPigVNC.Wpf.Services.RunLog.MigrateLegacyServerLogs();
+
         // 启动时记一条，方便用户「给日志」时至少有启动记录和版本信息。
         TuPigVNC.Wpf.Services.RunLog.Info(
             $"==== TuPigVNC {typeof(App).Assembly.GetName().Version} 启动 " +
