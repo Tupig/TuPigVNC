@@ -958,6 +958,14 @@ jobs:
             }
             if (-not $existing.ContainsKey($name)) { continue }
             $localHash = (Get-FileHash -LiteralPath $local -Algorithm SHA256).Hash.ToLowerInvariant()
+            # ⚠️ --pattern 是 glob，可能命中多个附件（`TuPigVNC_x64.exe` 与
+            #    `TuPigVNC_x64.exe.sha256` 互为前缀）。gh 的 -O 文档只说
+            #    「写单个资产」，多命中时的行为未定义 → 先用 API 拿到的
+            #    附件名**精确匹配**一遍，确认只命中一个再下载。
+            $matched = @($release.assets | Where-Object { $_.name -eq $name })
+            if ($matched.Count -ne 1) {
+              throw "附件名 '$name' 在该版本下匹配到 $($matched.Count) 个，无法确定下载哪个 —— 停下"
+            }
             # 下载远端附件并算哈希：只看大小不够（不同内容可能同大小）。
             #
             # ⚠️ 必须用 `gh release download --output` 写文件，**不能**用
