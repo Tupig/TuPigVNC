@@ -86,6 +86,28 @@ static const PixelFormat pfXBGR(32, 24, false, true, 255, 255, 255, 24, 16, 8);
 // JPEG 库的错误管理器实现
 //
 
+/*
+ * ⚠️ 下面两条警告是 **libjpeg 的固有 API 约束**，不能靠改代码消除
+ * （2026-12-24 修 /W4 警告时逐条查过，与 JpegDecompressor.cxx 同款）：
+ *
+ *   C4324「结构被填充」：libjpeg 要求错误管理器里带一个 jmp_buf，
+ *     而 jmp_buf 后面紧跟自己的数据时必然有对齐填充。
+ *     libjpeg 官方示例（example.c）就是这个样子，不是我们的写法问题。
+ *
+ *   C4611「_setjmp 与 C++ 对象析构的交互不可移植」：libjpeg 的错误
+ *     恢复机制就是 setjmp/longjmp，跳过的栈帧不会析构——
+ *     这是 setjmp/longjmp 与 C++ 的**固有不兼容**，libjpeg 无法回避。
+ *     我们的规避办法：setjmp 之前不创建任何需要析构的对象，
+ *     异常状态下的清理靠显式 delete 保证（见下面 setjmp 处）。
+ *
+ * 所以这里**局部屏蔽**这两条，并在使用点写明为什么可以这么用。
+ */
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4324)   // 「结构被填充」——libjpeg 错误管理器的固有布局
+#pragma warning(disable: 4611)   // setjmp 与析构不可移植——libjpeg 的固有限制
+#endif
+
 struct JPEG_ERROR_MGR {
   struct jpeg_error_mgr pub;
   jmp_buf jmpBuffer;
@@ -238,6 +260,12 @@ void JpegCompressor::compress(const uint8_t *buf, volatile int stride,
 
   if(setjmp(err->jmpBuffer)) {
     // libjpeg 出错时会跳到这里
+    //
+    // ⚠️ C4611（setjmp 与 C++ 析构不可移植）在这里是**安全的**：
+    // setjmp 之前的所有资源都用 volatile 裸指针 + new[] 管理，
+    // 没有需要栈展开析构的对象；longjmp 跳到这里时，上面那两句
+    // delete[] 显式释放了临时缓冲。
+    // 这正是屏蔽 C4611 的依据（见文件上方 JPEG_ERROR_MGR 处的说明）。
     jpeg_abort_compress(cinfo);
     if (srcBufIsTemp && srcBuf) delete[] srcBuf;
     if (rowPointer) delete[] rowPointer;
@@ -328,3 +356,7 @@ void JpegCompressor::writeBytes(const uint8_t* /*data*/, int /*length*/)
 {
   throw std::logic_error("writeBytes() is not valid with a JpegCompressor instance.  Use compress() instead.");
 }
+
+#ifdef _MSC_VER
+#pragma warning(pop)   // 恢复文件上方的 warning(push)
+#endif

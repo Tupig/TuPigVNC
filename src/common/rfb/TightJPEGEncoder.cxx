@@ -33,7 +33,8 @@ using namespace rfb;
 
 TightJPEGEncoder::TightJPEGEncoder(SConnection* conn_) :
   Encoder(conn_, encodingTight,
-          (EncoderFlags)(EncoderUseNativePF | EncoderLossy), -1, 9)
+          (EncoderFlags)(EncoderUseNativePF | EncoderLossy),
+          (unsigned int)-1, 9)
 {
 }
 

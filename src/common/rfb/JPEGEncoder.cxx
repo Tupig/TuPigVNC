@@ -34,7 +34,8 @@ using namespace rfb;
 
 JPEGEncoder::JPEGEncoder(SConnection* conn_) :
   Encoder(conn_, encodingJPEG,
-          (EncoderFlags)(EncoderUseNativePF | EncoderLossy), -1, 9)
+          (EncoderFlags)(EncoderUseNativePF | EncoderLossy),
+          (unsigned int)-1, 9)
 {
 }
 
