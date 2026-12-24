@@ -17,14 +17,17 @@ internal sealed class PointerThrottle : IDisposable
     private readonly DispatcherTimer _timer;
 
     /*
-     * 定时器优先级（#65）——**仅供测试**的接缝。
+     * 定时器优先级（#65）。
      *
-     * 为什么做成可覆盖：属性测试要能对比「不同优先级下真实周期」，
-     * 证明优先级确实是饿死的原因。
+     * 生产值是 **Send**（最高优先级）——理由见构造函数里那段注释
+     * （WPF 的 MouseMove 在 Normal 派发，Normal > Render，
+     *  所以 Render 级定时器会被鼠标事件饿死）。
      *
-     * ⚠️ 生产代码**永远不要**改这个默认值——改它等于把 #65 的修复退回去。
+     * **仅供测试**：属性测试要能对比「不同优先级下真实周期」，
+     * 所以做成可覆盖的静态属性。生产代码**永远不要**改它——
+     * 改它等于把 #65 的修复退回去。
      */
-    internal static DispatcherPriority TimerPriority { get; set; } = DispatcherPriority.Render;
+    internal static DispatcherPriority TimerPriority { get; set; } = DispatcherPriority.Send;
     private ushort _lastButtonMask;
     private bool _hasPending;
     private (int X, int Y, ushort Mask) _pending;
@@ -83,10 +86,39 @@ internal sealed class PointerThrottle : IDisposable
         _send = send;
         // 用局部变量避免「可能为空」的警告：定时器回调只在自己活着时触发。
         DispatcherTimer? timer = null;
-        // 优先级必须用 Render 而不是 Input：Dispatcher 按「优先级 + 入队顺序」
-        // 调度，Render > Input。渲染定时器（8ms 一跳）让渲染队列几乎永远
-        // 非空，Input 级回调会被持续插队饿死——实测 17ms 间隔的实际触发
-        // 只有 9 次/秒（#65 拖动卡顿根因）。同用 Render 级后不受渲染插队影响。
+        /*
+         * 优先级必须用 **Send**（最高，10），不是 Render，也不是 Input。
+         *
+         * 根因（2026-12-24 定位，Dispatcher 争用实验证实）：
+         *   WPF 的 **MouseMove 事件在 DispatcherPriority.Normal 派发**，
+         *   而 Dispatcher 按「优先级高者先跑」调度：
+         *     Normal(9) > Render(7) > Input(5)
+         *   鼠标以 1000Hz 涌入时，Normal 队列**永远非空**，
+         *   Render 队列（渲染定时器 + 指针定时器）被**无限推迟**。
+         *
+         *   实测（同一 Dispatcher，灌入 Normal 优先级的回调模拟 MouseMove）：
+         *     定时器=Render → 周期 52.4ms（被拖慢一倍）
+         *     定时器=Normal → 周期 25.9ms（正常）
+         *     定时器=Send   → 周期 24.9ms（正常）
+         *   而 Input / Render / Background 优先级的负载都压不住它——
+         *   只有 Normal 能，说明元凶就是 WPF 输入事件的派发优先级。
+         *
+         * 为什么渲染定时器（也是 Render）受影响小：
+         *   它的回调几乎不做事（没脏矩形立刻返回），在队列里很快被处理完；
+         *   指针回调要**发网络包**（SendPointer → socket 写），
+         *   耗时长 → 在队列里越排越后 → 饿得最狠。
+         *   真机日志实测：渲染周期被拖到 18.5ms，指针周期被拖到 153.9ms。
+         *
+         * 为什么用 Send 而不是 Normal：
+         *   Send 是最高优先级，排在所有东西前面。指针发送只是「写一个
+         *   小包到 socket」，是用户拖动时最该被及时处理的反馈。
+         *   用 Normal 也能正常（实测 25.9ms），但 Normal 队列里还有
+         *   其它用户的输入事件，指针包还是可能排在它们后面。
+         *
+         * 不变量（#65，可判定）：**拖动期间的指针发送周期 ≤ 24ms**
+         * （名义 17ms 的 1.4 倍）。判据依据见
+         * .claude/TODO-delivery.md「2026-12-24 13:10 #65 根因定位」。
+         */
         timer = new DispatcherTimer(
             TimeSpan.FromMilliseconds(Math.Max(1, intervalMs)),
             TimerPriority,
