@@ -93,7 +93,7 @@ void RegConfig::processEvent(HANDLE /*event*/) {
 
 
 RegConfigThread::RegConfigThread() : config(&eventMgr), thread(nullptr),
-                                     thread_id(-1) {
+                                     thread_id((DWORD)-1) {
 }
 
 RegConfigThread::~RegConfigThread() {

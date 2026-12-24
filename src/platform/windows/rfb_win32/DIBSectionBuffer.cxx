@@ -68,7 +68,7 @@ void DIBSectionBuffer::initBuffer(const PixelFormat& pf, int w, int h) {
     memset(&bi, 0, sizeof(bi));
     UINT iUsage = DIB_RGB_COLORS;
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bi.bmiHeader.biBitCount = format.bpp;
+    bi.bmiHeader.biBitCount = (WORD)format.bpp;
     bi.bmiHeader.biSizeImage = (format.bpp / 8) * w * h;
     bi.bmiHeader.biPlanes = 1;
     bi.bmiHeader.biWidth = w;

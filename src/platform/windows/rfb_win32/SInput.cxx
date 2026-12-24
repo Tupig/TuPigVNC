@@ -231,7 +231,9 @@ latin1ToDeadChars_t latin1ToDeadChars[] = {
 
 inline void doKeyboardEvent(BYTE vkCode, DWORD flags) {
   vlog.debug("vkCode 0x%x flags 0x%lx", vkCode, flags);
-  keybd_event(vkCode, MapVirtualKey(vkCode, 0), flags, 0);
+  /* 第 2 个参数是扫描码（BYTE）：MapVirtualKey 返回 UINT，取低 8 位——
+     这正是 Windows 期望的扫描码宽度。 */
+  keybd_event((BYTE)vkCode, (BYTE)MapVirtualKey((UINT)vkCode, 0), flags, 0);
 }
 
 inline void doScanCodeEvent(BYTE scancode, bool down) {
@@ -281,21 +283,21 @@ public:
   {}
   void press() {
     if (!(GetAsyncKeyState(vkCode) & 0x8000)) {
-      doKeyboardEvent(vkCode, flags);
+      doKeyboardEvent((BYTE)vkCode, flags);
       pressed = true;
     }
   }
   void release() {
     if (GetAsyncKeyState(vkCode) & 0x8000) {
-      doKeyboardEvent(vkCode, flags | KEYEVENTF_KEYUP);
+      doKeyboardEvent((BYTE)vkCode, flags | KEYEVENTF_KEYUP);
       released = true;
     }
   }
   ~KeyStateModifier() {
     if (pressed) {
-      doKeyboardEvent(vkCode, flags | KEYEVENTF_KEYUP);
+      doKeyboardEvent((BYTE)vkCode, flags | KEYEVENTF_KEYUP);
     } else if (released) {
-      doKeyboardEvent(vkCode, flags);
+      doKeyboardEvent((BYTE)vkCode, flags);
     }
   }
   int vkCode;
@@ -385,7 +387,7 @@ void win32::SKeyboard::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
       return;
     }
 
-    doScanCodeEvent(keycode, down);
+    doScanCodeEvent((BYTE)keycode, down);
     return;
   }
 
@@ -405,7 +407,9 @@ void win32::SKeyboard::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
       // 检测死键，生成「死键加空格」，这样结果就是原来的字符
       for (unsigned int i = 0; i < deadChars.size(); i++) {
         if (keysym == deadChars[i]) {
-          SHORT dc = VkKeyScan(keysym);
+          /* keysym 此处的值域是 160..255（上面的 Latin-1 判断保证），
+             转成 CHAR 不丢信息。 */
+          SHORT dc = VkKeyScan((CHAR)keysym);
           if (dc != -1) {
             if (down) {
               vlog.debug("Latin-1 dead key: 0x%x vkCode 0x%x mod 0x%x "
@@ -421,7 +425,8 @@ void win32::SKeyboard::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
       }
     }
 
-    SHORT s = VkKeyScan(keysym);
+    /* 同上：keysym 值域 160..255，转 CHAR 不丢信息。 */
+    SHORT s = VkKeyScan((CHAR)keysym);
     if (s == -1) {
       if (down) {
       // 不是单次按键——试试合成死键

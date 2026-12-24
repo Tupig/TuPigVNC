@@ -78,7 +78,9 @@ BOOL CALLBACK enumDesktops(LPTSTR lpszDesktop, LPARAM lParam) {
 CurrentUserToken::CurrentUserToken() {
   if (isServiceProcess()) {
   // 试着用终端服务 API 拿到用户令牌
-    WTSQueryUserToken(-1, &h);
+    /* WTSQueryUserToken 的会话 ID：-1 表示「当前会话」，是 API 规定值，
+       不能改。显式转换只为消 /W4 的 C4245，值完全相同。 */
+    WTSQueryUserToken((ULONG)-1, &h);
   } else {
   // 试着打开用户模式进程的安全令牌
     if (!OpenProcessToken(GetCurrentProcess(), GENERIC_ALL, &h)) {

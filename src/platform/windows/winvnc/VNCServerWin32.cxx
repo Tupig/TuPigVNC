@@ -74,7 +74,7 @@ VNCServerWin32::VNCServerWin32()
     sessionEvent(isServiceProcess() ?
       CreateEvent(nullptr, FALSE, FALSE, "Global\\SessionEventTuPigVNC") : nullptr),
     vncServer(ComputerName().buf, &desktop),
-    thread_id(-1), runServer(false), isDesktopStarted(false),
+    thread_id((DWORD)-1), runServer(false), isDesktopStarted(false),
     config(&sockMgr), rfbSock(&sockMgr), trayIcon(nullptr),
     queryConnectDialog(nullptr)
 {
