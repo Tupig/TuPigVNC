@@ -102,6 +102,12 @@ public partial class SessionWindow : Window
     private readonly Services.DragGhostDiagnostics _dragGhost = new();
 
     /// <summary>
+    /// 拖影兜底（2026-12-25）：检测到「服务端这帧没覆盖上一帧更新过的区域」
+    /// 就请求一次重发，把旧位置的残留像素刷掉。
+    /// </summary>
+    private readonly Services.GhostRefreshController _ghostFix = new();
+
+    /// <summary>
     /// #65 性能诊断。单帧/单批指标与会话累计指标严格分开，
     /// 每个字段名自带口径，避免再把累计值当单帧值用。
     /// </summary>
@@ -467,6 +473,23 @@ public partial class SessionWindow : Window
                 if (resized is null) return;
                 InitializeBitmap(resized, rw, rh);
                 return;
+            }
+
+            // 拖影兜底：服务端这一帧的更新没盖住上一帧更新过的区域 →
+            // 旧位置留着的还是上一帧的像素（拖影）。请求服务端重发一次。
+            //
+            // 放在尺寸检查**之后**：尺寸变了的话矩形坐标与位图对不上，
+            // 判据的「覆盖率」就没有意义了（而且这时已经整帧重建过，不会有残影）。
+            if (_ghostFix.Dragging)
+            {
+                var frameRects = new int[dirty.Length][];
+                for (int i = 0; i < dirty.Length; i++)
+                    frameRects[i] = new[] { dirty[i].X, dirty[i].Y, dirty[i].Width, dirty[i].Height };
+                if (_ghostFix.OnFrame(frameRects, _frameWidth, _frameHeight,
+                        Environment.TickCount64))
+                {
+                    _session.Refresh();
+                }
             }
 
             // 有矩形越界 = 远程分辨率变了，整帧重建。
@@ -1171,6 +1194,8 @@ public partial class SessionWindow : Window
         _lastPoint = (x, y);
         // 拖影诊断：按住鼠标 = 正在拖动，从现在开始记录服务端下发的矩形。
         _dragGhost.BeginDrag();
+        // 拖影兜底：同一时刻开始判定「旧位置有没有被覆盖」。
+        _ghostFix.BeginDrag();
         // 按下是**按键状态变化**，必须跑模拟状态机（Update），不能走
         // Move。Move 会把左右键位（& ~0x5）清成 0 只发位置——开了中键
         // 模拟时左键单击按下这一位永远发不出去，远端收不到点击。
@@ -1219,6 +1244,8 @@ public partial class SessionWindow : Window
     {
         var dump = _dragGhost.EndDrag();
         if (dump is not null) RunLog.Info(dump);
+        // 拖影兜底：拖动结束，停止判定。
+        _ghostFix.EndDrag();
     }
     private void Desktop_MouseWheel(object sender, MouseWheelEventArgs e)
     {
