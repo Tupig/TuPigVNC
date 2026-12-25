@@ -96,6 +96,12 @@ public partial class SessionWindow : Window
     private readonly object _dirtyLock = new();
 
     /// <summary>
+    /// 拖影诊断（2026-12-25）：记录鼠标按住期间服务端下发的矩形序列。
+    /// 用来判定「拖动时的画面残留」是服务端漏发旧位置，还是客户端显示层问题。
+    /// </summary>
+    private readonly Services.DragGhostDiagnostics _dragGhost = new();
+
+    /// <summary>
     /// #65 性能诊断。单帧/单批指标与会话累计指标严格分开，
     /// 每个字段名自带口径，避免再把累计值当单帧值用。
     /// </summary>
@@ -438,6 +444,16 @@ public partial class SessionWindow : Window
             }
             _lastRenderedRectCount = dirty.Length;
             _lastRenderWasFullFrame = false;
+
+            // 拖影诊断：这一批 dirty 就是服务端这一轮下发的东西。
+            // 鼠标按住期间才记录（不在拖动 → 没有拖影可查）。
+            if (_dragGhost.IsRecording)
+            {
+                var rects = new int[dirty.Length][];
+                for (int i = 0; i < dirty.Length; i++)
+                    rects[i] = new[] { dirty[i].X, dirty[i].Y, dirty[i].Width, dirty[i].Height };
+                _dragGhost.RecordFrame(rects);
+            }
 
             /* 分辨率**缩小**必须单独判一次。
                下面「矩形越界 → 整帧重建」只能抓到放大的情况：1920×1080
@@ -1153,6 +1169,8 @@ public partial class SessionWindow : Window
             RunLog.Debug("[鼠标] 捕获鼠标失败，拖出画面后可能收不到松开事件");
         _buttons |= ButtonMask(e.ChangedButton);
         _lastPoint = (x, y);
+        // 拖影诊断：按住鼠标 = 正在拖动，从现在开始记录服务端下发的矩形。
+        _dragGhost.BeginDrag();
         // 按下是**按键状态变化**，必须跑模拟状态机（Update），不能走
         // Move。Move 会把左右键位（& ~0x5）清成 0 只发位置——开了中键
         // 模拟时左键单击按下这一位永远发不出去，远端收不到点击。
@@ -1163,8 +1181,19 @@ public partial class SessionWindow : Window
     }
     private void Desktop_MouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (_closing || _viewOnly) return;
-        bool wasPressed = (_buttons & ButtonMask(e.ChangedButton)) != 0;
+        // 只读会话也会 early-return，但拖影诊断要照样工作：
+        // 「只查看」模式下拖动远端窗口同样会看到残影，那正是要查的场景。
+        // 所以这里把「结束记录 + 转储」放在早退**之前**。
+        bool wasAnyPressed = (_buttons & ButtonMask(e.ChangedButton)) != 0;
+        if (_closing || _viewOnly)
+        {
+            if (_closing) return;   // 正在关窗，不再产出日志
+            _buttons &= (ushort)~ButtonMask(e.ChangedButton);
+            if (_buttons == 0) EndDragAndDump();
+            e.Handled = true;
+            return;
+        }
+        bool wasPressed = wasAnyPressed;
         // 清除按钮前先映射：捕获期间画面外的释放也必须送到远端。
         bool mapped = MapPoint(e, out int x, out int y);
         _buttons &= (ushort)~ButtonMask(e.ChangedButton);
@@ -1177,7 +1206,19 @@ public partial class SessionWindow : Window
         // 模拟状态机可能还攥着延迟中的按键，不能在这时松掉鼠标捕获。
         if (_buttons == 0 && (_middle is null || !_middle.HasPendingButtons))
             DesktopImage.ReleaseMouseCapture();
+        // 拖影诊断：松开 = 这次拖动结束，把期间服务端下发的矩形序列转储成一条日志。
+        // 只在「所有按键都松开」时转储一次 —— 中途松一根手指不算拖动结束。
+        if (_buttons == 0) EndDragAndDump();
         e.Handled = true;
+    }
+
+    /// <summary>
+    /// 结束本次拖动的诊断记录并写日志（没有记录到内容时不写）。
+    /// </summary>
+    private void EndDragAndDump()
+    {
+        var dump = _dragGhost.EndDrag();
+        if (dump is not null) RunLog.Info(dump);
     }
     private void Desktop_MouseWheel(object sender, MouseWheelEventArgs e)
     {
@@ -1929,6 +1970,9 @@ public partial class SessionWindow : Window
         e.Cancel = true;
         if (_closing) return;
         _closing = true;
+        // 拖影诊断：关窗时鼠标可能还按着（没收到 MouseUp），
+        // 那次拖动的记录不能丢 —— 否则正好丢掉「出问题的那一次」。
+        EndDragAndDump();
         _rawKeyboard?.Dispose();
         _timer.Stop();
         _statsTimer.Stop();
