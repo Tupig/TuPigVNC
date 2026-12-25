@@ -130,6 +130,10 @@ public:
 
   /// 设置远端 RTF 回调（#48）：Apple 对端发来 public.rtf 时触发。
   void setAppleRtfHandler(std::function<void(const uint8_t*, size_t)> fn);
+
+  /// 设置远端 HTML 回调（#48）：Apple 对端发来 public.html 时触发。
+  /// 回调收到的是**已转成 Windows CF_HTML 格式**的字节。
+  void setAppleHtmlHandler(std::function<void(const uint8_t*, size_t)> fn);
   void setEncoding(int encoding);
   void setCompressLevel(int level);
   void setQualityLevel(int level);

@@ -519,6 +519,12 @@ namespace rfb {
     using AppleRtfFn = std::function<void(const uint8_t*, size_t)>;
     void setAppleRtfHandler(AppleRtfFn fn) { appleRtfHandler_ = std::move(fn); }
 
+    /// 远端 HTML 回调：收到 public.html flavour 时触发（事件循环线程，#48）。
+    /// 数据是**已转成 Windows CF_HTML 格式**的字节（含版本头与字节偏移），
+    /// 只在回调期间有效，调用方须立即拷贝。
+    using AppleHtmlFn = std::function<void(const uint8_t*, size_t)>;
+    void setAppleHtmlHandler(AppleHtmlFn fn) { appleHtmlHandler_ = std::move(fn); }
+
   private:
     AppleImageFn appleImageHandler_;
     /// 最近发送图片的指纹（发→收同图防回环）。
@@ -526,6 +532,9 @@ namespace rfb {
     AppleRtfFn appleRtfHandler_;
     /// 最近发送 RTF 的指纹（发→收同 RTF 防回环，#48）。
     uint64_t appleSentRtfFingerprint_ = 0;
+    AppleHtmlFn appleHtmlHandler_;
+    /// 最近发送 HTML 的指纹（发→收同 HTML 防回环，#48）。
+    uint64_t appleSentHtmlFingerprint_ = 0;
   };
 }
 #endif

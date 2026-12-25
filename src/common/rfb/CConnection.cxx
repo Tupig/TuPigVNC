@@ -929,9 +929,13 @@ void CConnection::applePasteboardFormats(const uint8_t* raw, int rawLen)
      用 extractUtf8Text 判断会把「声明了文本」误判成「没有文本」。 */
   /* #48：RTF 也算「有内容」——macOS 带格式的文本会同时声明
      public.rtf，只看文本会让「声明了 RTF 但正文没拉」，富文本到不了。 */
+  /* #48：HTML 也要算「有内容」——Mac 上「从网页复制」声明的是 public.html，
+     **不是** public.rtf。原来只认 RTF，网页复制的富格式就永远拉不下来。
+     真机实测（2026-12-25）：promises 里有 public.html，客户端只收到纯文本。 */
   if (applePasteboard::hasUtf8TextFlavour(data) ||
       applePasteboard::hasImageFlavour(data) ||
-      applePasteboard::hasRtfFlavour(data))
+      applePasteboard::hasRtfFlavour(data) ||
+      applePasteboard::hasHtmlFlavour(data))
     writer()->writeAppleMessage(applePasteboard::buildFetchPasteboard(false));
 }
 
@@ -952,8 +956,7 @@ void CConnection::applePasteboard(const uint8_t* raw, int rawLen)
     }
     vlog.info(_("Apple Pasteboard：收到远端文本 %d 字节"),
               (int)text.size());
-    serverCutText(text.c_str());
-    return;
+    // 同一包中的富格式先于文本上报，由文本回调统一触发写入。
   }
 
   /* 图片路径（实验性）：PNG flavour 命中且签名合法才上报。
@@ -975,7 +978,7 @@ void CConnection::applePasteboard(const uint8_t* raw, int rawLen)
      与文本/RTF 各自独立，不能混用。 */
   std::vector<uint8_t> image;
   const char* flavourName = nullptr;
-  if (applePasteboard::extractImage(data, &image, &flavourName)) {
+  if (text.empty() && applePasteboard::extractImage(data, &image, &flavourName)) {
     const uint64_t imageFingerprint = applePasteboard::fingerprint(image);
     if (appleSentPngFingerprint_ != 0 &&
         imageFingerprint == appleSentPngFingerprint_) {
@@ -1006,12 +1009,35 @@ void CConnection::applePasteboard(const uint8_t* raw, int rawLen)
     if (appleSentRtfFingerprint_ != 0 &&
         rtfFingerprint == appleSentRtfFingerprint_) {
       vlog.debug("Apple Pasteboard：RTF 与刚发出的相同，判定回环，忽略");
-      return;
+    } else {
+      vlog.info(_("Apple Pasteboard：收到远端 RTF %d 字节"), (int)rtf.size());
+      if (appleRtfHandler_)
+        appleRtfHandler_(rtf.data(), rtf.size());
     }
-    vlog.info(_("Apple Pasteboard：收到远端 RTF %d 字节"), (int)rtf.size());
-    if (appleRtfHandler_)
-      appleRtfHandler_(rtf.data(), rtf.size());
   }
+
+  /* HTML 路径（#48）：Mac 网页复制声明 public.html，裸 HTML 要转成
+     Windows 的 CF_HTML 格式再上报（macOS 给的是标准 UTI，没有版本头）。
+
+     不变量：上报的字节必须是**合法的 CF_HTML**——头部五个偏移量逐个等于
+     实际字节位置。偏移错了 Word/浏览器会解析失败（粘出来是空白）。
+
+     回环防护：与文本/图片/RTF 各自独立地比指纹。 */
+  std::vector<uint8_t> html;
+  if (applePasteboard::extractHtml(data, &html)) {
+    const std::vector<uint8_t> cfHtml = applePasteboard::toCfHtml(html);
+    if (cfHtml.empty()) {
+      vlog.error("Apple Pasteboard：HTML 转 CF_HTML 失败，回退纯文本");
+    } else {
+      vlog.info(_("Apple Pasteboard：收到远端 HTML %d 字节（转 CF_HTML 后 %d 字节）"),
+                (int)html.size(), (int)cfHtml.size());
+      if (appleHtmlHandler_)
+        appleHtmlHandler_(cfHtml.data(), cfHtml.size());
+    }
+  }
+  // 不变量：同包富格式回调先于文本；转换失败也不能丢弃纯文本。
+  if (!text.empty())
+    serverCutText(text.c_str());
 }
 
 bool CConnection::isExtensionClipboardSuppressed() const

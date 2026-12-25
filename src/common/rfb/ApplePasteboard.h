@@ -210,6 +210,32 @@ namespace rfb {
     /// 为什么需要：macOS 剪贴板里带格式的文本同时提供
     /// public.utf8-plain-text 和 public.rtf；只取纯文本会让
     /// Word/浏览器收到降级后的纯文本，格式全丢（#48）。
+    /// flavour 列表里是否声明了 public.html（只看名字不看数据）。
+    ///
+    /// #48：Mac 上「从网页复制」声明的是 public.html 而不是 public.rtf，
+    /// 二次拉取正文的判据必须同时认这两个，否则网页复制的富格式拉不下来。
+    bool hasHtmlFlavour(const std::vector<uint8_t>& flavourData);
+
+    /// 从解压后的 flavour 包里取 public.html 的 data 段（#48）。
+    ///
+    /// <para>不变量：取出的字节必须**原样**是 flavour 包里 public.html 的
+    /// data 段——不转码、不截断、不加壳。
+    /// ⚠️ macOS 的 public.html 是**裸 HTML**（标准 UTI），没有 CF_HTML 的
+    ///    版本头；调用方负责转成 Windows 的 CF_HTML 格式。</para>
+    /// 把裸 HTML 转成 Windows CF_HTML 格式（#48）。
+    ///
+    /// <para>macOS 的 public.html 是**裸 HTML**（标准 UTI），而 Windows
+    /// 剪贴板的 "HTML Format"（CF_HTML）要求带版本头和**字节**偏移。
+    /// 直接把裸 HTML 写进 CF_HTML，Word/浏览器会解析失败。</para>
+    ///
+    /// <para>不变量（可判定）：产出的字节里，头部五个偏移量必须**逐个**等于
+    /// 实际字节位置。头部长度变了而偏移没跟着变，解析就会失败。
+    /// 偏移用固定 10 位十进制，保证头部长度恒定。</para>
+    std::vector<uint8_t> toCfHtml(const std::vector<uint8_t>& html);
+
+    bool extractHtml(const std::vector<uint8_t>& flavourData,
+                    std::vector<uint8_t>* out);
+
     bool extractRtf(const std::vector<uint8_t>& flavourData,
                     std::vector<uint8_t>* out);
 

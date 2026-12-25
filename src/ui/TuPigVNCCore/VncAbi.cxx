@@ -447,6 +447,29 @@ VNC_API void vnc_set_apple_rtf_callback(
 //////////////////////////// 会话选项 ////////////////////////////
 /* 监听模式：绑定端口等服务器反向连入。阻塞；超时或失败返回负值，
    原因写进 err 缓冲。对照原版 -listen。 */
+
+/* Apple HTML 剪贴板（#48）：注册远端 HTML 回调。
+   fn(user, data, len) 在事件循环线程触发，data 只在回调期间有效。
+   fn 可为 null（取消）。 */
+VNC_API void vnc_set_apple_html_callback(
+  VncSession* s,
+  void (*fn)(void* ud, const uint8_t* data, size_t len),
+  void* ud)
+{
+  try {
+    if (s == nullptr)
+      return;
+    if (fn == nullptr) {
+      s->setAppleHtmlHandler(nullptr);
+      return;
+    }
+    s->setAppleHtmlHandler([fn, ud](const uint8_t* data, size_t len) {
+      fn(ud, data, len);
+    });
+  } catch (...) {
+  }
+}
+
 VNC_API int vnc_listen(VncSession* s, int port, int acceptTimeoutMs,
                        char* err, size_t errLen)
 {

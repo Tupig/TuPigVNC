@@ -94,7 +94,10 @@ internal delegate void ClipboardRequestCallback(IntPtr ud);
 internal delegate void AppleImageCallback(IntPtr ud, IntPtr data, UIntPtr len);
 
 /// <summary>Apple 通道远端 RTF 回调（#48）。</summary>
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal delegate void AppleRtfCallback(IntPtr ud, IntPtr data, UIntPtr len);
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal delegate void AppleHtmlCallback(IntPtr ud, IntPtr data, UIntPtr len);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal delegate void CursorCallback(IntPtr ud, int width, int height,
@@ -329,6 +332,14 @@ internal static class VncInterop
     internal static extern void vnc_set_apple_rtf_callback(
         IntPtr handle,
         AppleRtfCallback? fn, IntPtr ud);
+
+    /// <summary>
+    /// 注册远端 HTML 回调（#48）。旧核心无此符号时静默降级（不影响文本剪贴板）。
+    /// </summary>
+    [DllImport("TuPigVNCCore", EntryPoint = "vnc_set_apple_html_callback")]
+    internal static extern void vnc_set_apple_html_callback(
+        IntPtr s,
+        AppleHtmlCallback? fn, IntPtr ud);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_set_encoding(IntPtr s, int encoding);
@@ -583,8 +594,10 @@ internal sealed class VncSession : IDisposable
     // 回收，下一次原生回调就是野函数指针，直接崩溃。
     private readonly AppleImageCallback _onAppleImage;
     private readonly AppleRtfCallback _onAppleRtf;
+    private readonly AppleHtmlCallback _onAppleHtml;
     private Action<byte[]>? _appleImageHandler;
     private Action<byte[]>? _appleRtfHandler;
+    private Action<byte[]>? _appleHtmlHandler;
     private readonly CursorCallback _onCursor;
     private readonly CursorPosCallback _onCursorPos;
     private readonly NameCallback _onName;
@@ -673,6 +686,7 @@ internal sealed class VncSession : IDisposable
         _onClipboardRequest = OnClipboardRequest;
         _onAppleImage = OnAppleImage;
         _onAppleRtf = OnAppleRtf;
+        _onAppleHtml = OnAppleHtml;
         _onCursor = OnCursor;
         _onCursorPos = (ud, x, y) => { };
         _onName = OnName;
@@ -1459,6 +1473,30 @@ internal sealed class VncSession : IDisposable
         finally { Unpin(); }
     }
 
+    /// <summary>
+    /// 注册远端 HTML 回调（#48）。原生给的是**已转成 CF_HTML 格式**的字节。
+    /// </summary>
+    public void SetAppleHtmlCallback(Action<byte[]>? handler)
+    {
+        _appleHtmlHandler = handler;
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return;
+        try
+        {
+            try
+            {
+                VncInterop.vnc_set_apple_html_callback(handle,
+                    handler is null ? null : _onAppleHtml, IntPtr.Zero);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                // 旧核心无此符号：订阅方拿不到 HTML，但不影响文本剪贴板。
+            }
+            catch (DllNotFoundException) { }
+        }
+        finally { Unpin(); }
+    }
+
     public void SetEncoding(int encoding)
     {
         IntPtr handle = Pin();
@@ -1672,6 +1710,28 @@ internal sealed class VncSession : IDisposable
         }
         catch (Exception) { ReportCallbackFailure(nameof(OnAppleRtf)); }
     }
+    private void OnAppleHtml(IntPtr ud, IntPtr data, UIntPtr len)
+    {
+        try
+        {
+            var handler = _appleHtmlHandler;
+            if (handler is null || data == IntPtr.Zero) return;
+            long bytes = (long)len;
+            if (bytes <= 0 || bytes > int.MaxValue)
+            {
+                ReportCallbackFailure(nameof(OnAppleHtml));
+                return;
+            }
+            /* 不变量（可判定）：交给订阅方的字节必须是原生给的**原样**内容——
+               不转码不截断。原生已把它转成合法的 CF_HTML（带版本头与字节偏移），
+               这里再动一个字节，Word/浏览器就会解析失败（#48）。 */
+            var html = new byte[(int)bytes];
+            Marshal.Copy(data, html, 0, html.Length);
+            handler(html);
+        }
+        catch (Exception) { ReportCallbackFailure(nameof(OnAppleHtml)); }
+    }
+
 
     private void OnBell(IntPtr ud)
     {

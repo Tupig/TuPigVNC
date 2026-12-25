@@ -452,6 +452,153 @@ bool rfb::applePasteboard::hasPngFlavour(const std::vector<uint8_t>& flavourData
   });
 }
 
+/* 把裸 HTML 转成 Windows CF_HTML 格式（#48）。
+ *
+ * CF_HTML 结构（微软 Clipboard Format 文档）：
+ *   Version:<ver>\r\n
+ *   StartHTML:<十进制字节偏移>\r\n
+ *   EndHTML:<十进制字节偏移>\r\n
+ *   StartFragment:<十进制字节偏移>\r\n
+ *   EndFragment:<十进制字节偏移>\r\n
+ *   <html>...原文...
+ * 偏移都是**字节**偏移（不是字符数），且 StartHTML 指向 <html> 标签起点。
+ *
+ * 不变量（可判定）：产出的字节里，头部五个偏移量必须**逐个**等于
+ * 实际字节位置——头部长度变了而偏移没跟着变，Word/浏览器会解析失败
+ * （症状是粘出来只有纯文本或空白）。
+ */
+std::vector<uint8_t> rfb::applePasteboard::toCfHtml(const std::vector<uint8_t>& html)
+{
+  std::vector<uint8_t> out;
+  if (html.empty())
+    return out;
+
+  /* CF_HTML 规范（微软 Clipboard Format 文档）：
+  *   Version:<ver>\r\n
+  *   StartHTML:<字节偏移>\r\n      上下文（完整 HTML 文档）的起点
+  *   EndHTML:<字节偏移>\r\n        上下文的终点
+  *   StartFragment:<字节偏移>\r\n  片段的起点
+  *   EndFragment:<字节偏移>\r\n    片段的终点
+  *   <html>...<!--StartFragment-->片段<!--EndFragment-->...</html>
+  * 偏移都是**从缓冲区开头算起的字节偏移**，且片段必须用
+  * <!--StartFragment--> / <!--EndFragment--> 注释**逐字**标出（官方要求
+  * 「must be used verbatim, with no whitespace chars within each comment」）。
+  * 偏移值允许任意个前导零 —— 这里固定 10 位，保证头部长度恒定。
+  *
+  * 不变量（可判定）：头部五个偏移量必须**逐个**等于实际字节位置；
+  * 且 StartFragment 处的字节必须是 "<!--StartFragment-->" 之后的位置。
+  */
+  constexpr size_t kOffsetDigits = 10;
+  const char* kStartMark = "<!--StartFragment-->";
+  const char* kEndMark = "<!--EndFragment-->";
+
+  /* 找原文里 <html 标签的起点（上下文的起点）。
+     找不到就用 0（上下文从正文开头算起）。 */
+  size_t htmlPos = 0;
+  for (size_t i = 0; i + 5 <= html.size(); i++) {
+    if (html[i] == '<' && (html[i+1] == 'h' || html[i+1] == 'H') &&
+        (html[i+2] == 't' || html[i+2] == 'T') &&
+        (html[i+3] == 'm' || html[i+3] == 'M') &&
+        (html[i+4] == 'l' || html[i+4] == 'L')) {
+      htmlPos = i;
+      break;
+    }
+  }
+
+  /* 正文 = 上下文 + 片段注释 + 片段 + 片段注释。
+  *
+  * 官方示例（Clipboard Format 文档 Scenario 1）：
+  *   <html><!--StartFragment--><body>...</body><!--EndFragment--></html>
+  * → **上下文**是一个最小完整 HTML 文档（<html>...</html>），
+  *   **片段**是 <!--StartFragment--> 与 <!--EndFragment--> 之间的内容。
+  *
+  * macOS 给的 public.html 是完整 HTML 文档，没有片段标记。
+  * 这里把**整段原文当片段**，外面套一个最小上下文：
+  *   <html><!--StartFragment-->原文<!--EndFragment--></html>
+  * → StartHTML 指向 <html>，StartFragment 指向标记之后。 */
+  const char* kContextOpen = "<html>";
+  const char* kContextClose = "</html>";
+  std::vector<uint8_t> body;
+  body.insert(body.end(), kContextOpen, kContextOpen + strlen(kContextOpen));
+  body.insert(body.end(), kStartMark, kStartMark + strlen(kStartMark));
+  body.insert(body.end(), html.begin(), html.end());
+  body.insert(body.end(), kEndMark, kEndMark + strlen(kEndMark));
+  body.insert(body.end(), kContextClose, kContextClose + strlen(kContextClose));
+
+  /* 第一遍：占位头部长度（偏移位数固定 → 长度固定）。 */
+  const std::string kPlaceHolderHead =
+      std::string("Version:0.9\r\n")
+      + "StartHTML:" + std::string(kOffsetDigits, '0') + "\r\n"
+      + "EndHTML:" + std::string(kOffsetDigits, '0') + "\r\n"
+      + "StartFragment:" + std::string(kOffsetDigits, '0') + "\r\n"
+      + "EndFragment:" + std::string(kOffsetDigits, '0') + "\r\n";
+  const size_t headLen = kPlaceHolderHead.size();
+
+  /* 各偏移的绝对字节位置。
+     StartHTML  → 上下文起点（<html>）；
+     StartFragment → 片段起点（<!--StartFragment--> 之后）；
+     EndFragment   → 片段终点（<!--EndFragment--> 之前）。 */
+  const size_t startHtml = headLen;
+  const size_t endHtml = headLen + body.size();
+  const size_t startFrag = headLen + strlen(kContextOpen) + strlen(kStartMark);
+  const size_t endFrag = startFrag + html.size();
+
+  /* 偏移必须**补齐到固定位数**（前导零）—— 否则位数一变，头部长度就变，
+     StartHTML 等偏移全部错位（这是第一版实现踩到的坑：
+     占位符 10 位、真实值 2 位 → 两遍头部长度不同 → 检查失败 → 产出空）。 */
+  auto pad = [&](size_t v) {
+    std::string t = std::to_string(v);
+    if (t.size() >= kOffsetDigits) return t;
+    return std::string(kOffsetDigits - t.size(), '0') + t;
+  };
+
+  std::string head;
+  head += "Version:0.9\r\n";
+  head += "StartHTML:" + pad(startHtml) + "\r\n";
+  head += "EndHTML:" + pad(endHtml) + "\r\n";
+  head += "StartFragment:" + pad(startFrag) + "\r\n";
+  head += "EndFragment:" + pad(endFrag) + "\r\n";
+
+  /* ⚠️ 头部长度必须与第一遍算出的 headLen 一致 —— 偏移位数变了头就变长，
+     StartHTML 等偏移会全部错位。位数固定（kOffsetDigits）保证了这点。 */
+  if (head.size() != headLen)
+    return std::vector<uint8_t>();   // 算不一致就不给，宁可不粘
+
+  out.reserve(head.size() + body.size());
+  out.insert(out.end(), head.begin(), head.end());
+  out.insert(out.end(), body.begin(), body.end());
+  return out;
+}
+
+bool rfb::applePasteboard::hasHtmlFlavour(const std::vector<uint8_t>& flavourData)
+{
+  /* #48：Mac 上「从网页复制」声明的是 public.html，**不是** public.rtf。
+     二次拉取正文的判据若只认 RTF，网页复制的富格式就永远拉不下来
+     （真机实测 2026-12-25：promises 里有 public.html，客户端只收到纯文本）。 */
+  return walkFlavours(flavourData, [](const std::string& name,
+                                      const uint8_t* /*data*/, uint32_t /*len*/) {
+    return name == "public.html";
+  });
+}
+
+bool rfb::applePasteboard::extractHtml(const std::vector<uint8_t>& flavourData,
+                                       std::vector<uint8_t>* out)
+{
+  if (out == nullptr)
+    return false;
+  /* 不变量：取出的字节必须**原样**是 flavour 包里 public.html 的 data 段
+     ——不转码不截断（#48）。
+     ⚠️ macOS 的 public.html 是**裸 HTML**（标准 UTI），**没有** CF_HTML 的
+        版本头；调用方负责转成 Windows 的 CF_HTML 格式再写本机剪贴板。 */
+  return walkFlavours(flavourData, [&](const std::string& name,
+                                       const uint8_t* data, uint32_t len) {
+    if (name != "public.html" || len == 0)
+      return false;
+    out->assign(data, data + len);
+    return true;
+  });
+}
+
 bool rfb::applePasteboard::extractRtf(const std::vector<uint8_t>& flavourData,
                                        std::vector<uint8_t>* out)
 {

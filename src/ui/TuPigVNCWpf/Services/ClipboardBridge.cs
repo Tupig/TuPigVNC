@@ -63,8 +63,29 @@ internal sealed class ClipboardBridge : IDisposable
     /// </summary>
     private (byte[]? Rtf, byte[]? Html)? _pendingRemoteRich;
 
-    /// <summary>Apple 通道暂存的远端 RTF（#48）。null = 还没收到。</summary>
-    private byte[]? _pendingAppleRtf;
+    /// <summary>
+    /// 远端「一次复制」的文本与富格式配对状态（#48）。
+    ///
+    /// 不变量：纯文本与富格式必须同属一次复制；配对取走后待配对区清空。
+    /// 详见 <see cref="RemoteRichPairing"/>。
+    /// </summary>
+    private readonly Services.RemoteRichPairing _pairing = new();
+
+    /// <summary>
+    /// Apple 通道暂存的富格式（RTF / HTML），等待与纯文本配对。
+    ///
+    /// 不变量：取走后必须清空，否则会被下一次复制误用。
+    /// 详见 <see cref="Services.RemoteRichPairing"/>。
+    /// </summary>
+    private Services.RemoteRichPairing.Rich? _pendingAppleRich;
+
+    /// <summary>取走暂存的 Apple 富格式（取走后清空）。</summary>
+    private Services.RemoteRichPairing.Rich? TakePendingAppleRich()
+    {
+        var rich = _pendingAppleRich;
+        _pendingAppleRich = null;
+        return rich;
+    }
 
     /* 不变量（可判定，活 2）：本机剪贴板变化因「会话窗口不在前台」被跳过
        时，此标志必须被置位且到下次成功推送前保持置位；任何其它跳过原因
@@ -201,6 +222,7 @@ internal sealed class ClipboardBridge : IDisposable
             // 私有 pasteboard 回调，两条路到达顺序不保证——所以不能
             // 「谁先到谁写」，要等齐了再写。
             _session.SetAppleRtfCallback(OnRemoteRtf);
+            _session.SetAppleHtmlCallback(OnRemoteHtml);
             // 告知服务器我们的剪贴板为空，让它有机会推送当前内容。
             _session.AnnounceClipboard(false);
             RunLog.Debug("ClipboardBridge.Start: 已订阅并发出 Announce(false)");
@@ -731,21 +753,31 @@ internal sealed class ClipboardBridge : IDisposable
                 // 失焦时不写本机剪贴板（避免后台篡改用户正在用的内容），
                 // 但也不能扔——用户很可能正要从远端粘到别的程序去。
                 // 暂存最新一份，等窗口回到前台再落地。
+                //
+                // 不变量：暂存的富格式必须与**这份**文本配对，
+                // 回到前台时一起落地（配对规则见 RemoteRichPairing）。
                 _pendingRemoteText = text;
-                _pendingRemoteRich = TakeRemoteRichFormats();
+                var remoteRich = TakeRemoteRichFormats();
+                var appleRich = TakePendingAppleRich();
+                var pendingRtf = appleRich?.Rtf ?? remoteRich?.Rtf;
+                var pendingHtml = appleRich?.Html ?? remoteRich?.Html;
+                _pendingRemoteRich = pendingRtf is null && pendingHtml is null
+                    ? null : (pendingRtf, pendingHtml);
                 RunLog.Debug("剪贴板←远端 暂存待落地：会话窗口未获焦点（_hasFocus=false）");
                 return;
             }
             RunLog.Debug($"剪贴板←远端 收到 {text.Length} 字符");
-            /* Apple 通道的 RTF 可能先到也可能后到：先到 → 暂存在
-               _pendingAppleRtf 里（OnRemoteRtf 处理）；后到 → 下面这行
-               把它取出来一起写。两种顺序最终剪贴板里都有 RTF。 */
-            byte[]? appleRtf = _pendingAppleRtf;
-            _pendingAppleRtf = null;
-            var rich = TakeRemoteRichFormats();
-            ApplyRemoteText(text, null, appleRtf is not null
-                ? (appleRtf, rich?.Html)
-                : rich);
+            /* 远端纯文本与富格式（RTF / HTML）走两条路到达，顺序不保证。
+               统一交给配对状态机（RemoteRichPairing）决定：
+               富格式先到 → 文本与它一起落地；
+               文本先到 → 文本先落地，富格式后到时再补写。 */
+            var result = _pairing.OnText(text);
+            var pendingRich = TakePendingAppleRich();
+            var rich = result.Rich ?? pendingRich;
+            byte[]? finalRtf = rich?.Rtf;
+            byte[]? finalHtml = rich?.Html;
+            ApplyRemoteText(text, null,
+                (finalRtf is null && finalHtml is null) ? null : (finalRtf, finalHtml));
         });
     }
 
@@ -830,17 +862,86 @@ internal sealed class ClipboardBridge : IDisposable
         _dispatcher.BeginInvoke(() =>
         {
             if (_disposed || !_accept) return;
-            _pendingAppleRtf = rtf;
-            RunLog.Debug($"剪贴板←远端 RTF {rtf.Length} 字节已暂存");
-            // 纯文本如果已经到过，就现在一起落地。
-            if (_pendingRemoteText is { } pending)
+            // 不变量：失焦期间不得写本机剪贴板（避免后台篡改用户正在用的内容）。
+            if (!_hasFocus)
             {
-                _pendingRemoteText = null;
-                _pendingRemoteRich = null;
-                ApplyRemoteText(pending, null, (_pendingAppleRtf, null));
-                _pendingAppleRtf = null;
+                _pendingAppleRich = MergeRich(_pendingAppleRich, rtf: rtf);
+                RunLog.Debug($"剪贴板←远端 RTF {rtf.Length} 字节已暂存（失焦，未落地）");
+                return;
+            }
+            var result = _pairing.OnRich(new Services.RemoteRichPairing.Rich(rtf, null));
+            if (result.LandRichOnly && result.Text is { } text)
+            {
+                // 纯文本已落地：用**同一份**文本补写富格式（不变量 3）。
+                ApplyRemoteText(text, null, (result.Rich?.Rtf, result.Rich?.Html));
+                RunLog.Debug($"剪贴板←远端 RTF {rtf.Length} 字节已补写");
+            }
+            else
+            {
+                // 纯文本还没到：先暂存，等纯文本一起落地（不变量 4）。
+                _pendingAppleRich = MergeRich(_pendingAppleRich, rtf: rtf);
+                RunLog.Debug($"剪贴板←远端 RTF {rtf.Length} 字节已暂存");
             }
         });
+    }
+
+    /// <summary>
+    /// 远端 HTML 到达（#48）：Mac 网页复制声明 public.html，
+    /// 原生已转成 Windows CF_HTML 格式（含版本头与字节偏移）。
+    ///
+    /// <para>不变量（可判定）：写进本机剪贴板的 HTML 必须以 CF_HTML 的
+    /// 版本头开头（<c>Version:</c>）——不合法就拒绝，免得把乱七八糟的字节
+    /// 写进剪贴板（Word/浏览器解析失败会显示为空白）。</para>
+    ///
+    /// <para>暂存与 RTF 同理：HTML 可能先到也可能后到，先到就暂存，
+    /// 等纯文本到达时一起落地（否则纯文本会把富格式冲掉）。</para>
+    /// </summary>
+    private void OnRemoteHtml(byte[] html)
+    {
+        if (_disposed || !_accept) return;
+        if (html.Length == 0) return;
+        /* CF_HTML 的头是 ASCII 的 "Version:" 开头；不是就拒绝。 */
+        if (html.Length < 8 || html[0] != (byte)'V' || html[1] != (byte)'e' ||
+            html[2] != (byte)'r' || html[3] != (byte)'s' || html[4] != (byte)'i' ||
+            html[5] != (byte)'o' || html[6] != (byte)'n' || html[7] != (byte)':')
+        {
+            RunLog.Warn("剪贴板←远端 HTML 头不合法，拒绝写入");
+            return;
+        }
+        _dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed || !_accept) return;
+            if (!_hasFocus)
+            {
+                _pendingAppleRich = MergeRich(_pendingAppleRich, html: html);
+                RunLog.Debug($"剪贴板←远端 HTML {html.Length} 字节已暂存（失焦，未落地）");
+                return;
+            }
+            var result = _pairing.OnRich(new Services.RemoteRichPairing.Rich(null, html));
+            if (result.LandRichOnly && result.Text is { } text)
+            {
+                ApplyRemoteText(text, null, (result.Rich?.Rtf, result.Rich?.Html));
+                RunLog.Debug($"剪贴板←远端 HTML {html.Length} 字节已补写");
+            }
+            else
+            {
+                _pendingAppleRich = MergeRich(_pendingAppleRich, html: html);
+                RunLog.Debug($"剪贴板←远端 HTML {html.Length} 字节已暂存");
+            }
+        });
+    }
+
+    /// <summary>
+    /// 合并两份富格式：同一种格式**先到的优先**（后来的不覆盖）。
+    ///
+    /// 不变量：合并结果里每种格式至多一份；已有值不被后来的覆盖。
+    /// </summary>
+    private static Services.RemoteRichPairing.Rich MergeRich(
+        Services.RemoteRichPairing.Rich? existing, byte[]? rtf = null, byte[]? html = null)
+    {
+        return new Services.RemoteRichPairing.Rich(
+            existing?.Rtf ?? rtf,
+            existing?.Html ?? html);
     }
 
     private void OnRemoteImage(byte[] image)
@@ -1161,6 +1262,7 @@ internal sealed class ClipboardBridge : IDisposable
             // 取消原生图片回调，防止事件循环线程再往已释放的桥上派发。
             _session.SetAppleImageCallback(null);
             _session.SetAppleRtfCallback(null);
+            _session.SetAppleHtmlCallback(null);
         }
         if (_send) _session.ClipboardRequested -= OnRemoteRequest;
         _offer = null;

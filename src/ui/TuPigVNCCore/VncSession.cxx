@@ -1121,6 +1121,16 @@ void VncSession::setAppleRtfHandler(
  *
  * 同步安全：这几个函数不碰 socket，只写成员，不会和事件循环抢 IO。
  * 和 setSharedFlag / setSecurityTypes 的「必须同步」是同一个道理。 */
+
+void VncSession::setAppleHtmlHandler(
+  std::function<void(const uint8_t*, size_t)> fn)
+{
+  /* 与 RTF/图片回调同样的理由：跨线程写 handler 要 enqueue 串行化。 */
+  enqueue([this, fn = std::move(fn)]() {
+    rfb::CConnection::setAppleHtmlHandler(std::move(fn));
+  });
+}
+
 void VncSession::setEncoding(int encoding)
 {
   setPreferredEncoding(encoding);
