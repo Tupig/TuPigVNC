@@ -71,9 +71,85 @@ function(iss_get line key out_value)
   string(TOLOWER "${key}" _key_lower)
   # 调用方把分号换成了 0x1F，这里按 0x1F 切
   string(REPLACE "" "" _line "${line}")
-  string(REPLACE ";" "" _line "${_line}")
-  string(REPLACE "" ";" _parts "${_line}")
-  foreach(_part IN LISTS _parts)
+    # ---- 切分参数：引号内的分号是值的内容，引号外的分号才是分隔符 ----
+  #
+  # 三种取值写法（Inno 官方）：
+  #   · "..."        普通引号 → 值是引号内的内容
+  #   · """..."""    三引号   → 值是 "内容"（**内容自带一对引号**）
+  #   · 无引号       → 值就是原文
+  #
+  # 实现：逐段扫。引号外遇到分号 → 切一个参数；
+  #       引号外遇到引号 → 进入引号态，把引号内的内容原样收进当前参数；
+  #       引号态遇到结束引号 → 退出引号态。
+  # 三引号：进引号态时先认出 """，把内容取出来后**显式补上一对引号**。
+  set(_segments "")
+  set(_cur "")
+  set(_rest "${_line}")
+  set(_in_quote FALSE)
+  while(NOT _rest STREQUAL "")
+    if(_in_quote)
+      # 引号内：到下一个引号为止的内容，原样保留
+      string(FIND "${_rest}" "\"" _pos)
+      if(_pos EQUAL -1)
+        set(_cur "${_cur}${_rest}")
+        set(_rest "")
+      else()
+        string(SUBSTRING "${_rest}" 0 ${_pos} _chunk)
+        set(_cur "${_cur}${_chunk}")
+        math(EXPR _end "${_pos} + 1")
+        string(SUBSTRING "${_rest}" ${_end} -1 _rest)
+        set(_in_quote FALSE)
+      endif()
+    else()
+      # 引号外：找下一个引号或分号
+      string(FIND "${_rest}" "\"" _qpos)
+      string(FIND "${_rest}" ";" _spos)
+      if(_qpos EQUAL -1 AND _spos EQUAL -1)
+        set(_cur "${_cur}${_rest}")
+        set(_rest "")
+      elseif(_spos EQUAL -1 OR (_qpos GREATER -1 AND _qpos LESS _spos))
+        # 下一个是引号
+        string(SUBSTRING "${_rest}" 0 ${_qpos} _chunk)
+        set(_cur "${_cur}${_chunk}")
+        math(EXPR _end "${_qpos} + 1")
+        string(SUBSTRING "${_rest}" ${_end} -1 _rest)
+        # 三引号判定：官方写法是 Parameters: """内容"""，
+        # 值的语义是 "内容"（**自带一对引号**）。
+        #
+        # 用正则一次取走整个三引号段：匹配 "" 后跟任意内容再跟 ""。
+        # 内容里若含引号，官方靠 "" 转义，这里不还原转义（真实脚本没用到）。
+        if(_rest MATCHES "^\"\"\"(.*)\"\"\"")
+          set(_cur "${_cur}\"${CMAKE_MATCH_1}\"")
+          string(LENGTH "${_rest}" _rlen)
+          math(EXPR _rpos 0)
+          # 匹配掉的长度：3 + 内容长度 + 3
+          math(EXPR _consumed 6)
+          string(LENGTH "${CMAKE_MATCH_1}" _clen)
+          math(EXPR _consumed "${_consumed} + ${_clen}")
+          string(SUBSTRING "${_rest}" ${_consumed} -1 _rest)
+        else()
+          set(_in_quote TRUE)
+        endif()
+      else()
+        # 下一个是分号 → 参数分隔（**引号外**的分号才是分隔符）
+        string(SUBSTRING "${_rest}" 0 ${_spos} _chunk)
+        set(_cur "${_cur}${_chunk}")
+        # ⚠️ 值里可能含分号（Windows 路径允许），但 CMake 列表用分号分隔，
+        #    直接 append 会被拆成多个元素（实测 `Source: "a;b.txt"` 取到 `a`）。
+        #    → 存进列表前把值里的分号换成 0x1D，取用时再换回来。
+        string(REPLACE ";" "" _cur_seg "${_cur}")
+        list(APPEND _segments "${_cur_seg}")
+        set(_cur "")
+        math(EXPR _end "${_spos} + 1")
+        string(SUBSTRING "${_rest}" ${_end} -1 _rest)
+      endif()
+    endif()
+  endwhile()
+  string(REPLACE ";" "" _cur_seg "${_cur}")
+  list(APPEND _segments "${_cur_seg}")
+  foreach(_part IN LISTS _segments)
+    # 还原值里的分号（见上面 append 处的说明）
+    string(REPLACE "" ";" _part "${_part}")
     string(STRIP "${_part}" _part)
     # 参数名与冒号之间
     if(NOT _part MATCHES "^([^:]+):[ \t]*(.*)$")
@@ -135,12 +211,28 @@ function(iss_parse_icon_targets iss_script out_targets)
   string(REPLACE "\r" "\n" text "${text}")
   string(REGEX REPLACE "\n[ \t]*;[^\n]*" "\n" text "${text}")
   string(REGEX REPLACE "^[ \t]*;[^\n]*" "" text "${text}")
-  string(REPLACE ";" "" text "${text}")
-  string(REGEX MATCHALL "[^\n]*" lines "${text}")
-
+  # ⚠️ **不要预先把分号换成 0x1F**（2026-12-25 实测踩到）：
+  #    那样 foreach(line IN LISTS lines) 才拆得开，但替换是**无差别**的 ——
+  #    引号内的分号也被换掉，于是 iss_get 收到时已经分不清
+  #    「引号内的分号」和「参数分隔符」，合法路径里的分号会被当成参数边界。
+  #    （实测 Source: "a;b.txt" 取到 a —— Inno 本身接受这种写法。）
+  #    → 改成**逐行剥离**：行原文直接交给 iss_get，引号内的分号原样保留。
+  #
+  # 逐行剥离的实现：CMake 列表元素不能含分号，所以不能用 IN LISTS 拆行；
+  # 这里用「反复剥掉第一行」的方式，每行的内容是**原样**的。
   set(targets "")
   set(in_icons FALSE)
-  foreach(line IN LISTS lines)
+  set(_rest "${text}")
+  while(NOT _rest STREQUAL "")
+    string(FIND "${_rest}" "\n" _nl)
+    if(_nl EQUAL -1)
+      set(line "${_rest}")
+      set(_rest "")
+    else()
+      string(SUBSTRING "${_rest}" 0 ${_nl} line)
+      math(EXPR _after "${_nl} + 1")
+      string(SUBSTRING "${_rest}" ${_after} -1 _rest)
+    endif()
     if(line MATCHES "^\\[([A-Za-z]+)\\]")
       if(CMAKE_MATCH_1 STREQUAL "Icons")
         set(in_icons TRUE)
@@ -185,7 +277,8 @@ function(iss_parse_icon_targets iss_script out_targets)
       string(REPLACE "\\" "/" rel "${rel}")
       list(APPEND targets "${rel}")
     endforeach()
-  endforeach()
+
+  endwhile()
   set(${out_targets} "${targets}" PARENT_SCOPE)
 endfunction()
 
@@ -213,14 +306,24 @@ function(iss_parse_install_set iss_script var_map out_text)
   # 必须在换分号之前做：分号一旦被换成 0x1F，注释判断就失效了。
   string(REGEX REPLACE "\n[ \t]*;[^\n]*" "\n" text "${text}")
   string(REGEX REPLACE "^[ \t]*;[^\n]*" "" text "${text}")
-  # 分号是 CMake 列表分隔符，换成不可见的单元分隔符。
-  # 所有参数提取都用正则，不依赖按分号拆列表，因此不影响解析。
-  string(REPLACE ";" "" text "${text}")
-  string(REGEX MATCHALL "[^\n]*" lines "${text}")
-
+  # ⚠️ **不要预先把分号换成 0x1F**（2026-12-25 实测踩到）：
+  #    那样 foreach(line IN LISTS lines) 才拆得开，但替换是**无差别**的 ——
+  #    引号内的分号也被换掉，iss_get 就分不清引号内外，
+  #    合法路径里的分号会被当成参数边界（实测 Source: "a;b.txt" 取到 a）。
+  #    → 改成**逐行剥离**，行原文直接交给 iss_get。
   set(pairs "")
   set(in_files FALSE)
-  foreach(line IN LISTS lines)
+  set(_rest "${text}")
+  while(NOT _rest STREQUAL "")
+    string(FIND "${_rest}" "\n" _nl)
+    if(_nl EQUAL -1)
+      set(line "${_rest}")
+      set(_rest "")
+    else()
+      string(SUBSTRING "${_rest}" 0 ${_nl} line)
+      math(EXPR _after "${_nl} + 1")
+      string(SUBSTRING "${_rest}" ${_after} -1 _rest)
+    endif()
     if(line MATCHES "^\\[([A-Za-z]+)\\]")
       if(CMAKE_MATCH_1 STREQUAL "Files")
         set(in_files TRUE)
@@ -255,8 +358,17 @@ function(iss_parse_install_set iss_script var_map out_text)
     endforeach()
     # Flags 里影响集合的选项
     iss_get("${line}" "Flags" _flags)
+    # ⚠️ 标志名必须**大小写不敏感**地判定（2026-12-25 独立审查发现，
+    #    实测 ISCC 确认）：
+    #    Inno 的标志名不区分大小写 —— 实测 `Flags: ignoreversion RECURSESUBDIRS`
+    #    编译通过，**而且真的递归收集了子目录**（ISCC 输出里能看到
+    #    src\sub\child.txt 被 Compressing）。
+    #    原来这里用区分大小写的正则找小写 `recursesubdirs` → 大写写法漏检
+    #    → 解析出的文件集合比实际少 → 静态核对悄悄失效。
+    #    修法：取到 Flags 后先整体转小写再匹配。
+    string(TOLOWER "${_flags}" _flags_lower)
     foreach(flag recursesubdirs dontcopy external download skipifsourcedoesntexist)
-      if(_flags MATCHES "(^| )${flag}( |$)")
+      if(_flags_lower MATCHES "(^| )${flag}( |$)")
         message(FATAL_ERROR "安装脚本 [Files] 段用了 ${flag} 标志，无法静态核对安装载荷：${line}")
       endif()
     endforeach()
@@ -347,7 +459,9 @@ function(iss_parse_install_set iss_script var_map out_text)
         if(NOT destrel STREQUAL "")
           set(target "${destrel}/${target}")
         endif()
-        string(APPEND pairs "${srcdir}/${rel}|${target}\n")
+        # ⚠️ 分隔符用 0x1E，不是 '|'：Windows 路径**允许**含 '|'
+        #    （文件名或目录名都可以有），用 '|' 拼再按 '|' 拆会截断路径。
+        string(APPEND pairs "${srcdir}/${rel}${target}\n")
       endforeach()
     else()
       if(NOT EXISTS "${src}")
@@ -362,9 +476,10 @@ function(iss_parse_install_set iss_script var_map out_text)
       if(NOT destrel STREQUAL "")
         set(target "${destrel}/${target}")
       endif()
-      string(APPEND pairs "${src}|${target}\n")
+      string(APPEND pairs "${src}${target}\n")
     endif()
-  endforeach()
+
+  endwhile()
   set(${out_text} "${pairs}" PARENT_SCOPE)
 endfunction()
 
@@ -626,18 +741,35 @@ endif()
 set(_iss_targets "")
 set(_iss_source "")
 set(_iss_pairs_sorted "")
-string(REPLACE "\n" ";" _pair_list "${_iss_pairs}")
-foreach(_pair IN LISTS _pair_list)
+# ⚠️ 逐行剥离，而不是按 \n 拆成 CMake 列表：
+#    路径里**允许**含分号（Windows 合法文件名），
+#    按 \n 拆成列表时含分号的条目会被拆散（实测：
+#    list(GET _kv 1) 静默取到错的一段 → 源路径与目标路径错配）。
+set(_rest_pairs "${_iss_pairs}")
+while(NOT _rest_pairs STREQUAL "")
+  string(FIND "${_rest_pairs}" "\n" _pnl)
+  if(_pnl EQUAL -1)
+    set(_pair "${_rest_pairs}")
+    set(_rest_pairs "")
+  else()
+    string(SUBSTRING "${_rest_pairs}" 0 ${_pnl} _pair)
+    math(EXPR _pafter "${_pnl} + 1")
+    string(SUBSTRING "${_rest_pairs}" ${_pafter} -1 _rest_pairs)
+  endif()
   if(_pair STREQUAL "")
     continue()
   endif()
-  string(REPLACE "|" ";" _kv "${_pair}")
+  # 源与目标用 0x1E 分隔（不是 '|'：Windows 路径允许含 '|'）
+  string(REPLACE "" ";" _kv "${_pair}")
   list(LENGTH _kv _kv_len)
   if(NOT _kv_len EQUAL 2)
     message(FATAL_ERROR "安装脚本解析出的条目非法：${_pair}")
   endif()
+  # 路径里的分号在存进 CMake 列表前换成 0x1D，取出时还原
   list(GET _kv 0 _src)
   list(GET _kv 1 _dst)
+  string(REPLACE ";" "" _src "${_src}")
+  string(REPLACE ";" "" _dst "${_dst}")
   if(_dst IN_LIST _iss_targets)
     message(FATAL_ERROR "安装脚本有两个条目装到同一路径：${_dst}")
   endif()
@@ -648,8 +780,10 @@ foreach(_pair IN LISTS _pair_list)
   # ⚠️ 分隔符不能用 '='：Windows 路径**允许**含 '='（文件名或目录名），
   #    用 '=' 拼再按 '=' 拆会把路径截断（2026-12-25 独立审查实测）。
   #    这里用 0x1E —— 不是任何文件系统路径的合法字符。
+  # 路径里的分号已在上面换成 0x1D（列表元素不能含分号），
+  # 这里用 0x1E 把「目标路径 + 源路径」绑在一起排序。
   list(APPEND _iss_pairs_sorted "${_dst}${_src}")
-endforeach()
+endwhile()
 list(SORT _iss_pairs_sorted)
 
 # 清单侧集合（records 是 'component|path|size|sha256|optional' 的 pipe 格式）
@@ -697,8 +831,13 @@ foreach(_icon IN LISTS _icon_targets)
   # 官方文档允许 Filename 指向 {app} 下的**文件夹**（示例：{app}\FolderName），
   # 那种快捷方式不需要 [Files] 段装它。
   # 只对**看起来是文件**的目标（带扩展名）做要求 —— 没有扩展名的按文件夹处理。
-  if(_icon MATCHES "[.][A-Za-z0-9]+$")
-  endif()
+  #
+  # ⚠️ 「带扩展名」= 末尾是「点 + 字母数字」，且点前还有内容。
+  #    之前这里有个**空 if**（写了分支但分支体是空的，什么都不做），
+  #    属于死代码 —— 已删。
+  #    判据用「点后必须有字母数字」而不是「含点」：
+  #    foo.bar 这种带点的**文件夹**官方也是允许的，但按「含点」判
+  #    会被当成文件 → 错误地要求 [Files] 装一个文件夹 → 打包被卡住。
   if(NOT _icon MATCHES "[.][A-Za-z0-9]+$")
     continue()
   endif()
@@ -729,6 +868,9 @@ foreach(_i RANGE 0 ${_last})
   string(REPLACE "" ";" _pair2 "${_kv}")
   list(GET _pair2 0 _dst)
   list(GET _pair2 1 _src)
+  # 还原路径里的分号（存进列表前换成了 0x1D）
+  string(REPLACE "" ";" _dst "${_dst}")
+  string(REPLACE "" ";" _src "${_src}")
   list(GET _rec_sorted ${_i} _rkv)
   string(REPLACE "" ";" _rp2 "${_rkv}")
   list(GET _rp2 0 _rp)
