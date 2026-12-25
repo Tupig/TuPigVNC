@@ -1258,7 +1258,14 @@ public partial class SessionWindow : Window
             ? _buttons
             : (ushort)((_buttons & ~0x5) | _middle.EmulatedMask);
         ushort wheel = e.Delta > 0 ? (ushort)8 : (ushort)16;
-        for (int i = 0; i < Math.Max(1, Math.Abs(e.Delta) / 120); i++)
+        // 诊断：记录滚轮事件的原始 Delta 与算出的格数。
+        // 目的：确认「滚轮幅度与实际不符」是 Delta 不是 120 的倍数
+        // （Windows 的「每次滚动多少行」设置会让它变成 30/60 等），
+        // 导致 Math.Abs(e.Delta)/120 整数除法截断、每一小格都发一整格。
+        int notches = Math.Max(1, Math.Abs(e.Delta) / 120);
+        RunLog.Debug($"[滚轮] Delta={e.Delta} 方向={(e.Delta > 0 ? "上" : "下")} "
+                     + $"格数={notches} 原始除法={Math.Abs(e.Delta) / 120}");
+        for (int i = 0; i < notches; i++)
         {
             // 必须走 SendPointerAndRecord，不能用 _session.SendPointer
             // 直调——那样录制收不到滚轮，回放里「滚动网页」的画面
