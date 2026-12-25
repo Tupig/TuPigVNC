@@ -945,6 +945,26 @@ void CConnection::applePasteboard(const uint8_t* raw, int rawLen)
 
   const std::vector<uint8_t> data(raw, raw + rawLen);
 
+  /* 诊断（#48）：把正文包里实际存在的 flavour 名逐个记下来。
+     目的：网页复制的包（58 KB）里 promises 声明了 public.rtf 与 public.html，
+     但正文包里提不到它们——需要看清包里到底有哪些 flavour、名字叫什么、
+     解析在哪一步断掉。
+
+     不变量：本诊断**只读**——遍历 flavour 包、只记名字，不改数据、
+     不发任何消息。 */
+  {
+    std::vector<std::string> names;
+    applePasteboard::listFlavourNames(data, &names, nullptr);
+    std::string joined;
+    for (size_t i = 0; i < names.size(); i++) {
+      if (i) joined += ", ";
+      joined += names[i];
+    }
+    vlog.info(_("Apple Pasteboard：正文包的 flavour：%s（包长 %d 字节）"),
+              joined.empty() ? "(解析中断，无 flavour)" : joined.c_str(),
+              (int)data.size());
+  }
+
   /* 文本路径（不变量 I4 回环防护：口径两端都是「提取出来的 UTF-8 文本」）。 */
   std::string text;
   if (applePasteboard::extractUtf8Text(data, &text)) {
