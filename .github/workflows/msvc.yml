@@ -960,15 +960,25 @@ jobs:
           }
           if ($apiExit -eq 0 -and $json) {
             $release = $json | ConvertFrom-Json
-          } elseif ($errText -match '404' -or $errText -match 'Not Found') {
-            Write-Host '该版本还没有发布页，所有附件都是新上传'
-            exit 0
           } else {
+            # ⚠️ 判定「发布页不存在」必须看 **HTTP 状态码**，不能松散地
+            #    在错误文本里找 "404" / "Not Found"（2026-12-25 独立审查发现，
+            #    我方复核后收紧）：
+            #    · gh 的错误行格式固定是 `gh: <message> (HTTP <code>)`，
+            #      所以从里面提状态码是精确的；
+            #    · GitHub 的错误响应体是 JSON（{"message":...,"status":"404"}），
+            #      403/401 的 message 是 "Bad credentials"、status 是 "401"，
+            #      **不含** "404"（实测 curl 确认）—— 但那是 GitHub 当前的
+            #      文案；文案一改，宽松匹配就会误判。
+            #    宽松匹配的后果很严重：误判成「没有发布页」→ 放行 →
+            #    下一步 overwrite_files 会无声覆盖已有附件。
+            #    提不出状态码 → 当作「查不到」→ 停下报错（宁可停下）。
+            $statusMatch = [regex]::Match($errText, '\(HTTP (\d{3})\)')
+            if($statusMatch.Success -and $statusMatch.Groups[1].Value -eq '404') {
+              Write-Host '该版本还没有发布页，所有附件都是新上传'
+              exit 0
+            }
             throw "查询该版本的发布页失败（gh 退出码 $apiExit）。不能当成『发布页不存在』—— 否则下面的 overwrite_files 会无声覆盖已有附件。原始错误：$errText"
-          }
-          $existing = @{}
-          foreach ($asset in $release.assets) {
-            $existing[$asset.name] = $asset
           }
           $mismatch = @()
           foreach ($name in @('TuPigVNC_x64.exe', 'TuPigVNC_x64.exe.sha256')) {
@@ -976,16 +986,25 @@ jobs:
             if (-not (Test-Path -LiteralPath $local -PathType Leaf)) {
               throw "候选目录缺少 $name"
             }
-            if (-not $existing.ContainsKey($name)) { continue }
-            $localHash = (Get-FileHash -LiteralPath $local -Algorithm SHA256).Hash.ToLowerInvariant()
-            # ⚠️ --pattern 是 glob，可能命中多个附件（`TuPigVNC_x64.exe` 与
-            #    `TuPigVNC_x64.exe.sha256` 互为前缀）。gh 的 -O 文档只说
-            #    「写单个资产」，多命中时的行为未定义 → 先用 API 拿到的
-            #    附件名**精确匹配**一遍，确认只命中一个再下载。
-            $matched = @($release.assets | Where-Object { $_.name -eq $name })
+            # ⚠️ 附件名必须**区分大小写**地精确匹配（2026-12-25 独立审查发现，
+            #    我方复核确认）：
+            #    PowerShell 的哈希表 ContainsKey 和 `-eq` 都**不区分大小写**
+            #    （实测：ContainsKey('tupigvnc_x64.exe') 对键 'TuPigVNC_x64.exe'
+            #    返回 True），而 gh 的 --pattern 是 glob，**区分大小写**。
+            #    → 两边口径不一致：本地认为附件已存在，gh 却下不下来 → 卡死发版。
+            #    判据统一成「区分大小写」：.NET 的 String.Equals 带 Ordinal 比较。
+            #
+            # 同时这一条也解决了「--pattern 是 glob，可能命中多个附件」的问题：
+            # 先用 API 拿到的附件名精确匹配一遍，确认只命中一个再下载
+            #（`TuPigVNC_x64.exe` 与 `TuPigVNC_x64.exe.sha256` 互为前缀）。
+            $matched = @($release.assets | Where-Object {
+              [string]::Equals($_.name, $name, [StringComparison]::Ordinal)
+            })
+            if ($matched.Count -eq 0) { continue }
             if ($matched.Count -ne 1) {
               throw "附件名 '$name' 在该版本下匹配到 $($matched.Count) 个，无法确定下载哪个 —— 停下"
             }
+            $localHash = (Get-FileHash -LiteralPath $local -Algorithm SHA256).Hash.ToLowerInvariant()
             # 下载远端附件并算哈希：只看大小不够（不同内容可能同大小）。
             #
             # ⚠️ 必须用 `gh release download --output` 写文件，**不能**用
@@ -1005,7 +1024,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "下载已有附件 $name 失败" }
             if (-not (Test-Path -LiteralPath $tmp -PathType Leaf)) { throw "下载已有附件 $name 后文件不存在" }
             # 下载到的字节数必须与 API 报告的一致 —— 防止传输被截断/转换
-            $remoteSize = [long]$existing[$name].size
+            $remoteSize = [long]$matched[0].size
             $actualSize = (Get-Item -LiteralPath $tmp).Length
             if ($actualSize -ne $remoteSize) {
               Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
