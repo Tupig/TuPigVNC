@@ -756,6 +756,10 @@ bool VncSession::enqueue(std::function<void()> fn)
        无限堆积。设上限，满了直接丢弃——积压到这个程度数据已经没意义，
        继续攒只会把内存吃光。 */
     if (queue_.size() >= kMaxQueuedEvents) {
+      /* 丢弃必须有计数（#79）：静默丢弃会让「滚轮滚两圈只动一点」
+         这类问题查不出原因——发送方以为发出去了，其实被扔在门口。
+         计数只记不打印，诊断时统一输出。 */
+      droppedQueuedEvents_.fetch_add(1, std::memory_order_relaxed);
       return false;
     }
     queue_.push_back(std::move(fn));
@@ -1720,6 +1724,9 @@ VncSession::Stats VncSession::copyStats() const
      事件循环线程写、这里读——用 relaxed 快照足够（不需要与其它字段
      保持同一时刻的原子一致）。 */
   stats.filePasteCapability = static_cast<unsigned>(getFilePasteCapability());
+  /* #79：因队列满被丢弃的操作数。发版前的「滚轮滚两圈只动一点」查不出
+     原因，就是因为这里原来**静默丢弃**——发送方以为发出去了。 */
+  stats.droppedQueuedEvents = droppedQueuedEvents_.load(std::memory_order_relaxed);
   FrameRequestSamples frameSnapshot;
   {
     std::lock_guard<std::mutex> lock(frameSamplesMutex_);

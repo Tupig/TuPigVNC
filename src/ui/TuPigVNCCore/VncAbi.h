@@ -287,6 +287,13 @@ VNC_API void vnc_get_extended_stats(VncSession* s, unsigned* rttMs,
 VNC_API void vnc_get_file_paste_capability(VncSession* s,
                                            unsigned* capability);
 
+/* #79：因事件队列满而被丢弃的操作数（诊断用）。
+   队列上限 1000，满了直接丢弃——发送方以为发出去了，其实被扔在门口。
+   没有这个计数就无法区分「客户端丢了」与「对端响应幅度小」。
+   旧核心没有这个符号时，C# 侧须有 EntryPointNotFoundException 兜底。 */
+VNC_API void vnc_get_dropped_queued_events(VncSession* s,
+                                        unsigned* dropped);
+
 VNC_API void vnc_get_clipboard_reception(VncSession* s,
                                          unsigned* serverCutTextCount,
                                          unsigned* notifyCount,

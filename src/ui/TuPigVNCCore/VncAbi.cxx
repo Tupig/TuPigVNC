@@ -644,6 +644,19 @@ VNC_API void vnc_get_file_paste_capability(VncSession* s,
   }
 }
 
+/* #79：因事件队列满而被丢弃的操作数（诊断用）。 */
+VNC_API void vnc_get_dropped_queued_events(VncSession* s,
+                                        unsigned* dropped)
+{
+  try {
+    if (s == nullptr)
+      return;
+    const VncSession::Stats stats = s->copyStats();
+    if (dropped != nullptr) *dropped = stats.droppedQueuedEvents;
+  } catch (...) {
+  }
+}
+
 VNC_API void vnc_get_frame_timing(VncSession* s, unsigned long long* decodeUs,
                                   unsigned long long* copyUs,
                                   unsigned long long* frameUs,

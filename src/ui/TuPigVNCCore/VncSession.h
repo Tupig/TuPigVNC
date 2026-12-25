@@ -210,6 +210,12 @@ public:
     unsigned frameRequestSampleCount;
     unsigned frameRequestUnavailableContinuous;
 
+    /* #79：因事件队列满而被丢弃的操作数（追加在末尾，ABI 按位置读）。
+       队列上限 1000；满了直接丢弃且**不报错**——发送方以为发出去了，
+       其实被扔在门口。没有这个计数就无法区分「客户端丢了」与
+       「对端响应幅度小」。 */
+    unsigned droppedQueuedEvents;
+
     /* 活 12 分段打点（累计微秒，追加在末尾）。只用于定位，UI 暂不显示。
 
        ⚠️ **口径经过源码逐行核查，比直觉更弱，别当成互斥分段**：
@@ -435,6 +441,8 @@ private:
 
   /* 网络统计。只在事件循环线程上写，任意线程可读。 */
   std::atomic<unsigned> statUpdates_{0};
+  /* #79：因事件队列满而被丢弃的操作数（诊断用，只增不减）。 */
+  std::atomic<unsigned> droppedQueuedEvents_{0};
   std::atomic<unsigned> statPixels_{0};
   /* 累计收到字节数。必须在事件循环线程里累加：
      跨线程读 FdInStream::pos() 是数据竞态，而且 unsigned 会在大流量下回绕。 */

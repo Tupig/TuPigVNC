@@ -864,6 +864,10 @@ public partial class SessionWindow : Window
                 $"Core.CompletedFramesTotal[{coreFrames}] " +
                 // #65：指针节流口径（因果清晰：发出去了就是发出去了）。
                 $"Pointer.SentMovesTotal[{_pointer.SentMoves}] " +
+                // #79：因事件队列满而被丢弃的操作数。滚轮滚两圈只动一点，
+                // 排查时必须先看这个数——不为 0 就说明是**客户端**丢的，
+                // 不是对端响应幅度小。
+                $"Session.DroppedQueuedEvents[{_session.GetDroppedQueuedEvents()}] " +
                 $"Pointer.SentButtonChangesTotal[{_pointer.SentButtonChanges}] " +
                 $"Pointer.MergedDropsTotal[{_pointer.MergedDrops}] " +
                 // 定时器**真实触发周期**（#65，2026-12-24 修正）：

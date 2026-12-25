@@ -407,6 +407,15 @@ internal static class VncInterop
     public static extern void vnc_get_file_paste_capability(IntPtr s,
         out uint capability);
 
+    /// <summary>
+    /// 因事件队列满而被丢弃的操作数（#79）。队列上限 1000，满了直接丢弃——
+    /// 发送方以为发出去了，其实被扔在门口。没有这个计数就无法区分
+    /// 「客户端丢了」与「对端响应幅度小」。
+    /// </summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_get_dropped_queued_events(IntPtr s,
+        out uint dropped);
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_get_frame_timing(IntPtr s,
         out ulong decodeUs, out ulong copyUs, out ulong frameUs, out ulong completedFrames);
@@ -1097,6 +1106,27 @@ internal sealed class VncSession : IDisposable
             }
             catch (EntryPointNotFoundException) { return FilePasteCapability.Unknown; }
             catch (DllNotFoundException) { return FilePasteCapability.Unknown; }
+        }
+        finally { Unpin(); }
+    }
+
+    /// <summary>
+    /// 因事件队列满而被丢弃的操作数（#79，诊断用）。
+    /// 旧核心没有这个导出时返回 0（不影响功能，只是没有这个诊断）。
+    /// </summary>
+    public uint GetDroppedQueuedEvents()
+    {
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return 0;
+        try
+        {
+            try
+            {
+                VncInterop.vnc_get_dropped_queued_events(handle, out uint dropped);
+                return dropped;
+            }
+            catch (EntryPointNotFoundException) { return 0; }
+            catch (DllNotFoundException) { return 0; }
         }
         finally { Unpin(); }
     }
