@@ -234,7 +234,13 @@ function(iss_parse_icon_targets iss_script out_targets)
       string(SUBSTRING "${_rest}" ${_after} -1 _rest)
     endif()
     if(line MATCHES "^\\[([A-Za-z]+)\\]")
-      if(CMAKE_MATCH_1 STREQUAL "Icons")
+      # ⚠️ 段名大小写不敏感（Inno 官方语义，实测确认）：
+      #    ISCC 接受小写的 [files] / [icons] / [dirs] 并照常安装
+      #    （实测：Source: "src/*" 在 [files] 段里编译通过、文件照装）。
+      #    解析器只认大写的话，会**漏掉整个段** → 算出的安装集合偏小 →
+      #    静态核对给出错误的「一致」结论。
+      string(TOLOWER "${CMAKE_MATCH_1}" _seg_lower)
+      if(_seg_lower STREQUAL "icons")
         set(in_icons TRUE)
       else()
         set(in_icons FALSE)
@@ -293,6 +299,75 @@ endfunction()
 #   · DestName 可改安装后的文件名。
 # 任何无法静态判定文件集合的写法（条件安装、递归子目录、外部文件、
 # 跳过不存在的源、带路径的排除模式）一律报错停下，不放行没核对过的脚本。
+# 解析 .iss 的 [Dirs] 段，取出所有位于 {app} 下的目录名。
+#
+# 【为什么需要它】方向 C 要判断「快捷方式指向的是文件还是文件夹」，
+# 不能只靠「有没有扩展名」猜 —— 那会同时造成漏检和误拦：
+#   · {app}\bin\Missing（无扩展名的**文件**）→ 被当成文件夹跳过 → 漏检；
+#   · {app}\folder.name（带点的**文件夹**）  → 被当成文件 → 误拦。
+# 而 Inno 的文件夹是由 [Dirs] 段创建的（不是 [Files]），
+# 所以判据应该是「这个路径在 [Dirs] 段里吗」。
+#
+# {sys} / {userappdata} 等非 {app} 下的目录不参与核对（不归 [Files]/[Dirs] 管）。
+function(iss_parse_dirs iss_script out_dirs)
+  file(READ "${iss_script}" text)
+  string(REPLACE "\r\n" "\n" text "${text}")
+  string(REPLACE "\r" "\n" text "${text}")
+  string(REGEX REPLACE "\n[ \t]*;[^\n]*" "\n" text "${text}")
+  string(REGEX REPLACE "^[ \t]*;[^\n]*" "" text "${text}")
+
+  set(dirs "")
+  set(in_dirs FALSE)
+  set(_rest "${text}")
+  while(NOT _rest STREQUAL "")
+    string(FIND "${_rest}" "\n" _nl)
+    if(_nl EQUAL -1)
+      set(line "${_rest}")
+      set(_rest "")
+    else()
+      string(SUBSTRING "${_rest}" 0 ${_nl} line)
+      math(EXPR _af "${_nl} + 1")
+      string(SUBSTRING "${_rest}" ${_af} -1 _rest)
+    endif()
+    if(line MATCHES "^\\[([A-Za-z]+)\\]")
+      # ⚠️ 段名大小写不敏感（Inno 官方语义，实测确认）：
+      #    ISCC 接受小写的 [files] / [icons] / [dirs] 并照常安装
+      #    （实测：Source: "src/*" 在 [files] 段里编译通过、文件照装）。
+      #    解析器只认大写的话，会**漏掉整个段** → 算出的安装集合偏小 →
+      #    静态核对给出错误的「一致」结论。
+      string(TOLOWER "${CMAKE_MATCH_1}" _seg_lower)
+      if(_seg_lower STREQUAL "dirs")
+        set(in_dirs TRUE)
+      else()
+        set(in_dirs FALSE)
+      endif()
+      continue()
+    endif()
+    if(NOT in_dirs)
+      continue()
+    endif()
+    string(STRIP "${line}" line)
+    if(line STREQUAL "" OR line MATCHES "^;")
+      continue()
+    endif()
+    if(NOT line MATCHES "^Name:[ \t]*")
+      message(FATAL_ERROR "安装脚本 [Dirs] 段有无法解析的行：${line}")
+    endif()
+    iss_get("${line}" "Name" dname)
+    if(dname STREQUAL "")
+      message(FATAL_ERROR "安装脚本 [Dirs] 段的 Name 行缺少 Name：${line}")
+    endif()
+    if(NOT dname MATCHES "^[{]app[}]")
+      continue()
+    endif()
+    string(REGEX REPLACE "^[{]app[}]" "" rel "${dname}")
+    string(REGEX REPLACE "^[/\\]" "" rel "${rel}")
+    string(REPLACE "\\" "/" rel "${rel}")
+    list(APPEND dirs "${rel}")
+  endwhile()
+  set(${out_dirs} "${dirs}" PARENT_SCOPE)
+endfunction()
+
 function(iss_parse_install_set iss_script var_map out_text)
   if(NOT EXISTS "${iss_script}")
     message(FATAL_ERROR "找不到安装脚本：${iss_script}")
@@ -325,7 +400,13 @@ function(iss_parse_install_set iss_script var_map out_text)
       string(SUBSTRING "${_rest}" ${_after} -1 _rest)
     endif()
     if(line MATCHES "^\\[([A-Za-z]+)\\]")
-      if(CMAKE_MATCH_1 STREQUAL "Files")
+      # ⚠️ 段名大小写不敏感（Inno 官方语义，实测确认）：
+      #    ISCC 接受小写的 [files] / [icons] / [dirs] 并照常安装
+      #    （实测：Source: "src/*" 在 [files] 段里编译通过、文件照装）。
+      #    解析器只认大写的话，会**漏掉整个段** → 算出的安装集合偏小 →
+      #    静态核对给出错误的「一致」结论。
+      string(TOLOWER "${CMAKE_MATCH_1}" _seg_lower)
+      if(_seg_lower STREQUAL "files")
         set(in_files TRUE)
       else()
         set(in_files FALSE)
@@ -782,7 +863,11 @@ while(NOT _rest_pairs STREQUAL "")
   #    这里用 0x1E —— 不是任何文件系统路径的合法字符。
   # 路径里的分号已在上面换成 0x1D（列表元素不能含分号），
   # 这里用 0x1E 把「目标路径 + 源路径」绑在一起排序。
-  list(APPEND _iss_pairs_sorted "${_dst}${_src}")
+  # ⚠️ 排序键必须**转小写**再排：Windows 文件系统大小写不敏感，
+  #    {app}\BIN 与 {app}\bin 是同一个目录，但字面排序会让 BIN 排在 bin 之前，
+  #    两边排序结果错位 → 「安装载荷与清单记录错位」误报。
+  string(TOLOWER "${_dst}" _dst_sort)
+  list(APPEND _iss_pairs_sorted "${_dst_sort}${_src}")
 endwhile()
 list(SORT _iss_pairs_sorted)
 
@@ -805,15 +890,36 @@ endforeach()
 list(SORT _manifest_paths)
 
 # 方向 A：脚本会装的每个文件，清单里必须登记
-foreach(_dst IN LISTS _iss_targets)
-  if(NOT _dst IN_LIST _manifest_paths)
+#
+# ⚠️ 比较必须**大小写不敏感**：Windows 文件系统默认大小写不敏感，
+#    {app}\BIN 和 {app}\bin 是**同一个目录** —— 但 Inno 的 DestDir 是字面路径，
+#    装出来的文件路径就带着那个大小写，字面比较会误报 272 条
+#    （2026-12-25 独立审查发现，实测确认）。
+#    → 两侧都转小写再比。
+set(_iss_targets_ci "")
+foreach(_t IN LISTS _iss_targets)
+  string(TOLOWER "${_t}" _tci)
+  list(APPEND _iss_targets_ci "${_tci}")
+endforeach()
+set(_manifest_paths_ci "")
+foreach(_p IN LISTS _manifest_paths)
+  string(TOLOWER "${_p}" _pci)
+  list(APPEND _manifest_paths_ci "${_pci}")
+endforeach()
+set(_manifest_required_ci "")
+foreach(_p IN LISTS _manifest_required)
+  string(TOLOWER "${_p}" _pci)
+  list(APPEND _manifest_required_ci "${_pci}")
+endforeach()
+foreach(_dst IN LISTS _iss_targets_ci)
+  if(NOT _dst IN_LIST _manifest_paths_ci)
     message(FATAL_ERROR "安装脚本与载荷清单不一致：脚本会安装 ${_dst}，但清单里没有登记 —— CI 的安装目录校验会把它误判成多余文件")
   endif()
 endforeach()
 
 # 方向 B：清单里的必装项，脚本必须真的会装
-foreach(_p IN LISTS _manifest_required)
-  if(NOT _p IN_LIST _iss_targets)
+foreach(_p IN LISTS _manifest_required_ci)
+  if(NOT _p IN_LIST _iss_targets_ci)
     message(FATAL_ERROR "安装脚本与载荷清单不一致：${_p} 在清单里是必装项，但安装脚本不会安装它 —— 会装不上")
   endif()
 endforeach()
@@ -827,23 +933,33 @@ endforeach()
 #   （注：把 vncconfig.exe 从 [Files] 删掉这种，方向 B 就能拦住 ——
 #   实测确认过。别把两条检查的覆盖范围写混。）
 iss_parse_icon_targets("${ISS_SCRIPT}" _icon_targets)
+# [Dirs] 段创建的目录 —— 官方允许快捷方式指向文件夹（示例 {app}\FolderName），
+# 那种不需要 [Files] 段装。
+iss_parse_dirs("${ISS_SCRIPT}" _dir_targets)
+# 比较用的集合统一转小写：Windows 文件系统**大小写不敏感**，
+# {app}\BIN 和 {app}\bin 是同一个目录，字面比较会误报。
+set(_dir_targets_lower "")
+foreach(_d IN LISTS _dir_targets)
+  string(TOLOWER "${_d}" _dl)
+  list(APPEND _dir_targets_lower "${_dl}")
+endforeach()
 foreach(_icon IN LISTS _icon_targets)
-  # 官方文档允许 Filename 指向 {app} 下的**文件夹**（示例：{app}\FolderName），
-  # 那种快捷方式不需要 [Files] 段装它。
-  # 只对**看起来是文件**的目标（带扩展名）做要求 —— 没有扩展名的按文件夹处理。
+  string(TOLOWER "${_icon}" _icon_lower)
+  # 判据：**看这个路径在不在 [Files] 或 [Dirs] 里**，而不是靠扩展名猜。
   #
-  # ⚠️ 「带扩展名」= 末尾是「点 + 字母数字」，且点前还有内容。
-  #    之前这里有个**空 if**（写了分支但分支体是空的，什么都不做），
-  #    属于死代码 —— 已删。
-  #    判据用「点后必须有字母数字」而不是「含点」：
-  #    foo.bar 这种带点的**文件夹**官方也是允许的，但按「含点」判
-  #    会被当成文件 → 错误地要求 [Files] 装一个文件夹 → 打包被卡住。
-  if(NOT _icon MATCHES "[.][A-Za-z0-9]+$")
+  # ⚠️ 靠扩展名猜会同时造成两个方向的错（2026-12-25 独立审查发现，实测确认）：
+  #   · {app}\bin\Missing（无扩展名的**文件**）→ 被当文件夹跳过 → **漏检**
+  #     （快捷方式指向不存在的文件，没人拦）；
+  #   · {app}\folder.name（带点的**文件夹**）→ 被当文件 → **误拦**
+  #     （官方允许指向文件夹，这会卡住合法的安装脚本）。
+  # Inno 的文件夹由 [Dirs] 段创建，所以问「[Dirs] 段里有没有它」才准。
+  if(_icon_lower IN_LIST _dir_targets_lower)
     continue()
   endif()
-  if(NOT _icon IN_LIST _iss_targets)
-    message(FATAL_ERROR "安装脚本不一致：开始菜单入口指向 ${_icon}，但 [Files] 段不会安装它 —— 快捷方式会指向不存在的文件")
+  if(_icon_lower IN_LIST _iss_targets_ci)
+    continue()
   endif()
+  message(FATAL_ERROR "安装脚本不一致：开始菜单入口指向 ${_icon}，但 [Files] 段不会安装它、[Dirs] 段也不会创建它 —— 快捷方式会指向不存在的文件")
 endforeach()
 
 # 内容核对：清单记的大小/哈希，必须与脚本真正会拷的那个源文件一致。
@@ -859,7 +975,8 @@ set(_rec_sorted "")
 foreach(_rec IN LISTS records)
   string(REPLACE "|" ";" _f "${_rec}")
   list(GET _f 1 _p)
-  list(APPEND _rec_sorted "${_p}${_rec}")
+  string(TOLOWER "${_p}" _p_sort)
+  list(APPEND _rec_sorted "${_p_sort}${_rec}")
 endforeach()
 list(SORT _rec_sorted)
 math(EXPR _last "${_tgt_count} - 1")
@@ -871,10 +988,16 @@ foreach(_i RANGE 0 ${_last})
   # 还原路径里的分号（存进列表前换成了 0x1D）
   string(REPLACE "" ";" _dst "${_dst}")
   string(REPLACE "" ";" _src "${_src}")
+  # 还原路径里的分号（存进列表前换成了 0x1D）
+  string(REPLACE "" ";" _dst "${_dst}")
+  string(REPLACE "" ";" _src "${_src}")
   list(GET _rec_sorted ${_i} _rkv)
   string(REPLACE "" ";" _rp2 "${_rkv}")
   list(GET _rp2 0 _rp)
-  if(NOT _rp STREQUAL "${_dst}")
+  # 比较必须**大小写不敏感**（Windows 语义，见上面的排序键说明）
+  string(TOLOWER "${_rp}" _rp_lower)
+  string(TOLOWER "${_dst}" _dst_lower)
+  if(NOT _rp_lower STREQUAL "${_dst_lower}")
     message(FATAL_ERROR "安装载荷与清单记录错位：清单 ${_rp}，脚本 ${_dst}")
   endif()
   list(GET _rp2 1 _rec)
