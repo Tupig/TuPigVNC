@@ -169,12 +169,21 @@
               <Setter TargetName="Root" Property="Background" Value="{StaticResource AccentHoverBrush}"/>
               <!-- 方案 A-5：hover 过渡 150ms（消灭瞬切反模式）。
                    静态值用 Setter；过渡用 EnterActions 动画，退出瞬时复位
-                   （ExitActions 不加动画：鼠标移开后立即恢复更干脆）。 -->
+                   （ExitActions 不加动画：鼠标移开后立即恢复更干脆）。
+                   ⚠️ 两条硬性要求（运行时炸过，别改回去）：
+                   1) ColorAnimation 必须包在 <Storyboard> 里——
+                      BeginStoryboard.Storyboard 属性的类型就是 Storyboard，
+                      ColorAnimation 不是它的子类，直接放进去是
+                      XamlParseException（2026-12-28 CI 冒烟与本机各炸一次）；
+                   2) To 用十六进制字面量（与 AccentHoverColor #FFE4EDF4 一致），
+                      改色时两处同步改。 -->
               <Trigger.EnterActions>
                 <BeginStoryboard>
-                  <ColorAnimation Storyboard.TargetName="Root"
-                                  Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)"
-                                  To="{StaticResource AccentHoverColor}" Duration="0:0:0.15"/>
+                  <Storyboard>
+                    <ColorAnimation Storyboard.TargetName="Root"
+                                    Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)"
+                                    To="#FFE4EDF4" Duration="0:0:0.15"/>
+                  </Storyboard>
                 </BeginStoryboard>
               </Trigger.EnterActions>
             </Trigger>
