@@ -48,6 +48,9 @@ public partial class SessionWindow : Window
     private readonly ClipboardBridge _clipboard;
     private readonly MiddleButtonEmulator? _middle;
     private readonly PointerThrottle _pointer;
+    /// <summary>滚轮幅度放大器：对端（尤其 macOS 屏幕共享）对一格的响应
+    /// 幅度小于本地，客户端按乘数+加速放大。见 WheelAmplifier 不变量。</summary>
+    private readonly WheelAmplifier _wheelAmp;
     private readonly KeyboardGrabber? _grabber;
     private ForegroundRawKeyboard? _rawKeyboard;
     private bool _rawNoticeShown;
@@ -174,9 +177,11 @@ public partial class SessionWindow : Window
         ShortcutHandler.Modifier shortcutModifiers = ShortcutHandler.Modifier.None,
         IReadOnlyCollection<int>? selectedMonitors = null, bool remoteResize = false,
         int pointerEventInterval = 17, bool foregroundRawInput = false,
-        bool macShortcuts = false)
+        bool macShortcuts = false, int wheelMultiplier = 3)
     {
         InitializeComponent();
+        // 滚轮乘数：0/负数/超界由 WheelAmplifier 钳回 3（放大变吞格是缺陷）。
+        _wheelAmp = new WheelAmplifier(wheelMultiplier);
         _session = session;
         _viewOnly = viewOnly;
         _macShortcuts = macShortcuts;
@@ -1265,14 +1270,15 @@ public partial class SessionWindow : Window
             ? _buttons
             : (ushort)((_buttons & ~0x5) | _middle.EmulatedMask);
         ushort wheel = e.Delta > 0 ? (ushort)8 : (ushort)16;
-        // 诊断：记录滚轮事件的原始 Delta 与算出的格数。
-        // 目的：确认「滚轮幅度与实际不符」是 Delta 不是 120 的倍数
-        // （Windows 的「每次滚动多少行」设置会让它变成 30/60 等），
-        // 导致 Math.Abs(e.Delta)/120 整数除法截断、每一小格都发一整格。
-        int notches = Math.Max(1, Math.Abs(e.Delta) / 120);
+        // 诊断：记录滚轮事件的原始 Delta 与放大后的格数。
+        // #79 续：对端（macOS 屏幕共享）对每格滚动的响应幅度小于 Windows
+        // 本地（本地一格 = WheelScrollLines(3) 行），客户端用 WheelAmplifier
+        // 按乘数+连滚加速放大（用户 2026-12-28 拍板的智能加速方案）。
+        // 放大器保证：不丢格、不变向、至少 1 格、方向翻转加速清零。
+        int notches = _wheelAmp.Amplify(e.Delta);
         RunLog.Debug($"[滚轮] Delta={e.Delta} 方向={(e.Delta > 0 ? "上" : "下")} "
-                     + $"格数={notches} 原始除法={Math.Abs(e.Delta) / 120}");
-        for (int i = 0; i < notches; i++)
+                     + $"格数={notches} boost={_wheelAmp.BoostLevel}");
+        for (int i = 0; i < Math.Abs(notches); i++)
         {
             // 必须走 SendPointerAndRecord，不能用 _session.SendPointer
             // 直调——那样录制收不到滚轮，回放里「滚动网页」的画面

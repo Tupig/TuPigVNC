@@ -359,6 +359,10 @@ public partial class MainWindow : Window
         int pointerEventInterval = int.TryParse(_configuration.Get("PointerEventInterval"), out int interval)
             && interval >= 0 ? interval : 17;
 
+        // 滚轮放大乘数（#79 续）：默认 3 = 对齐 Windows 本地一格 3 行。
+        int wheelMultiplier = int.TryParse(_configuration.Get("WheelMultiplier"), out int wm)
+            ? Math.Clamp(wm, 1, 5) : 3;
+
         ClearError();
         // 监听模式不重置 _credentialRetried、也不设 _authAddress：
         // 这里是等别人连进来，没有「服务器地址」可作凭据存储的键，
@@ -436,7 +440,7 @@ public partial class MainWindow : Window
                 remote = new SessionWindow(connected.Session, connected.Name, viewOnly,
                     acceptClipboard, sendClipboard, emulateMiddle, grabSystemKeys, alwaysCursor,
                     displayMode, shortcutModifiers, selectedMonitorIndices, remoteResize,
-                    pointerEventInterval, foregroundRawInput, macShortcuts);
+                    pointerEventInterval, foregroundRawInput, macShortcuts, wheelMultiplier);
             }
             catch { connected.Session.RequestStop(); await Task.Run(connected.Session.Dispose); throw; }
 
@@ -611,6 +615,8 @@ public partial class MainWindow : Window
         // 鼠标事件合并间隔（毫秒）；0 表示不限速，每个事件都发。
         int pointerEventInterval = int.TryParse(_configuration.Get("PointerEventInterval"), out int interval)
             && interval >= 0 ? interval : 17;
+        int wheelMultiplier = int.TryParse(_configuration.Get("WheelMultiplier"), out int wm2)
+            ? Math.Clamp(wm2, 1, 5) : 3;
         ClearError();
         _credentialRetried = false;   // 每次新连接都允许先试一次记住的凭据。
         _usedRememberedCredential = false;
@@ -727,7 +733,7 @@ public partial class MainWindow : Window
                 remote = new SessionWindow(connected.Session, connected.Name, viewOnly,
                     acceptClipboard, sendClipboard, emulateMiddle, grabSystemKeys, alwaysCursor,
                     displayMode, shortcutModifiers, selectedMonitorIndices, remoteResize,
-                    pointerEventInterval, foregroundRawInput, macShortcuts);
+                    pointerEventInterval, foregroundRawInput, macShortcuts, wheelMultiplier);
             }
             catch { connected.Session.RequestStop(); await Task.Run(connected.Session.Dispose); throw; }
             _sessionWindow = remote;
