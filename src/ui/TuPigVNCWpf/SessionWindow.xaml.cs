@@ -868,6 +868,9 @@ public partial class SessionWindow : Window
                 // 排查时必须先看这个数——不为 0 就说明是**客户端**丢的，
                 // 不是对端响应幅度小。
                 $"Session.DroppedQueuedEvents[{_session.GetDroppedQueuedEvents()}] " +
+                // 缝迁移第 1 步：ABI 行车记录仪快照（每次调用/回调计数）。
+                // 后续每步迁完跑同样场景对比这张表，数字不变 = 行为未漂移。
+                $"{_session.GetAbiSnapshot()} " +
                 $"Pointer.SentButtonChangesTotal[{_pointer.SentButtonChanges}] " +
                 $"Pointer.MergedDropsTotal[{_pointer.MergedDrops}] " +
                 // 定时器**真实触发周期**（#65，2026-12-24 修正）：

@@ -416,6 +416,10 @@ internal static class VncInterop
     public static extern void vnc_get_dropped_queued_events(IntPtr s,
         out uint dropped);
 
+    /// <summary>行车记录仪快照（缝迁移第 1 步）：ABI 调用/回调计数字符串。</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern UIntPtr vnc_get_abi_snapshot(IntPtr s, byte[] buf, UIntPtr cap);
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_get_frame_timing(IntPtr s,
         out ulong decodeUs, out ulong copyUs, out ulong frameUs, out ulong completedFrames);
@@ -1127,6 +1131,34 @@ internal sealed class VncSession : IDisposable
             }
             catch (EntryPointNotFoundException) { return 0; }
             catch (DllNotFoundException) { return 0; }
+        }
+        finally { Unpin(); }
+    }
+
+    /// <summary>
+    /// 行车记录仪快照（缝迁移第 1 步）：ABI 调用/回调计数导成一行文本，
+    /// 供 perf 日志对照基线。旧核心无此导出时返回空串（诊断缺失，不影响功能）。
+    /// </summary>
+    public string GetAbiSnapshot()
+    {
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return string.Empty;
+        try
+        {
+            try
+            {
+                // 先问长度，再分配——与 GetClipboardData 同款两段式。
+                UIntPtr need = VncInterop.vnc_get_abi_snapshot(handle, null, UIntPtr.Zero);
+                if (need == UIntPtr.Zero) return string.Empty;
+                var buf = new byte[(long)need];
+                UIntPtr got = VncInterop.vnc_get_abi_snapshot(handle, buf, (UIntPtr)buf.Length);
+                if (got == UIntPtr.Zero) return string.Empty;
+                int n = (int)got;
+                if (n > 0 && buf[n - 1] == 0) n--;   // 去掉 NUL
+                return System.Text.Encoding.UTF8.GetString(buf, 0, n);
+            }
+            catch (EntryPointNotFoundException) { return string.Empty; }
+            catch (DllNotFoundException) { return string.Empty; }
         }
         finally { Unpin(); }
     }

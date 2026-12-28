@@ -160,7 +160,27 @@ public:
 
   /* 网络统计快照（供会话窗口的迷你柱状图用）。
      对照原版 CConn::getUpdateCount / getPixelCount / getPosition。 */
-  struct Stats
+    /* ABI 行车记录仪（缝迁移第 1 步）：每个会话一份，
+     记录 ABI 调用与回调触发的次数。只增不减，诊断时整体导出。
+     不变量：只在创建/销毁线程与事件循环线程上读写，
+     全部用 relaxed 原子——计数允许短暂滞后，不允许 data race。 */
+  struct AbiCounters
+  {
+    static constexpr unsigned kMaxNames = 64;
+    AbiCounters()
+    {
+      for (unsigned i = 0; i < kMaxNames; i++)
+        calls[i].store(0, std::memory_order_relaxed);
+    }
+    /* ABI 函数调用计数（下标经 abiSlot() 登记）。 */
+    std::atomic<unsigned> calls[kMaxNames];
+    std::atomic<unsigned> callbackFired{0};   /* 回调触发总数 */
+    std::atomic<unsigned> callbackThrew{0};   /* 回调抛异常次数 */
+    std::atomic<unsigned> enqueueTotal{0};    /* 入队总数 */
+    std::atomic<unsigned> queuePeak{0};       /* 队列深度峰值 */
+  };
+
+struct Stats
   {
     unsigned updates;   /* 累计帧更新次数 */
     unsigned pixels;    /* 累计解码像素数 */
@@ -242,7 +262,16 @@ public:
        读侧必须用它做分母，不能用 statUpdates（两者递增时机不同）。 */
     unsigned long long diagCompletedFrames;
   };
-  Stats copyStats() const;
+  Stats copyStats() const;
+  /* 行车记录仪快照：ABI 调用/回调计数导成一行日志文本
+     （缝迁移第 1 步的基线判据）。 */
+  /* ABI 打点入口（缝迁移第 1 步）：VncAbi.cxx 的 abiGuard 调用它们，
+     必须是 public。数据成员 abi_/abiMutex_/abiNames_ 留在 private 区。 */
+  unsigned abiSlot(const char* name);
+  void abiCall(const char* name);
+  void abiCallbackFired(bool threw);
+
+  std::string abiSnapshot() const;
 
   /* 测试钩子：直接写入 RTT 统计。只给回归测试用，
      验证「0ms 也是已测到」——真实网络无法稳定复现 0ms 往返。 */
@@ -443,6 +472,11 @@ private:
   std::atomic<unsigned> statUpdates_{0};
   /* #79：因事件队列满而被丢弃的操作数（诊断用，只增不减）。 */
   std::atomic<unsigned> droppedQueuedEvents_{0};
+  /* 行车记录仪（缝迁移第 1 步）。abiMutex_ 只保护名字登记表
+     （首次调用时登记，之后全是原子读）；计数本身无锁。 */
+  AbiCounters abi_;
+  mutable std::mutex abiMutex_;   /* const 快照方法也要锁登记表 */
+  std::vector<std::string> abiNames_;
   std::atomic<unsigned> statPixels_{0};
   /* 累计收到字节数。必须在事件循环线程里累加：
      跨线程读 FdInStream::pos() 是数据竞态，而且 unsigned 会在大流量下回绕。 */

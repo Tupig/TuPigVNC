@@ -294,6 +294,11 @@ VNC_API void vnc_get_file_paste_capability(VncSession* s,
 VNC_API void vnc_get_dropped_queued_events(VncSession* s,
                                         unsigned* dropped);
 
+/* 行车记录仪快照（缝迁移第 1 步）：ABI 调用/回调计数导成一行文本。
+   返回值写入 buf（以 NUL 结尾），返回写入的字节数。buf 为 NULL 时
+   返回需要的长度。旧核心无此符号时 C# 侧 EntryPointNotFound 兜底。 */
+VNC_API size_t vnc_get_abi_snapshot(VncSession* s, char* buf, size_t cap);
+
 VNC_API void vnc_get_clipboard_reception(VncSession* s,
                                          unsigned* serverCutTextCount,
                                          unsigned* notifyCount,

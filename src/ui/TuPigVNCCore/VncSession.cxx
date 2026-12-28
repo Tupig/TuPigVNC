@@ -763,8 +763,63 @@ bool VncSession::enqueue(std::function<void()> fn)
       return false;
     }
     queue_.push_back(std::move(fn));
+    /* 行车记录仪：入队总数 + 队列深度峰值（缝迁移第 1 步基线）。 */
+    abi_.enqueueTotal.fetch_add(1, std::memory_order_relaxed);
+    unsigned abiCur = (unsigned)queue_.size();
+    unsigned abiPrev = abi_.queuePeak.load(std::memory_order_relaxed);
+    while (abiCur > abiPrev &&
+           !abi_.queuePeak.compare_exchange_weak(abiPrev, abiCur,
+               std::memory_order_relaxed)) {
+    }
   }
   return true;
+}
+
+/* ============ ABI 行车记录仪（缝迁移第 1 步） ============ */
+
+unsigned VncSession::abiSlot(const char* name)
+{
+  std::lock_guard<std::mutex> lock(abiMutex_);
+  for (unsigned i = 0; i < abiNames_.size(); i++)
+    if (abiNames_[i] == name) return i;
+  if (abiNames_.size() >= AbiCounters::kMaxNames)
+    return AbiCounters::kMaxNames - 1;   /* 超限归并到最后一槽（诊断降级，不崩） */
+  abiNames_.push_back(name);
+  return (unsigned)(abiNames_.size() - 1);
+}
+
+void VncSession::abiCall(const char* name)
+{
+  abi_.calls[abiSlot(name)].fetch_add(1, std::memory_order_relaxed);
+}
+
+void VncSession::abiCallbackFired(bool threw)
+{
+  abi_.callbackFired.fetch_add(1, std::memory_order_relaxed);
+  if (threw)
+    abi_.callbackThrew.fetch_add(1, std::memory_order_relaxed);
+}
+
+std::string VncSession::abiSnapshot() const
+{
+  std::string out = "ABI[";
+  {
+    std::lock_guard<std::mutex> lock(abiMutex_);
+    for (unsigned i = 0; i < abiNames_.size(); i++) {
+      if (i) out += " ";
+      out += abiNames_[i] + "=" +
+             std::to_string(abi_.calls[i].load(std::memory_order_relaxed));
+    }
+  }
+  out += "] callbackFired=" +
+         std::to_string(abi_.callbackFired.load(std::memory_order_relaxed)) +
+         " threw=" +
+         std::to_string(abi_.callbackThrew.load(std::memory_order_relaxed)) +
+         " enqueueTotal=" +
+         std::to_string(abi_.enqueueTotal.load(std::memory_order_relaxed)) +
+         " queuePeak=" +
+         std::to_string(abi_.queuePeak.load(std::memory_order_relaxed));
+  return out;
 }
 
 void VncSession::reportError(const std::string& msg, int fatal)
@@ -787,6 +842,7 @@ bool VncSession::safeCallback(const char* name, Fn&& fn)
      异常一旦穿透 C++ 栈，/EHsc 下栈上对象不会析构，协议状态和 rdr/rfb
      对象全部泄漏；没被接住就直接 std::terminate 整个进程。
      所有回调都必须经过这里。 */
+  abiCallbackFired(false);
   try {
     fn();
     return true;
@@ -795,6 +851,7 @@ bool VncSession::safeCallback(const char* name, Fn&& fn)
   } catch (...) {
     vlog.error("%s callback threw an unknown exception", name);
   }
+  abi_.callbackThrew.fetch_add(1, std::memory_order_relaxed);
   return false;
 }
 

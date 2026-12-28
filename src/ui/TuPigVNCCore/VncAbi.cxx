@@ -7,6 +7,7 @@
 
 #include "VncAbi.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -104,12 +105,35 @@ ForwardingLogger& forwardingLogger()
 
 }  // namespace
 
+/* ============ ABI 行车记录仪（缝迁移第 1 步） ============
+ * 每个入口调用 s->abiCall(name) 记一次数；perf 日志周期性导出
+ * abiSnapshot()，作为后续缝迁移各步骤的「行为未漂移」基线。
+ * 不变量：打点绝不能改变原函数的语义——判空在打点之后、
+ * 打点本身不抛（atomic relaxed + mutex），任何失败只影响计数精度。 */
+static void abiGuard(VncSession* s, const char* name)
+{
+  if (s != nullptr)
+    s->abiCall(name);
+}
+
+/* 无会话参数的全局入口（更新检查等）打点：挂在一个进程级计数器上。 */
+static std::atomic<unsigned>& globalAbiCounter()
+{
+  static std::atomic<unsigned> counter{0};
+  return counter;
+}
+static void abiGlobalCall(const char* /*name*/)
+{
+  globalAbiCounter().fetch_add(1, std::memory_order_relaxed);
+}
+
 extern "C" {
 
 //////////////////////////// 会话生命周期 ////////////////////////////
 
 VNC_API VncSession* vnc_create(const VncCallbacks* cb)
 {
+  abiGlobalCall("vnc_create");
   try {
     return new VncSession(cb);
   } catch (...) {
@@ -120,6 +144,7 @@ VNC_API VncSession* vnc_create(const VncCallbacks* cb)
 VNC_API int vnc_connect(VncSession* s, const char* host, int port,
                         char* err, size_t errLen)
 {
+  abiGuard(s, "vnc_connect");
   try {
     if (s == nullptr || host == nullptr || *host == '\0' ||
         port <= 0 || port > 65535) {
@@ -149,6 +174,7 @@ VNC_API int vnc_connect(VncSession* s, const char* host, int port,
 
 VNC_API void vnc_start_loop(VncSession* s)
 {
+  abiGuard(s, "vnc_start_loop");
   try {
     if (s != nullptr)
       s->startLoop();
@@ -177,6 +203,7 @@ VNC_API void vnc_request_stop(VncSession* s)
      异常一旦越过 C ABI 边界就是直接终止进程，必须在这里兜住。 */
   if (s == nullptr)
     return;
+  abiGuard(s, "vnc_request_stop");
   try {
     s->signalStop();
   } catch (...) {
@@ -187,6 +214,7 @@ VNC_API void vnc_request_stop(VncSession* s)
 VNC_API int vnc_copy_frame(VncSession* s, uint8_t* data, size_t capacity,
                            int stride, int* width, int* height)
 {
+  abiGuard(s, "vnc_copy_frame");
   try { return s ? s->copyFrame(data, capacity, stride, width, height) : -1; }
   catch (...) { return -5; }
 }
@@ -195,6 +223,7 @@ VNC_API int vnc_copy_frame_rect(VncSession* s, uint8_t* data, size_t capacity,
                                  int destStride, int destX, int destY,
                                  int rectX, int rectY, int rectW, int rectH)
 {
+  abiGuard(s, "vnc_copy_frame_rect");
   try {
     return s ? s->copyFrameRect(data, capacity, destStride,
                                 destX, destY, rectX, rectY, rectW, rectH) : -1;
@@ -203,6 +232,7 @@ VNC_API int vnc_copy_frame_rect(VncSession* s, uint8_t* data, size_t capacity,
 
 VNC_API void vnc_stop(VncSession* s)
 {
+  abiGuard(s, "vnc_stop");
   try {
     if (s != nullptr)
       s->requestStop();
@@ -226,6 +256,7 @@ VNC_API void vnc_destroy(VncSession* s)
      requestStop() 内部会 join 事件循环线程，join() 是可抛的
      （std::system_error），所以整段都必须包在 try 里——
      异常一旦越过 C ABI 边界就是 std::terminate。 */
+  abiGuard(s, "vnc_destroy");
   try {
     if (s->isOnEventLoopThread()) {
       s->requestStop();
@@ -251,6 +282,7 @@ VNC_API void vnc_destroy(VncSession* s)
 VNC_API void vnc_set_framebuffer(VncSession* s, uint8_t* data,
                                  int width, int height, int stride)
 {
+  abiGuard(s, "vnc_set_framebuffer");
   try {
     if (s != nullptr)
       s->setFramebuffer(data, width, height, stride);
@@ -263,6 +295,7 @@ VNC_API void vnc_set_framebuffer(VncSession* s, uint8_t* data,
 VNC_API void vnc_send_key(VncSession* s, int systemKeyCode,
                           uint32_t keyCode, uint32_t keySym)
 {
+  abiGuard(s, "vnc_send_key");
   try {
     if (s != nullptr)
       s->sendKey(systemKeyCode, keyCode, keySym);
@@ -272,6 +305,7 @@ VNC_API void vnc_send_key(VncSession* s, int systemKeyCode,
 
 VNC_API void vnc_send_key_release(VncSession* s, int systemKeyCode)
 {
+  abiGuard(s, "vnc_send_key_release");
   try {
     if (s != nullptr)
       s->sendKeyRelease(systemKeyCode);
@@ -282,6 +316,7 @@ VNC_API void vnc_send_key_release(VncSession* s, int systemKeyCode)
 VNC_API void vnc_send_pointer(VncSession* s, int x, int y,
                               uint16_t buttonmask)
 {
+  abiGuard(s, "vnc_send_pointer");
   try {
     if (s != nullptr)
       s->sendPointer(x, y, buttonmask);
@@ -291,6 +326,7 @@ VNC_API void vnc_send_pointer(VncSession* s, int x, int y,
 
 VNC_API void vnc_refresh(VncSession* s)
 {
+  abiGuard(s, "vnc_refresh");
   try {
     if (s != nullptr)
       s->refresh();
@@ -302,6 +338,7 @@ VNC_API void vnc_refresh(VncSession* s)
 
 VNC_API void vnc_request_clipboard(VncSession* s)
 {
+  abiGuard(s, "vnc_request_clipboard");
   try {
     if (s != nullptr)
       s->requestClipboard();
@@ -311,6 +348,7 @@ VNC_API void vnc_request_clipboard(VncSession* s)
 
 VNC_API void vnc_announce_clipboard(VncSession* s, int available)
 {
+  abiGuard(s, "vnc_announce_clipboard");
   try {
     if (s != nullptr)
       s->announceClipboard(available);
@@ -320,6 +358,7 @@ VNC_API void vnc_announce_clipboard(VncSession* s, int available)
 
 VNC_API void vnc_send_clipboard(VncSession* s, const char* text)
 {
+  abiGuard(s, "vnc_send_clipboard");
   try {
     if (s != nullptr)
       s->sendClipboard(text);
@@ -330,6 +369,7 @@ VNC_API void vnc_send_clipboard(VncSession* s, const char* text)
 VNC_API size_t vnc_get_clipboard_data(VncSession* s, int format,
                                        uint8_t* buf, size_t capacity)
 {
+  abiGuard(s, "vnc_get_clipboard_data");
   try {
     /* format 是位标志（VNC_CLIPBOARD_* = 1<<0..4），不是下标。
        校验范围是 1..16；具体是否是单个 2 的幂由 getRemoteClipboard
@@ -352,6 +392,7 @@ VNC_API size_t vnc_get_clipboard_data(VncSession* s, int format,
 
 VNC_API unsigned vnc_get_clipboard_formats(VncSession* s)
 {
+  abiGuard(s, "vnc_get_clipboard_formats");
   try {
     return s != nullptr ? s->getRemoteClipboardMask() : 0u;
   } catch (...) {
@@ -362,6 +403,7 @@ VNC_API unsigned vnc_get_clipboard_formats(VncSession* s)
 VNC_API int vnc_send_clipboard_data(VncSession* s, int format,
                                      const uint8_t* data, size_t len)
 {
+  abiGuard(s, "vnc_send_clipboard_data");
   try {
     if (s == nullptr || data == nullptr || len == 0)
       return 0;
@@ -379,6 +421,7 @@ VNC_API int vnc_send_clipboard_data(VncSession* s, int format,
    调用方据此决定是否回退文本提示。 */
 VNC_API int vnc_send_apple_image(VncSession* s, const uint8_t* png, size_t len)
 {
+  abiGuard(s, "vnc_send_apple_image");
   try {
     if (s == nullptr || png == nullptr || len == 0 || len > 0xFFFFFFFFull)
       return 0;
@@ -396,6 +439,7 @@ VNC_API void vnc_set_apple_image_callback(
   void (*fn)(void* ud, const uint8_t* data, size_t len),
   void* ud)
 {
+  abiGuard(s, "vnc_set_apple_image_callback");
   try {
     if (s == nullptr)
       return;
@@ -413,6 +457,7 @@ VNC_API void vnc_set_apple_image_callback(
 /* Apple RTF 剪贴板（#48 双向）：发送 RTF 给 Apple 对端。 */
 VNC_API int vnc_send_apple_rtf(VncSession* s, const uint8_t* rtf, uint32_t len)
 {
+  abiGuard(s, "vnc_send_apple_rtf");
   try {
     if (s == nullptr || rtf == nullptr || len == 0)
       return 0;
@@ -430,6 +475,7 @@ VNC_API void vnc_set_apple_rtf_callback(
   void (*fn)(void* ud, const uint8_t* data, size_t len),
   void* ud)
 {
+  abiGuard(s, "vnc_set_apple_rtf_callback");
   try {
     if (s == nullptr)
       return;
@@ -456,6 +502,7 @@ VNC_API void vnc_set_apple_html_callback(
   void (*fn)(void* ud, const uint8_t* data, size_t len),
   void* ud)
 {
+  abiGuard(s, "vnc_set_apple_html_callback");
   try {
     if (s == nullptr)
       return;
@@ -473,6 +520,7 @@ VNC_API void vnc_set_apple_html_callback(
 VNC_API int vnc_listen(VncSession* s, int port, int acceptTimeoutMs,
                        char* err, size_t errLen)
 {
+  abiGuard(s, "vnc_listen");
   try {
     /* 负超时没有意义，当参数错误拒绝，别让它变成「永远等」。 */
     if (s == nullptr || port <= 0 || port > 65535 || acceptTimeoutMs < 0) {
@@ -496,6 +544,7 @@ VNC_API int vnc_listen(VncSession* s, int port, int acceptTimeoutMs,
 
 VNC_API void vnc_set_shared(VncSession* s, int shared)
 {
+  abiGuard(s, "vnc_set_shared");
   try {
     if (s != nullptr)
       s->setSharedFlag(shared != 0);
@@ -507,6 +556,7 @@ VNC_API void vnc_set_shared(VncSession* s, int shared)
 
 VNC_API int vnc_set_security_types(VncSession* s, const char* types)
 {
+  abiGuard(s, "vnc_set_security_types");
   try {
     if (s == nullptr || types == nullptr)
       return -1;
@@ -518,6 +568,7 @@ VNC_API int vnc_set_security_types(VncSession* s, const char* types)
 
 VNC_API void vnc_set_x509_ca(VncSession* s, const char* path)
 {
+  abiGuard(s, "vnc_set_x509_ca");
   try {
     if (s != nullptr)
       s->setX509CA(path);
@@ -527,6 +578,7 @@ VNC_API void vnc_set_x509_ca(VncSession* s, const char* path)
 
 VNC_API void vnc_set_x509_crl(VncSession* s, const char* path)
 {
+  abiGuard(s, "vnc_set_x509_crl");
   try {
     if (s != nullptr)
       s->setX509CRL(path);
@@ -538,6 +590,7 @@ VNC_API void vnc_set_x509_crl(VncSession* s, const char* path)
 
 VNC_API void vnc_set_audio_enabled(VncSession* s, int enabled)
 {
+  abiGuard(s, "vnc_set_audio_enabled");
   try {
     if (s != nullptr)
       s->setAudioEnabled(enabled != 0);
@@ -547,6 +600,7 @@ VNC_API void vnc_set_audio_enabled(VncSession* s, int enabled)
 
 VNC_API int vnc_audio_available(VncSession* s)
 {
+  abiGuard(s, "vnc_audio_available");
   try {
     return (s != nullptr && s->isAudioAvailable()) ? 1 : 0;
   } catch (...) {
@@ -560,6 +614,7 @@ VNC_API void vnc_get_stats(VncSession* s, unsigned* updates,
                            unsigned* pixels, unsigned* bytes,
                            unsigned long long* bitsPerSecond)
 {
+  abiGuard(s, "vnc_get_stats");
   try {
     if (s == nullptr)
       return;
@@ -577,6 +632,7 @@ VNC_API void vnc_get_extended_stats(VncSession* s, unsigned* rttMs,
                                     unsigned* droppedFrames,
                                     unsigned* rttUnsupported)
 {
+  abiGuard(s, "vnc_get_extended_stats");
   try {
     if (s == nullptr)
       return;
@@ -598,6 +654,7 @@ VNC_API void vnc_get_clipboard_reception(VncSession* s,
                                          unsigned* provideCount,
                                          unsigned* capsReceived)
 {
+  abiGuard(s, "vnc_get_clipboard_reception");
   try {
     if (s == nullptr)
       return;
@@ -618,6 +675,7 @@ VNC_API void vnc_get_apple_channel(VncSession* s,
                                    unsigned* channelState,
                                    unsigned* guardBlocked)
 {
+  abiGuard(s, "vnc_get_apple_channel");
   try {
     if (s == nullptr)
       return;
@@ -635,6 +693,7 @@ VNC_API void vnc_get_apple_channel(VncSession* s,
 VNC_API void vnc_get_file_paste_capability(VncSession* s,
                                            unsigned* capability)
 {
+  abiGuard(s, "vnc_get_file_paste_capability");
   try {
     if (s == nullptr)
       return;
@@ -648,12 +707,31 @@ VNC_API void vnc_get_file_paste_capability(VncSession* s,
 VNC_API void vnc_get_dropped_queued_events(VncSession* s,
                                         unsigned* dropped)
 {
+  abiGuard(s, "vnc_get_dropped_queued_events");
   try {
     if (s == nullptr)
       return;
     const VncSession::Stats stats = s->copyStats();
     if (dropped != nullptr) *dropped = stats.droppedQueuedEvents;
   } catch (...) {
+  }
+}
+
+/* 行车记录仪快照（缝迁移第 1 步）。 */
+VNC_API size_t vnc_get_abi_snapshot(VncSession* s, char* buf, size_t cap)
+{
+  try {
+    if (s == nullptr)
+      return 0;
+    const std::string snap = s->abiSnapshot();
+    if (buf == nullptr)
+      return snap.size() + 1;
+    const size_t n = std::min(cap - 1, snap.size());
+    std::memcpy(buf, snap.c_str(), n);
+    buf[n] = '\0';
+    return n + 1;
+  } catch (...) {
+    return 0;
   }
 }
 
@@ -666,6 +744,7 @@ VNC_API void vnc_get_frame_timing(VncSession* s, unsigned long long* decodeUs,
   if (copyUs) *copyUs = 0;
   if (frameUs) *frameUs = 0;
   if (completedFrames) *completedFrames = 0;
+  abiGuard(s, "vnc_get_frame_timing");
   try {
     if (!s) return;
     const auto stats = s->copyStats();
@@ -682,6 +761,7 @@ VNC_API void vnc_get_frame_request_samples(VncSession* s, unsigned* medianMs,
   if (medianMs) *medianMs = 0;
   if (count) *count = 0;
   if (continuous) *continuous = 0;
+  abiGuard(s, "vnc_get_frame_request_samples");
   try {
     if (!s) return;
     const auto stats = s->copyStats();
@@ -693,6 +773,7 @@ VNC_API void vnc_get_frame_request_samples(VncSession* s, unsigned* medianMs,
 
 VNC_API int vnc_rtt_measured(VncSession* s)
 {
+  abiGuard(s, "vnc_rtt_measured");
   try {
     if (s == nullptr)
       return 0;
@@ -705,6 +786,7 @@ VNC_API int vnc_rtt_measured(VncSession* s)
 
 VNC_API void vnc_measure_rtt(VncSession* s)
 {
+  abiGuard(s, "vnc_measure_rtt");
   try {
     if (s != nullptr)
       s->measureRtt();
@@ -714,6 +796,7 @@ VNC_API void vnc_measure_rtt(VncSession* s)
 
 VNC_API void vnc_set_auto_select_quality(VncSession* s, int enabled)
 {
+  abiGuard(s, "vnc_set_auto_select_quality");
   try {
     if (s != nullptr)
       s->setAutoSelectQuality(enabled != 0);
@@ -725,6 +808,7 @@ VNC_API void vnc_set_auto_select_quality(VncSession* s, int enabled)
    缓冲不够时截断并返回 -1。 */
 VNC_API int vnc_security_types(char* buffer, size_t capacity)
 {
+  abiGlobalCall("vnc_security_types");
   try {
     const std::string types = VncSession::availableSecurityTypes();
 
@@ -745,6 +829,7 @@ VNC_API int vnc_security_types(char* buffer, size_t capacity)
 
 VNC_API void vnc_set_encoding(VncSession* s, int encoding)
 {
+  abiGuard(s, "vnc_set_encoding");
   try {
     if (s != nullptr)
       s->setEncoding(encoding);
@@ -754,6 +839,7 @@ VNC_API void vnc_set_encoding(VncSession* s, int encoding)
 
 VNC_API void vnc_set_compress_level(VncSession* s, int level)
 {
+  abiGuard(s, "vnc_set_compress_level");
   try {
     if (s != nullptr)
       s->setCompressLevel(level);
@@ -763,6 +849,7 @@ VNC_API void vnc_set_compress_level(VncSession* s, int level)
 
 VNC_API void vnc_set_quality_level(VncSession* s, int level)
 {
+  abiGuard(s, "vnc_set_quality_level");
   try {
     if (s != nullptr)
       s->setQualityLevel(level);
@@ -775,6 +862,7 @@ VNC_API void vnc_set_quality_level(VncSession* s, int level)
 VNC_API void vnc_request_screen_layout(VncSession* s, int width, int height,
                                         const int* screens, int count)
 {
+  abiGuard(s, "vnc_request_screen_layout");
   try {
     if (s != nullptr)
       s->requestScreenLayout(width, height, screens, count);
@@ -786,6 +874,7 @@ VNC_API void vnc_request_screen_layout(VncSession* s, int width, int height,
    服务器不支持 SetDesktopSize 时核心会忽略——调用方不能假装成功。 */
 VNC_API void vnc_request_remote_size(VncSession* s, int width, int height)
 {
+  abiGuard(s, "vnc_request_remote_size");
   try {
     if (s == nullptr || width <= 0 || height <= 0)
       return;
@@ -800,6 +889,7 @@ VNC_API void vnc_request_remote_size(VncSession* s, int width, int height)
 
 VNC_API void vnc_test_set_rtt_stats(VncSession* s, unsigned rttMs, int measured)
 {
+  abiGuard(s, "vnc_test_set_rtt_stats");
   try {
     if (s != nullptr)
       s->testSetRttStats(rttMs, measured != 0);
@@ -809,6 +899,7 @@ VNC_API void vnc_test_set_rtt_stats(VncSession* s, unsigned rttMs, int measured)
 
 VNC_API int vnc_test_add(int a, int b)
 {
+  abiGlobalCall("vnc_test_add");
   try {
     /* 用 unsigned 相加再转回：有符号 int 溢出是 UB（编译器可做
        任意优化），而 ABI 是公开边界，测试钩子也不该留 UB。
@@ -823,6 +914,7 @@ VNC_API int vnc_test_add(int a, int b)
    真实服务器（macOS 屏幕共享等）不会通告，本地没法稳定复现握手。 */
 VNC_API void vnc_test_set_supports_desktop_size(VncSession* s, int supported)
 {
+  abiGuard(s, "vnc_test_set_supports_desktop_size");
   try {
     if (s != nullptr)
       s->testSetSupportsSetDesktopSize(supported != 0);
@@ -834,6 +926,7 @@ VNC_API void vnc_test_set_supports_desktop_size(VncSession* s, int supported)
    用来断言「服务器不支持 SetDesktopSize 时请求根本不该入队」。 */
 VNC_API int vnc_test_queued_event_count(VncSession* s)
 {
+  abiGuard(s, "vnc_test_queued_event_count");
   try {
     return s != nullptr ? static_cast<int>(s->testQueuedEventCount()) : -1;
   } catch (...) {
@@ -844,6 +937,7 @@ VNC_API int vnc_test_queued_event_count(VncSession* s)
 /* 清空输入队列（丢弃，不执行）。 */
 VNC_API void vnc_test_clear_queue(VncSession* s)
 {
+  abiGuard(s, "vnc_test_clear_queue");
   try {
     if (s != nullptr)
       s->testClearQueue();
@@ -854,6 +948,7 @@ VNC_API void vnc_test_clear_queue(VncSession* s)
 /* RTT 测量实际使用的 fence flags（回归用）。 */
 VNC_API unsigned vnc_test_rtt_fence_flags(void)
 {
+  abiGlobalCall("vnc_test_rtt_fence_flags");
   try {
     return VncSession::testRttFenceFlags();
   } catch (...) {
@@ -877,6 +972,7 @@ VNC_API int vnc_check_update(VncReleaseInfo* info, char* err, size_t errLen)
     return -1;
   }
 
+  abiGlobalCall("vnc_check_update");
   try {
     core::ReleaseInfo release;
     std::string error;
@@ -918,6 +1014,7 @@ VNC_API int vnc_check_update(VncReleaseInfo* info, char* err, size_t errLen)
 
 VNC_API int vnc_compare_versions(const char* a, const char* b)
 {
+  abiGlobalCall("vnc_compare_versions");
   try {
     return core::UpdateChecker::compareVersions(a != nullptr ? a : "",
                                                 b != nullptr ? b : "");
@@ -936,6 +1033,7 @@ VNC_API int vnc_download_and_install(const char* url, const char* checksumUrl,
     return -1;
   }
 
+  abiGlobalCall("vnc_download_and_install");
   try {
     std::string error;
     /* 原生实现自己会做域名白名单、版本号合法性、checksumUrl 为空的拒绝。 */
@@ -970,6 +1068,7 @@ VNC_API int vnc_download_and_install_ex(const char* url,
     return -1;
   }
 
+  abiGlobalCall("vnc_download_and_install_ex");
   try {
     std::string error;
     core::UpdateChecker::ProgressFn cb;
@@ -1010,6 +1109,7 @@ VNC_API void vnc_cancel_update()
 {
   /* 当前实现只是 atomic::store（noexcept），但文件头约定所有 C ABI
      入口都做异常边界——将来实现变化也不能让异常穿出边界（std::terminate）。 */
+  abiGlobalCall("vnc_cancel_update");
   try { core::UpdateChecker::requestCancel(); } catch (...) {}
 }
 
@@ -1017,6 +1117,7 @@ VNC_API void vnc_cancel_update()
    必须在起下载线程之前，否则会吞掉这期间的取消请求。 */
 VNC_API void vnc_reset_update_cancel()
 {
+  abiGlobalCall("vnc_reset_update_cancel");
   try { core::UpdateChecker::resetCancel(); } catch (...) {}
 }
 
@@ -1024,6 +1125,7 @@ VNC_API void vnc_reset_update_cancel()
 
 VNC_API void vnc_set_log_callback(VncLogFn cb, void* ud)
 {
+  abiGlobalCall("vnc_set_log_callback");
   try {
     /* 顺序不能反：先写 ud，再用 release 写 cb。
        读取侧先 acquire 读 cb、非空才读 ud，这样「看到新 cb」必然
@@ -1049,6 +1151,7 @@ VNC_API void vnc_set_log_callback(VncLogFn cb, void* ud)
 
 VNC_API void vnc_set_log_level(int level)
 {
+  abiGlobalCall("vnc_set_log_level");
   try {
     /* setLogParams("*:core:<level>") 会遍历所有 LogWriter 统一设
        logger 目标和级别——m_next 是 private，只能走这个公开入口。 */
