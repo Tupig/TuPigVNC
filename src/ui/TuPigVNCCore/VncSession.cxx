@@ -633,6 +633,14 @@ bool VncSession::loopPrepare()
 
 bool VncSession::pumpOnce(int timeoutMs)
 {
+  /* 缝迁移第 4 步：托管驱动线程在此登记自己的 id。loopPrepare 在
+     调用方线程（UI）上跑，登记不了驱动线程；首次 pumpOnce 必然在
+     驱动线程上，store 覆盖也无所谓（值相同）——幂等。
+     不登记的后果：isOnEventLoopThread() 在托管路径下恒 false，
+     「回调线程里 vnc_destroy」会走非循环分支直接 delete this，
+     而本线程还在这段栈上跑 pumpOnce——use-after-free。 */
+  loopThreadId_.store(std::this_thread::get_id(), std::memory_order_relaxed);
+
   /* 1) 执行排队的输入/操作。 */
   if (!drainInput())
     return false;
