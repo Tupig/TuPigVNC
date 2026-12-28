@@ -11,11 +11,31 @@
  *      - DLL 创建的对象（VncSession*）必须调 vnc_destroy 释放
  *      - 像素缓冲由 C# 分配（Marshal.AllocHGlobal），DLL 只写不改大小
  *      - 回调里传出的 const char* / const uint8_t* 只在回调期间有效，需要保留请自行拷贝
- *   4. 线程模型：
- *      - vnc_start_loop 起一个内部线程跑 select() + processMsg()
- *      - 所有回调都在这个内部线程上触发
+ *   4. 线程模型（缝迁移第 3/4 步后的现状）：
+ *      - **托管驱动路径（产品现行）**：C# VncLoopDriver 起专职线程，
+ *        逐轮调 vnc_pump_once；事件分发经 VncEventPump 泵线程。
+ *        事件循环线程 = pump_once 的调用线程（pumpOnce 内登记身份）。
+ *      - C++ 内部线程路径（vnc_start_loop）仅为兼容保留。
+ *      - 3 个同步回调（credentials/verify_cert/verify_hostkey）在
+ *        connect/listen 调用线程上同步触发，语义在 C# 侧闭环
+ *        （异常全包、null 拒绝——见 VncInterop.cs）。
  *      - C# 侧必须 Dispatcher.Invoke/BeginInvoke 切回 UI 线程
- *   5. 像素格式固定 32bpp BGRX（小端下内存布局 B,G,R,X），stride = width * 4
+ *   5. 像素格式固定 32bpp BGRX（小端下内存布局 B,G,R,X）
+ *
+ * 帧缓冲契约定稿（缝迁移第 5 步）：
+ *    【所有权】缓冲由 C# 分配并拥有（HGlobal 或托管数组），
+ *              C++ 只在调用期间写入，绝不保存指针跨调用使用。
+ *    【尺寸】width/height 来自 vnc_copy_frame 的出参或 on_resize 回调，
+ *            缓冲必须 >= stride * height 字节（stride 单位=字节）。
+ *    【stride】字节跨度 = 行物理字节数；行内容只有 width*4 字节有效，
+ *            行末填充不定义。stride >= width*4 必须，负值非法。
+ *    【错误码】vnc_copy_frame / vnc_copy_frame_rect 共用：
+ *              0 成功；1 无数据（空帧/矩形在帧外）；-1 参数非法或容量不足。
+ *    【写边界】C++ 对任意 (w,h,stride,capacity) 组合绝不越界写——
+ *              64 位坐标运算、矩形裁剪到帧内、行末按字节校验。
+ *              契约测试（sessionlife-prop）与变异验证守护。
+ *    【并发】拷贝走 fbMutex_（与事件循环的快照发布互斥）；
+ *            拷贝期间快照不被改写，返回的像素是原子一致的。
  *
  * 错误码约定（vnc_connect 返回值）：
  *    0  = 成功
