@@ -169,6 +169,30 @@ VNC_API void vnc_stop(VncSession* s);
    退出前自行释放。调用方在回调返回后必须视为句柄已失效。 */
 VNC_API void vnc_destroy(VncSession* s);
 
+/* ==== 缝迁移第 3 步：托管驱动事件循环 ====
+   三个入口配一套协议使用：
+     vnc_loop_prepare(s)      → true 则驱动线程可以开始逐轮调用 pump；
+     vnc_pump_once(s, tMs)    → 执行一轮（返回 false = 必须停止）；
+     vnc_loop_complete(s)     → 退出后收尾（复位标志、deferred delete）。
+   与 vnc_start_loop/vnc_stop 的内部线程路径互斥使用；
+   两个路径共用同一份 pumpOnce 循环体，行为一致。 */
+
+/* 准备托管驱动：复位停止标志、标记循环已启动。
+   返回 false 表示不能开始（socket 未建立 / 已有循环在跑）。 */
+VNC_API int vnc_loop_prepare(VncSession* s);
+
+/* 执行一轮事件循环（drain 队列 → 冲刷输出 → Apple 通道超时检查 →
+   socket 等待 → 处理网络消息）。
+   timeoutMs 是 socket 等待上限，取值 [0, 1000]，越界按 100 处理。
+   返回 true = 继续下一轮；false = 必须停止并调用 vnc_loop_complete。
+   线程约束：必须始终由同一个驱动线程调用（回调在该线程触发）。 */
+VNC_API int vnc_pump_once(VncSession* s, int timeoutMs);
+
+/* 托管驱动退出后的收尾：复位 loopStarted_/loopThreadId_，
+   处理 deferred delete（回调线程里销毁会话的那条路径）。
+   循环结束后必须调用恰好一次。 */
+VNC_API void vnc_loop_complete(VncSession* s);
+
 /* ========================================================================
  * 帧缓冲
  * ====================================================================== */

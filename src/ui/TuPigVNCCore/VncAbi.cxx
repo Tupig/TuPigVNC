@@ -240,6 +240,54 @@ VNC_API void vnc_stop(VncSession* s)
   }
 }
 
+/* ==== 缝迁移第 3 步：托管驱动事件循环 ==== */
+
+VNC_API int vnc_loop_prepare(VncSession* s)
+{
+  abiGuard(s, "vnc_loop_prepare");
+  try {
+    if (s != nullptr)
+      return s->loopPrepare() ? 1 : 0;
+  } catch (...) {
+  }
+  return 0;
+}
+
+VNC_API int vnc_pump_once(VncSession* s, int timeoutMs)
+{
+  abiGuard(s, "vnc_pump_once");
+  if (s == nullptr)
+    return 0;
+  /* 越界钳制：负数和超大值都按默认 100ms 处理，驱动方 bug 不放大成
+     忙转（0 反而是合法值——不等待直接轮询）。 */
+  if (timeoutMs < 0 || timeoutMs > 1000)
+    timeoutMs = 100;
+  try {
+    return s->pumpOnce(timeoutMs) ? 1 : 0;
+  } catch (const std::exception& e) {
+    try {
+      s->reportFatalError(std::string("pump failed: ") + e.what());
+    } catch (...) {
+    }
+  } catch (...) {
+    try {
+      s->reportFatalError("pump failed: unknown exception");
+    } catch (...) {
+    }
+  }
+  return 0;
+}
+
+VNC_API void vnc_loop_complete(VncSession* s)
+{
+  abiGuard(s, "vnc_loop_complete");
+  try {
+    if (s != nullptr)
+      s->loopComplete();
+  } catch (...) {
+  }
+}
+
 VNC_API void vnc_destroy(VncSession* s)
 {
   if (s == nullptr)

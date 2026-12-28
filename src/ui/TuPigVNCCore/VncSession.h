@@ -90,6 +90,25 @@ public:
 
   /* 请求停止事件循环并等待线程退出。 */
   void requestStop();
+
+  /* 缝迁移第 3 步：事件循环的单轮执行体。
+     把 runLoop 循环体抽成一个原子步骤，由托管侧（VncLoopDriver）
+     逐轮驱动——循环的「所有权」在 C#，C++ 只提供原语。
+     返回 false = 本轮发现终止条件（stop_ / 协议错误 / 队列分派失败），
+     驱动方必须停止调用并走停止收尾（loopComplete）。
+     timeoutMs 是 socket 等待上限（0 = 不等待），取值范围 [0, 1000]。
+     不变量：pumpOnce 与 runLoop 循环体执行完全相同的四件事、
+     相同的顺序（drain → flush → apple 超时 → socket 等待 → 网络处理），
+     行为不得漂移——这是与基线对照的判据。 */
+  bool pumpOnce(int timeoutMs);
+
+  /* 驱动协议：起循环前调用（复位 stop_、标记 loopStarted_），
+     返回 false 表示当前不能起（socket 未建 / 已在跑）。
+     循环退出后调用 loopComplete 复位标志——它就是原 runLoop 尾部的
+     收尾段（resetFrameSamples + loopStarted_/loopThreadId_ 复位 +
+     deferred delete 处理），抽出复用，两条退出路径不漂移。 */
+  bool loopPrepare();
+  void loopComplete();
   void signalStop() { stop_.store(true); }
   int copyFrame(uint8_t* data, size_t capacity, int stride,
                 int* width, int* height);
@@ -262,7 +281,7 @@ struct Stats
        读侧必须用它做分母，不能用 statUpdates（两者递增时机不同）。 */
     unsigned long long diagCompletedFrames;
   };
-  Stats copyStats() const;
+  Stats copyStats() const;
   /* 行车记录仪快照：ABI 调用/回调计数导成一行日志文本
      （缝迁移第 1 步的基线判据）。 */
   /* ABI 打点入口（缝迁移第 1 步）：VncAbi.cxx 的 abiGuard 调用它们，
@@ -346,6 +365,8 @@ private:
   bool processNetwork();
   bool drainInput();
   bool flushOutput() noexcept;
+
+
 
   /* 返回 false 表示队列已满、事件被丢弃。调用方若在此之前置了
      「等待中」之类的状态位，必须在 false 时回滚，否则该状态会一直

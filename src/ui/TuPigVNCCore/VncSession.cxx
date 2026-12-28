@@ -558,80 +558,24 @@ void VncSession::runLoop()
 
   vlog.debug("Event loop started");
 
+  /* 缝迁移第 3 步：循环体已抽成 pumpOnce（单一事实来源）。
+     这里保留一条 C++ 自驱路径作为兼容兜底；托管侧（VncLoopDriver）
+     用 vnc_pump_once 逐轮驱动同一份 pumpOnce，行为完全一致。 */
   while (!stop_.load()) {
-    /* 1) 执行排队的输入/操作。 */
-    if (!drainInput())
-      break;
-
-    if (stop_.load())
-      break;
-
-    /* 2) 冲刷出站数据。 */
-    if (!flushOutput())
-      break;
-
-    /* 静默对端也必须触发超时：事件循环每轮检查，不依赖网络消息。 */
-    checkAppleChannelTimeout();
-
-    /* 3) 等待网络可读（带超时，兼作停止轮询）。 */
-    int fd = sock_->getFd();
-
-    /* POSIX 的 fd_set 是按描述符编号索引的定长位图，fd >= FD_SETSIZE
-       时 FD_SET 会写到栈上数组之外。进程打开的文件较多（大量会话、
-       日志、管道）时就可能踩到。Windows 的 fd_set 是 socket 数组，
-       没有这个问题，所以只在 POSIX 侧退化成「不等待、直接轮询」——
-       反正下面 processNetwork() 本来就会自己判断有没有数据。 */
-#ifndef _WIN32
-    if (fd < 0 || fd >= FD_SETSIZE) {
-      std::this_thread::sleep_for(std::chrono::microseconds(pollTimeoutUsec));
-      if (stop_.load())
-        break;
-      if (!processNetwork())
-        break;
-      continue;
-    }
-#endif
-
-    fd_set rfds;
-    FD_ZERO(&rfds);
-    FD_SET(static_cast<decltype(fd)>(fd), &rfds);
-
-    struct timeval tv;
-    tv.tv_sec = 0;
-    tv.tv_usec = pollTimeoutUsec;
-
-    int n = select(fd + 1, &rfds, nullptr, nullptr, &tv);
-
-    if (stop_.load())
-      break;
-
-    if (n < 0) {
-#ifdef _WIN32
-      if (WSAGetLastError() == WSAEINTR)
-        continue;
-#else
-      if (errno == EINTR)
-        continue;
-#endif
-      /* ⚠ 这里必须保持英文。这条消息不只用来显示——托管侧
-         ReconnectPolicy.IsRetryable 靠关键词（timeout / end of stream 等）
-         判断「该不该自动重连」。翻成中文会让它匹配不到，退化成兜底逻辑。
-         用户看到的中文由展示层 RfbErrorText.Localize 统一负责。 */
-      reportError("select() failed", 1);
-      break;
-    }
-
-    if (n == 0)
-      continue;
-
-    /* 4) 处理所有当前可用的消息。 */
-    if (!processNetwork())
+    if (!pumpOnce(pollTimeoutUsec / 1000))
       break;
   }
 
   resetFrameSamples();
   vlog.debug("Event loop stopped");
 
+  /* 复位标志 + deferred delete reaper 派发，全部收进 loopComplete——
+     runLoop 与托管驱动（pumpOnce）两条退出路径共用同一段收尾，不漂移。 */
+  loopComplete();
+}
+
+void VncSession::loopComplete()
+{
   /* 循环已退出：复位标志，让同一个句柄还能再 start_loop 重连。
      注意这里只能用原子 store，不能去拿 loopMutex_——
      requestStop() 正持着那把锁在 join 本线程，抢锁必然死锁。 */
@@ -640,18 +584,10 @@ void VncSession::runLoop()
      必须在可能 delete this 之前做。 */
   loopThreadId_.store(std::thread::id{}, std::memory_order_relaxed);
 
-  /* 有人在回调里销毁了会话（deferredDelete_）。循环已经退出，
-     但**本线程不能自己收尾**：
-       - join 自己会直接抛 resource_deadlock_would_occur；
-       - detach 同一个 std::thread 对象的同时，别的线程可能正持
-         loopMutex_ 在 join() 它——那是标准未定义行为（也是这里原来
-         的真实竞争）。
-     所以起一个一次性 reaper 线程，由它抢 loopMutex_ 做 join、
-     再负责最终的 delete。
-
-     claim 必须在本线程**同步**做，不能留给 reaper：若另一个线程也在
-     vnc_destroy，它可能在 reaper 起来之前就把 this 释放掉，reaper
-     再去读 destroyClaimed_ 就是 UAF。这里先裁决，赢家才起 reaper。 */
+  /* deferred delete 的 reaper 派发：claim 必须
+     在退出循环的线程上同步做，赢家起一次性 reaper 抢 loopMutex_ join 后
+     delete。托管驱动路径（pumpOnce 循环）退出时同样走 loopComplete，
+     这段对两条路径等价。 */
   if (deferredDelete_.load() && claimDestroy()) {
     try {
       std::thread([this]() { this->finishDeferredDelete(); }).detach();
@@ -675,6 +611,88 @@ void VncSession::finishDeferredDelete()
 
   /* delete 必须在锁外：loopMutex_ 是 this 的成员，持锁析构它就是 UB。 */
   delete this;
+}
+
+bool VncSession::loopPrepare()
+{
+  if (sock_ == nullptr)
+    return false;
+
+  std::lock_guard<std::mutex> lock(loopMutex_);
+
+  if (loopStarted_.load())
+    return false;
+
+  if (loopThread_.joinable())
+    loopThread_.join();
+
+  stop_.store(false);
+  loopStarted_.store(true);
+  return true;
+}
+
+bool VncSession::pumpOnce(int timeoutMs)
+{
+  /* 1) 执行排队的输入/操作。 */
+  if (!drainInput())
+    return false;
+
+  if (stop_.load())
+    return false;
+
+  /* 2) 冲刷出站数据。 */
+  if (!flushOutput())
+    return false;
+
+  /* 静默对端也必须触发超时：每轮检查，不依赖网络消息。 */
+  checkAppleChannelTimeout();
+
+  /* 3) 等待网络可读（带超时，兼作停止轮询）。 */
+  int fd = sock_->getFd();
+
+#ifndef _WIN32
+  if (fd < 0 || fd >= FD_SETSIZE) {
+    std::this_thread::sleep_for(std::chrono::microseconds(timeoutMs * 1000));
+    if (stop_.load())
+      return false;
+    return processNetwork();
+  }
+#endif
+
+  fd_set rfds;
+  FD_ZERO(&rfds);
+  FD_SET(static_cast<decltype(fd)>(fd), &rfds);
+
+  struct timeval tv;
+  tv.tv_sec = 0;
+  tv.tv_usec = timeoutMs * 1000;
+
+  int n = select(fd + 1, &rfds, nullptr, nullptr, &tv);
+
+  if (stop_.load())
+    return false;
+
+  if (n < 0) {
+#ifdef _WIN32
+    if (WSAGetLastError() == WSAEINTR)
+      return true;
+#else
+    if (errno == EINTR)
+      return true;
+#endif
+    /* ⚠ 这里必须保持英文。这条消息不只用来显示——托管侧
+       ReconnectPolicy.IsRetryable 靠关键词（timeout / end of stream 等）
+       判断「该不该自动重连」。翻成中文会让它匹配不到，退化成兜底逻辑。
+       用户看到的中文由展示层 RfbErrorText.Localize 统一负责。 */
+    reportError("select() failed", 1);
+    return false;
+  }
+
+  if (n == 0)
+    return true;
+
+  /* 4) 处理所有当前可用的消息。 */
+  return processNetwork();
 }
 
 bool VncSession::drainInput()

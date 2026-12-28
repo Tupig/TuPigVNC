@@ -175,6 +175,14 @@ internal static class VncInterop
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_start_loop(IntPtr s);
 
+    /* ==== 缝迁移第 3 步：托管驱动事件循环 ==== */
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int vnc_loop_prepare(IntPtr s);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int vnc_pump_once(IntPtr s, int timeoutMs);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void vnc_loop_complete(IntPtr s);
+
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_stop(IntPtr s);
 
@@ -504,7 +512,7 @@ internal static class VncInterop
 /// VncSession 的托管包装：负责保持回调委托存活、把原生字符串转成托管字符串，
 /// 并在 Dispose 时释放原生会话（vnc_destroy 内部会停事件循环）。
 /// </summary>
-internal sealed class VncSession : IDisposable
+internal sealed class VncSession : IDisposable, ILoopSession
 {
     private IntPtr _handle;
     private readonly VncCallbacks _callbacks;
@@ -609,6 +617,9 @@ internal sealed class VncSession : IDisposable
     /* 缝迁移第 2 步：native→managed 事件经泵分发（野指针类 bug 结构性消灭）。
        三个同步回调（credentials/verify_cert/verify_hostkey）不经过泵，第 4 步处理。 */
     private readonly VncEventPump _pump = new();
+    // 缝迁移第 3 步：事件循环驱动权在托管侧。StartLoop 改为起 VncLoopDriver
+    // 逐轮调 vnc_pump_once；C++ 的 vnc_start_loop 内部线程路径保留但不再走。
+    private VncLoopDriver? _loopDriver;
     private readonly AppleRtfCallback _onAppleRtf;
     private readonly AppleHtmlCallback _onAppleHtml;
     private Action<byte[]>? _appleImageHandler;
@@ -855,14 +866,57 @@ internal sealed class VncSession : IDisposable
 
     public void StartLoop()
     {
+        // 缝迁移第 3 步：托管驱动路径。driver 起专职线程逐轮 pump_once，
+        // 事件回调仍经 _pump 分发（第 2 步），行为与 C++ 内部线程路径一致。
+        if (_loopDriver != null && _loopDriver.IsRunning)
+            return;
+        _loopDriver?.Dispose();
+        var driver = new VncLoopDriver(this);
+        if (!driver.Start())
+        {
+            driver.Dispose();
+            return;
+        }
+        _loopDriver = driver;
+    }
+
+
+    /// <summary>准备托管驱动循环。0 = 不能开始（未连接/已在跑）。</summary>
+    public int LoopPrepare()
+    {
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return 0;
+        try { return VncInterop.vnc_loop_prepare(handle); }
+        finally { Unpin(); }
+    }
+
+    /// <summary>执行一轮事件循环。0 = 必须停止并收尾。</summary>
+    public int PumpOnce(int timeoutMs)
+    {
+        IntPtr handle = Pin();
+        if (handle == IntPtr.Zero) return 0;
+        try { return VncInterop.vnc_pump_once(handle, timeoutMs); }
+        finally { Unpin(); }
+    }
+
+    /// <summary>托管循环退出后的收尾（必须恰好一次）。</summary>
+    public void LoopComplete()
+    {
         IntPtr handle = Pin();
         if (handle == IntPtr.Zero) return;
-        try { VncInterop.vnc_start_loop(handle); }
+        try { VncInterop.vnc_loop_complete(handle); }
         finally { Unpin(); }
     }
 
     public void Stop()
     {
+        // 缝迁移第 3 步：托管路径下停驱动器（内部会 RequestStop 打断
+        // 阻塞的 select/recv）；C++ 路径兼容保留。
+        if (_loopDriver != null)
+        {
+            _loopDriver.Stop();
+            return;
+        }
         IntPtr handle = Pin();
         if (handle == IntPtr.Zero) return;
         try { VncInterop.vnc_stop(handle); }
@@ -2005,6 +2059,16 @@ internal sealed class VncSession : IDisposable
         // 缝迁移第 2 步：先停事件泵——Stop 后队列残留事件按不变量丢弃，
         // 订阅方不会再收到已销毁会话的回调。
         _pump.Dispose();
+
+        // 缝迁移第 3 步：先停托管循环驱动（Stop→Join 驱动线程→complete
+        // 已在驱动线程内调过），再 destroy。驱动线程的 pump 还可能持
+        // Pin 在途，Dispose 顶部的 inflight 等待会兜住它。
+        try
+        {
+            _loopDriver?.Dispose();
+            _loopDriver = null;
+        }
+        catch { }
 
         try
         {
