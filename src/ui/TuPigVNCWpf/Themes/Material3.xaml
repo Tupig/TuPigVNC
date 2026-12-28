@@ -1,6 +1,7 @@
 <!-- TuPigVNC · 紧凑工作台主题。颜色、圆角和状态样式统一由本文件的资源字典定义。 -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
   <!-- ============ 调色板（对照定稿 :root 变量） ============ -->
   <!-- —panel -->
@@ -88,6 +89,23 @@
   <CornerRadius x:Key="CardRadius">6</CornerRadius>
   <CornerRadius x:Key="ButtonRadius">6</CornerRadius>
   <CornerRadius x:Key="GhostRadius">6</CornerRadius>
+
+  <!-- ============ 字号层级（方案 A-3：5 档，可判定） ============
+     不变量：全库 FontSize 必须引用以下刻度之一（或控件模板内的
+     TemplateBinding），不允许出现刻度之外的魔法数字。
+     层级：Display 20（大标题）> Title 15（分区头）> Body 13（正文）
+           > Caption 11（辅助/次要）> Mono 12（等宽数字）。
+     Caption 定为 11 而非 12：12 与 13 挤在一起没有层级感（实测诊断）。 -->
+  <sys:Double x:Key="FontSizeDisplay">20</sys:Double>
+  <sys:Double x:Key="FontSizeTitle">15</sys:Double>
+  <sys:Double x:Key="FontSizeBody">13</sys:Double>
+  <sys:Double x:Key="FontSizeCaption">11</sys:Double>
+  <sys:Double x:Key="FontSizeMono">12</sys:Double>
+
+  <!-- ============ 全局字体（Win11 变量字体优先，中文雅黑兜底） ============
+     Segoe UI Variable 在 Win11 自带；中文回退到雅黑 UI（比宋体渲染清晰）。
+     等宽场景（帧率/带宽）由使用处显式设 Consolas。 -->
+  <FontFamily x:Key="AppFontFamily">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI</FontFamily>
 
   <!-- 焦点轮廓在装饰层绘制，不改变控件尺寸。 -->
   <Style x:Key="KeyboardFocusRing">
@@ -440,7 +458,7 @@
                   Background="Transparent"
                   BorderBrush="Transparent"
                   BorderThickness="1"
-                  Padding="9,0"
+                  Padding="8,0"
                   SnapsToDevicePixels="True">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>

@@ -10,6 +10,14 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Themes/Material3.xaml"/>
             </ResourceDictionary.MergedDictionaries>
+            <!-- 全局字体（方案 A-3）：对所有窗口/控件的文本生效。
+                 TextElement.FontFamily 会被 Visual 继承；
+                 数字的等宽场景由使用处显式设 Consolas 覆盖。 -->
+            <Style TargetType="Window">
+                <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}"/>
+                <Setter Property="UseLayoutRounding" Value="True"/>
+                <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

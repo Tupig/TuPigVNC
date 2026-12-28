@@ -65,7 +65,7 @@
                             <TextBlock x:Name="PlayPauseText" Text="播放"/>
                         </Button>
                         <Button x:Name="RestartButton" Click="Restart_Click" Style="{StaticResource GhostButton}"
-                                Margin="7,0,0,0" Height="32" Padding="12,0" Content="从头播放"/>
+                                Margin="8,0,0,0" Height="32" Padding="12,0" Content="从头播放"/>
                     </StackPanel>
 
                     <!-- 倍速 -->
