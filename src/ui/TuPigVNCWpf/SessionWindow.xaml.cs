@@ -663,39 +663,11 @@ public partial class SessionWindow : Window
     }
 
     /// <summary>
-    /// 剪贴板同步状态（活 2C）。判据=核心四类计数（ServerCutText/Notify/
-    /// Provide/Caps）：全 0=没收到任何消息；有=收到了。
-    /// 措辞纪律：只陈述观察，不说「服务器不支持」。
-    /// 「收到≠落地」的区分：_clipboard.SkippedPushWhileBlurred 提供发送侧
-    /// 提示；接收侧「收到但未落地」需 ClipboardBridge 暴露，本版先报
-    /// 「已收到」，未落地细分待下一批（不猜）。
-    /// </summary>
-    private void RefreshClipboardStatus()
-    {
-        var (sct, notify, provide, caps) = _session.GetClipboardReception();
-        string text =
-            (sct + notify + provide) > 0u
-                ? $"已收到远端内容（传统 {sct} / 通知 {notify} / 数据 {provide}）"
-                : caps
-                    ? "服务器通告了剪贴板能力，尚未收到内容"
-                    : "截至本次检查未收到服务器的剪贴板消息";
-        if (_clipboard.SkippedPushWhileBlurred)
-            text += "；本机复制这次没发过去（会话窗口当时不在前台，可点「发送剪贴板」补发）";
-        StatsClipboard.Text = text;
-    }
-
-    /// <summary>
     /// 刷新网络统计。算法对照原版 CConn 的每秒采样：
     /// 帧率 = 一秒内的更新数；带宽 = 一秒内新增字节数 × 8；
     /// 像素率直接给累计值。计数器可能回退（重连后归零），
     /// 用无符号差值会绕回天文数字，所以先判断大小再相减。
     /// </summary>
-    // 不变量：该指标必须明确为估算时间差，不能作为精确网络延迟。
-    internal static string FormatFrameRequestSamples(uint medianMs, uint count, bool continuous) =>
-        continuous ? "不可测（服务端主动推送画面）"
-        : count == 0 ? "无数据（画面静止或对端未响应帧请求）"
-        : $"≈{medianMs}ms（请求→下一帧时间差·估算，基于 {count} 个样本）";
-
     private void RefreshStats()
     {
         if (_closing) return;
@@ -706,8 +678,6 @@ public partial class SessionWindow : Window
             _dispatcherLoad.Sample();
             AppleChannelWarning.Visibility = (AppleChannelStateOverrideForTest?.Invoke() ?? _session.GetAppleChannel().ChannelState) == 2
                 ? Visibility.Visible : Visibility.Collapsed;
-            var frameSamples = _session.GetFrameRequestSamples();
-            StatsRequestFrame.Text = FormatFrameRequestSamples(frameSamples.MedianMs, frameSamples.Count, frameSamples.Continuous);
             if (!_receivedFrame) return;
             var now = _session.GetStats();
             long ticks = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -764,7 +734,6 @@ public partial class SessionWindow : Window
                     StatsFps.Text = "—";
                     StatsBandwidth.Text = $"待连接 ({transport})";
                     StatsRtt.Text = "—";
-                    StatsFrameGap.Text = "—";
                     StatsDropped.Text = "—";
                     StatsResolution.Text = _frameWidth > 0 ? $"{_frameWidth} × {_frameHeight}" : "—";
                     StatsTotal.Text = "—";
@@ -786,10 +755,11 @@ public partial class SessionWindow : Window
             {
                 StatsFps.Text = $"{fps:0.0} fps";
                 StatsBandwidth.Text = $"{mbps:0.0} Mbps ({transport})";
+                // 延迟：对端不支持 fence（如 macOS 屏幕共享）是服务器的正常
+                // 限制，不是错误——显示「—」，不写「未测得」这类像报错的字。
                 StatsRtt.Text = rttMeasured
                     ? $"{ext.RttMs} ms"
-                    : ext.RttUnsupported ? "—（未测得 Fence）" : "测量中…";
-                StatsFrameGap.Text = ext.FrameGapMs > 0 ? $"{ext.FrameGapMs} ms" : "—";
+                    : ext.RttUnsupported ? "—" : "测量中…";
 
                 // 丢帧率 = 丢帧 / (总帧 + 丢帧)。总数是 0 时显示 0.0%。
                 long totalFrames = (long)now.Updates + ext.DroppedFrames;
@@ -798,9 +768,6 @@ public partial class SessionWindow : Window
                 StatsDropped.Text = $"{lossPct:0.0}% ({ext.DroppedFrames})";
                 StatsResolution.Text = $"{_frameWidth} × {_frameHeight}";
                 StatsTotal.Text = $"{now.Bytes / 1024.0 / 1024.0:0.0} MB · {mps:0.00} Mpx/s";
-
-                // 活 2：剪贴板同步状态（三分支，措辞守「未收到≠不支持」）。
-                RefreshClipboardStatus();
             }
 
             // 带宽趋势每秒采一个点，和浮层展开与否无关。放在展开判断
