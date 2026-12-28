@@ -154,7 +154,11 @@ VNC_API int vnc_connect(VncSession* s, const char* host, int port,
                         char* err, size_t errLen);
 
 /* 启动内部事件循环线程（非阻塞，立即返回）。
-   所有回调都在该线程上触发。重复调用无副作用。 */
+   所有回调都在该线程上触发。重复调用无副作用。
+   ⚠ 缝迁移第 4 步起，托管侧（VncLoopDriver）走 vnc_loop_prepare/
+   vnc_pump_once/vnc_loop_complete 驱动循环，本入口不再被产品调用，
+   仅为兼容保留（第 6 步 ABI 瘦身时评估移除）。两条路径共用同一份
+   pumpOnce 循环体，行为一致。 */
 VNC_API void vnc_start_loop(VncSession* s);
 
 /* 请求停止事件循环并等待线程退出（会阻塞）。

@@ -602,7 +602,11 @@ void VncSession::finishDeferredDelete()
   /* 走到这里的线程已经通过 claimDestroy() 拿到所有权，直接收尾。
      join 必须在 loopMutex_ 下做：requestStop() 也持同一把锁 join，
      两者不能并发操作 loopThread_ 对象。此刻事件循环线程已经返回，
-     join 会立即完成。 */
+     join 会立即完成。
+     缝迁移第 4 步：托管驱动路径（pumpOnce 循环）下 loopThread_ 从未
+     被赋值、joinable()==false，join 直接跳过——reaper 退化为纯
+     delete，行为正确（循环已在驱动线程退出、标志已在 loopComplete
+     复位，没有需要等待的线程）。C++ 内部线程路径保留原语义。 */
   {
     std::lock_guard<std::mutex> lock(loopMutex_);
     if (loopThread_.joinable())

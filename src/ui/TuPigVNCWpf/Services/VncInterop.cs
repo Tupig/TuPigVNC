@@ -173,6 +173,8 @@ internal static class VncInterop
         [Out] byte[]? err, UIntPtr errLen);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    // 缝迁移第 4 步：产品已不再调用（VncSession.StartLoop 走托管驱动）。
+    // 保留导入仅为兼容；第 6 步 ABI 瘦身时评估移除。
     public static extern void vnc_start_loop(IntPtr s);
 
     /* ==== 缝迁移第 3 步：托管驱动事件循环 ==== */
