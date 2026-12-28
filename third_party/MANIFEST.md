@@ -1,0 +1,74 @@
+# third_party/ 入库依赖台账
+
+> **定位**：本仓库「克隆即可用」（构建期零网络请求）依赖目录的正式台账。
+> 来源、版本、锚点哈希与更新流程以本文件为准；`.claude/rules/` 里的记录
+> 是过程材料，与台账冲突时**以台账为准**。
+>
+> **更新纪律**：任何 `third_party/` 内容变更必须同步更新本台账对应条目
+> （含锚点哈希重算），提交信息里写明「更新台账」。
+>
+> **校验方式**：本台账只锁**锚点文件**（见下），不做全树摘要——
+> 全树 25,000+ 文件每次构建都算一遍太重，锚点足以回答「依赖被本地改过没有」。
+> 锚点哈希校验命令：`sha256sum -c`（逐行）或用 CI 的校验步（待建）。
+> NuGet 的 7 个包是**全量哈希**（文件少且是网络下载件，风险最高）。
+
+## 台账
+
+| 依赖 | 内容 | 版本 | 锚点文件 | 许可证 | 登记日期 |
+|---|---|---|---|---|---|
+| cmake | 构建系统完整展开树（4140 文件，51 MiB） | 4.4.3 | `cmake/bin/cmake.exe` | OSI（见 `third_party/cmake` 内各 LICENSE） | 2026-12-28 |
+| dotnet | .NET SDK 完整展开树（5630 文件，858 MiB）——**CI 与本地同用这一份** | 11.0.101 | `dotnet/dotnet.exe` | MIT（见 `dotnet/LICENSE.txt`） | 2026-12-28 |
+| innosetup | 安装器编译器（98 文件，71 MiB） | 6/7 系（ISCC 6.x） | `innosetup/ISCC.exe` | Inno Setup License（见 `innosetup/`内文件） | 2026-12-28 |
+| nuget | 离线包源（7 个 nupkg，197 MiB）——运行时包**逐包全量哈希**锁版本 | 见下表 | 逐包 | 各包对应（aspnetcore/netcore/windowsdesktop=MIT；windows.sdk.net=MIT） | 2026-12-28 |
+| vcpkg | C++ 依赖**已安装树**（15390 文件，294 MiB）——`installed/` 是依赖本体不是缓存（见 dependency-cache-layout 规则） | zlib 1.4 等见 `vcpkg/installed/vcpkg/status` | 3 个（见下） | 各端口对应（zlib=Zlib，pixman=MIT，见 status） | 2026-12-28 |
+
+## 锚点哈希（sha256，2026-12-28 实算）
+
+```
+cmake/bin/cmake.exe          ab8247ca4554871e5d75c0ee118ee8663727bd6fdf37ad76b17e9cc8d5f286a8
+dotnet/dotnet.exe            918cd72751776db91ae11360944a7a559235320d243751321ed04bcaa390a962
+innosetup/ISCC.exe           e0f9f1dc32032650c6629f6dee41eb6d20ba140e4e3c07c25d8a24f9ba781644
+innosetup/Default.isl        f2bbf8236200fd41919ac9cfde05841066ae4194deb36d06dc9445fdef99883b
+vcpkg/installed/vcpkg/status                       f7fccb2f9148dfb1b55656aaa4886260d29c564e0ef2922991ce23b3f50f72d5
+vcpkg/installed/x64-windows-static/include/zlib.h  2c404dcaa08709c2a129aea18f3dad4fb5acc5cb52ef12b6223bf8e78c195801
+vcpkg/installed/x64-windows-static/lib/libzs.lib   c0caaf0580c38975bea605c4cdc065b885d0a7ea208189bf48018e0cdcbc56c0
+```
+
+> zlib.h 与 libzs.lib 的成对锁定是有意的：**头文件与静态库必须同源**，
+> 单锁一个会出现「头声明了新 ABI、库还是旧实现」的链接期错位。
+
+## NuGet 包全量哈希（逐包 sha256）
+
+```
+microsoft.aspnetcore.app.runtime.win-x64.11.0.0.nupkg       b121c568f8a9f02ffc24d72c29063157ad489d97904acc2d06ea0bc220049f35
+microsoft.aspnetcore.app.runtime.win-x64.11.0.1.nupkg       d2261b69db0cad54c12343540050ccd979613ad420f691547a363d260f7ff4c3
+microsoft.netcore.app.runtime.win-x64.11.0.0.nupkg          1acb5da59cd994d3d50c9c52a9701bc8342948a1d8e4165f49bedf267c286b36
+microsoft.netcore.app.runtime.win-x64.11.0.1.nupkg          1078cb1b159bb7936fd5671ec9ff73f9352f55efb74a49c4672391f7167e9746
+microsoft.windows.sdk.net.ref.10.0.19041.87.nupkg           a40057b09a13efede843b5189839e73e04d013d5c6420f45b6009abc8ddba220
+microsoft.windowsdesktop.app.runtime.win-x64.11.0.0.nupkg   1a5954e7945ecb3788cb88c66847e4c62d89e6739156355831029eb7d16d0c05
+microsoft.windowsdesktop.app.runtime.win-x64.11.0.1.nupkg   ab05ab0c5f99d3a5c38944507719e5e2440c9cdd0263f87c0228d4dbfa415adb
+```
+
+**当前生效的是 11.0.1 那三个**（与 `Directory.Build.props` 的
+`RuntimeFrameworkVersion=11.0.1` 配套）；11.0.0 三件是回退保险。
+
+## 更新流程（联网机上操作，产物拷回仓库提交）
+
+1. **cmake**：从 cmake.org 官方 zip 取目标版本，覆盖 `third_party/cmake/`；
+   重算锚点哈希更新本表；跑「干净 clone 从零构建」（dependency-cache-layout 第零节）。
+2. **dotnet**：从 dot.net 官方 zip 取 SDK；**必须同步**：本表锚点、
+   `Directory.Build.props` 的 `RuntimeFrameworkVersion`、
+   `third_party/nuget/` 的对应 runtime pack 三件套、
+   `.claude/handoff-keng.md` K-130 的升级步骤。
+3. **innosetup**：从 jrsoftware.org 取；ISCC.exe 换新后**必须重跑发版流程**
+   （安装清单核对会读 ISetup.chm 的语义，跨大版本先解包核对）。
+4. **nuget**：从 nuget.org flatcontainer 取；sha256 官方页可对照；
+   版本变更必须与 dotnet SDK 的 bundled runtime 配套。
+5. **vcpkg**：`installed/` 不允许手动改（规则：dependency 本体）。
+   升级端口 = 改 vcpkg.json + 全新 binary cache 重装，装完重算三个锚点。
+
+## 历史
+
+- 2026-12-28：建立台账（学 PackagesServer_App 的 third_party 治理，
+  适配为本项目的锚点模式；NuGet 哈希从 `.claude/rules/dependency-cache-layout.md`
+  迁入，两条已核对一致：`1078cb1b…`、`ab05ab0c…`）。
