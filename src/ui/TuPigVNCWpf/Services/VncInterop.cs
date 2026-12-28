@@ -442,26 +442,11 @@ internal static class VncInterop
     public static extern int vnc_rtt_measured(IntPtr s);
 
     /* 测试钩子：直接写入 RTT 统计（只给回归测试用）。 */
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    public static extern void vnc_test_set_rtt_stats(IntPtr s, uint rttMs, int measured);
-
-    /* 测试钩子：伪造服务器是否通告 SetDesktopSize 能力。 */
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    public static extern void vnc_test_set_supports_desktop_size(IntPtr s, int supported);
-
-    /* 测试钩子：输入队列里排着多少待处理操作。 */
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int vnc_test_queued_event_count(IntPtr s);
-
-    /* 测试钩子：清空输入队列（丢弃，不执行）。 */
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    public static extern void vnc_test_clear_queue(IntPtr s);
-
-    /* 测试钩子：RTT 测量实际使用的 fence flags。 */
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    public static extern uint vnc_test_rtt_fence_flags();
-
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        /* 测试钩子：伪造服务器是否通告 SetDesktopSize 能力。 */
+        /* 测试钩子：输入队列里排着多少待处理操作。 */
+        /* 测试钩子：清空输入队列（丢弃，不执行）。 */
+        /* 测试钩子：RTT 测量实际使用的 fence flags。 */
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_measure_rtt(IntPtr s);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -474,10 +459,7 @@ internal static class VncInterop
     public static extern void vnc_request_screen_layout(IntPtr s, int width,
         int height, [In] int[] screens, int count);
 
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int vnc_test_add(int a, int b);
-
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr vnc_version();
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -494,9 +476,7 @@ internal static class VncInterop
 
     // ---- 托管侧便捷方法 ----
 
-    public static int TestAdd(int a, int b) => vnc_test_add(a, b);
-
-    public static string Version()
+        public static string Version()
     {
         try
         {
@@ -1332,33 +1312,9 @@ internal sealed class VncSession : IDisposable, ILoopSession
     /// 伪造「服务器是否通告 SetDesktopSize 能力」。
     /// 真实服务器不会通告时，客户端应静默忽略 resize 请求而不是断连。
     /// </summary>
-    internal void TestSetSupportsDesktopSize(bool supported)
-    {
-        IntPtr handle = Pin();
-        if (handle == IntPtr.Zero) return;
-        try { VncInterop.vnc_test_set_supports_desktop_size(handle, supported ? 1 : 0); }
-        finally { Unpin(); }
-    }
-
-    /// <summary>输入队列里排着多少待处理操作（-1 表示句柄无效）。</summary>
-    internal int TestQueuedEventCount()
-    {
-        IntPtr handle = Pin();
-        if (handle == IntPtr.Zero) return -1;
-        try { return VncInterop.vnc_test_queued_event_count(handle); }
-        finally { Unpin(); }
-    }
-
-    /// <summary>清空输入队列（丢弃，不执行）。</summary>
-    internal void TestClearQueue()
-    {
-        IntPtr handle = Pin();
-        if (handle == IntPtr.Zero) return;
-        try { VncInterop.vnc_test_clear_queue(handle); }
-        finally { Unpin(); }
-    }
-
-    private void TrySetX509(string path, bool isCrl)
+        /// <summary>输入队列里排着多少待处理操作（-1 表示句柄无效）。</summary>
+        /// <summary>清空输入队列（丢弃，不执行）。</summary>
+        private void TrySetX509(string path, bool isCrl)
     {
         IntPtr handle = Pin();
         if (handle == IntPtr.Zero) return;
