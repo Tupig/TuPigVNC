@@ -167,6 +167,16 @@
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="Root" Property="Background" Value="{StaticResource AccentHoverBrush}"/>
+              <!-- 方案 A-5：hover 过渡 150ms（消灭瞬切反模式）。
+                   静态值用 Setter；过渡用 EnterActions 动画，退出瞬时复位
+                   （ExitActions 不加动画：鼠标移开后立即恢复更干脆）。 -->
+              <Trigger.EnterActions>
+                <BeginStoryboard>
+                  <ColorAnimation Storyboard.TargetName="Root"
+                                  Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)"
+                                  To="{StaticResource AccentHoverColor}" Duration="0:0:0.15"/>
+                </BeginStoryboard>
+              </Trigger.EnterActions>
             </Trigger>
             <Trigger Property="IsPressed" Value="True">
               <Setter TargetName="Root" Property="Opacity" Value="0.85"/>
@@ -266,6 +276,7 @@
 
   <!-- ============ 自绘标题栏按钮 .bar ============ -->
   <Style x:Key="CaptionButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}"/>
     <Setter Property="Foreground" Value="{StaticResource Text2Brush}"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="FontSize" Value="13"/>
@@ -328,6 +339,7 @@
 
   <!-- ============ 暗色输入框 ============ -->
   <Style x:Key="DarkTextBox" TargetType="TextBox">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}"/>
     <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
     <Setter Property="Background" Value="{StaticResource InputBrush}"/>
     <Setter Property="CaretBrush" Value="{StaticResource AccentBrush}"/>
@@ -705,6 +717,7 @@
 
   <!-- ============ 暗色密码框 ============ -->
   <Style x:Key="DarkPasswordBox" TargetType="PasswordBox">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}"/>
     <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
     <Setter Property="Background" Value="{StaticResource InputBrush}"/>
     <Setter Property="CaretBrush" Value="{StaticResource AccentBrush}"/>
