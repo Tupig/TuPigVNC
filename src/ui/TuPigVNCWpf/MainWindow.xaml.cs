@@ -2855,6 +2855,7 @@ public partial class MainWindow : Window
         _draft.Audio = _configuration.GetBoolean("Audio") ?? true;
         _draft.DisplayMode = _configuration.Get("FullScreenMode") ?? _draft.DisplayMode;
         _draft.RemoteResize = _configuration.GetBoolean("RemoteResize") ?? true;
+        _draft.WheelMultiplier = _configuration.Get("WheelMultiplier") ?? _draft.WheelMultiplier;
 
         // 选定显示器：配置里存的是 1 起的序号，反推回 Device 名。
         // 无条件先清空：旧配置可能没写这一项，残留上一次的选中项会让
@@ -3533,6 +3534,9 @@ public partial class MainWindow : Window
         public bool Shared { get; set; }
         public bool Reconnect { get; set; } = true;
         public bool Audio { get; set; } = true;
+        /// <summary>滚轮放大乘数（1–5）。默认必须与连接时的读法一致
+        /// （配置无键时按 3 处理，对齐 Windows 本地一格 3 行）。</summary>
+        public string WheelMultiplier { get; set; } = "3";
     }
     private void BuildSettingsTabs()
     {
@@ -3689,6 +3693,10 @@ public partial class MainWindow : Window
                 Check("同时按左右键模拟中键", nameof(UiSettings.EmulateMiddle), span: false);
                 Check("服务器未提供光标时显示本地光标", nameof(UiSettings.AlwaysCursor), span: false);
                 Field("本地光标类型", nameof(UiSettings.Cursor), new[] { "圆点", "系统" });
+                Heading("滚轮");
+                Field("滚轮放大倍数（1–5）", nameof(UiSettings.WheelMultiplier),
+                    new[] { "1", "2", "3", "4", "5" }, span: false);
+                Note("远程滚动一格转发几格。3 = 对齐 Windows 本地默认（一格 3 行）；连续快滚会自动加速，最高再乘 3。改后下一次连接生效。");
                 Heading("键盘"); Check("全屏时发送系统组合键", nameof(UiSettings.SystemKeys));
                 Check("全屏时使用原始键盘输入（试验）", nameof(UiSettings.ForegroundRawInput));
                 Note("仅在全屏会话画面获得焦点时生效，目前只支持美式布局。开启后，本机仍处理 Alt+Tab、Win 等系统组合键。");
@@ -3880,6 +3888,12 @@ public partial class MainWindow : Window
                 ApplyString("FullScreenSelectedMonitors", SerializeSelectedMonitors(), applied, "选定显示器");
             ApplyBool("RemoteResize", _draft.RemoteResize, applied, "同步远程分辨率");
             ApplyBool("Audio", _draft.Audio, applied, "播放服务器音频");
+            // 滚轮乘数：只允许 1–5，非法值一律回 3（与连接时的 Clamp 一致）。
+            {
+                string wheel = _draft.WheelMultiplier;
+                if (!int.TryParse(wheel, out int w) || w < 1 || w > 5) wheel = "3";
+                ApplyString("WheelMultiplier", wheel, applied, "滚轮放大倍数");
+            }
 
             // security 已在上面校验通过（空串早就 return 了）。
             ApplyString("SecurityTypes", security, applied, "安全类型");
