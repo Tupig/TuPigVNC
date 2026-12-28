@@ -533,8 +533,6 @@ namespace rfb {
     /// 最近发送 RTF 的指纹（发→收同 RTF 防回环，#48）。
     uint64_t appleSentRtfFingerprint_ = 0;
     AppleHtmlFn appleHtmlHandler_;
-    /// 最近发送 HTML 的指纹（发→收同 HTML 防回环，#48）。
-    uint64_t appleSentHtmlFingerprint_ = 0;
   };
 }
 #endif
