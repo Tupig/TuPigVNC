@@ -606,6 +606,9 @@ internal sealed class VncSession : IDisposable
     // 原生 vnc_set_apple_image_callback 只存函数指针，托管委托一旦被 GC
     // 回收，下一次原生回调就是野函数指针，直接崩溃。
     private readonly AppleImageCallback _onAppleImage;
+    /* 缝迁移第 2 步：native→managed 事件经泵分发（野指针类 bug 结构性消灭）。
+       三个同步回调（credentials/verify_cert/verify_hostkey）不经过泵，第 4 步处理。 */
+    private readonly VncEventPump _pump = new();
     private readonly AppleRtfCallback _onAppleRtf;
     private readonly AppleHtmlCallback _onAppleHtml;
     private Action<byte[]>? _appleImageHandler;
@@ -700,6 +703,7 @@ internal sealed class VncSession : IDisposable
         _onAppleImage = OnAppleImage;
         _onAppleRtf = OnAppleRtf;
         _onAppleHtml = OnAppleHtml;
+        _pump.Dispatch += DispatchPumpedEvent;
         _onCursor = OnCursor;
         _onCursorPos = (ud, x, y) => { };
         _onName = OnName;
@@ -1594,13 +1598,13 @@ internal sealed class VncSession : IDisposable
     private void OnServerInit(IntPtr ud, int w, int h, string? name,
         int bpp, int depth, int rs, int gs, int bs)
     {
-        try { ServerInit?.Invoke(w, h, name ?? ""); }
+        try { _pump.Post(new VncEventPump.RemoteEvent(0, w, h, 0, 0, name ?? "", null, 0)); }
         catch (Exception) { ReportCallbackFailure(nameof(OnServerInit)); }
     }
 
     private void OnFrameUpdate(IntPtr ud, int x, int y, int w, int h)
     {
-        try { FrameUpdate?.Invoke(x, y, w, h); }
+        try { _pump.Post(new VncEventPump.RemoteEvent(1, x, y, w, h, null, null, 0)); }
         catch (Exception) { ReportCallbackFailure(nameof(OnFrameUpdate)); }
     }
 
@@ -1613,7 +1617,7 @@ internal sealed class VncSession : IDisposable
             Interlocked.CompareExchange(ref _fatalError, reason, null);
             reason = FatalError!;
         }
-        try { Error?.Invoke(reason, fatal != 0); }
+        try { _pump.Post(new VncEventPump.RemoteEvent(2, fatal, 0, 0, 0, reason, null, 0)); }
         catch (Exception) { ReportCallbackFailure(nameof(OnError)); }
     }
 
@@ -1690,7 +1694,7 @@ internal sealed class VncSession : IDisposable
             // 尺寸和指针都要先校验：原生端可能传空光标（0×0）表示"用默认形状"。
             if (width <= 0 || height <= 0)
             {
-                CursorChanged?.Invoke(0, 0, 0, 0, Array.Empty<byte>());
+                _pump.Post(new VncEventPump.RemoteEvent(9, 0, 0, 0, 0, null, Array.Empty<byte>(), 0));
                 return;
             }
             long bytes = (long)width * height * 4;
@@ -1703,28 +1707,28 @@ internal sealed class VncSession : IDisposable
             // 回调返回后原生缓冲可能被复用，必须当场拷贝。
             var pixels = new byte[(int)bytes];
             Marshal.Copy(rgba, pixels, 0, pixels.Length);
-            CursorChanged?.Invoke(width, height, hotX, hotY, pixels);
+            _pump.Post(new VncEventPump.RemoteEvent(9, width, height, hotX, hotY, null, pixels, 0));
         }
         catch (Exception) { ReportCallbackFailure(nameof(OnCursor)); }
     }
 
     private void OnClipboard(IntPtr ud, string? text)
     {
-        try { ClipboardReceived?.Invoke(text ?? ""); }
+        try { _pump.Post(new VncEventPump.RemoteEvent(3, 0, 0, 0, 0, text ?? "", null, 0)); }
         catch (Exception) { ReportCallbackFailure(nameof(OnClipboard)); }
     }
 
     /// <summary>扩展剪贴板：远端剪贴板内容有变化（available=0 表示被清空）。</summary>
     private void OnClipboardAnnounce(IntPtr ud, int available)
     {
-        try { ClipboardAnnounced?.Invoke(available != 0); }
+        try { _pump.Post(new VncEventPump.RemoteEvent(4, available, 0, 0, 0, null, null, 0)); }
         catch (Exception) { ReportCallbackFailure(nameof(OnClipboardAnnounce)); }
     }
 
     /// <summary>扩展剪贴板：服务器要求我们发送本地剪贴板。</summary>
     private void OnClipboardRequest(IntPtr ud)
     {
-        try { ClipboardRequested?.Invoke(); }
+        try { _pump.Post(new VncEventPump.RemoteEvent(5, 0, 0, 0, 0, null, null, 0)); }
         catch (Exception) { ReportCallbackFailure(nameof(OnClipboardRequest)); }
     }
 
@@ -1794,22 +1798,53 @@ internal sealed class VncSession : IDisposable
         catch (Exception) { ReportCallbackFailure(nameof(OnAppleHtml)); }
     }
 
+    /// <summary>
+    /// 泵线程分发：把队列事件还原成原事件 Invoke（订阅方零改动）。
+    ///
+    /// 不变量：本方法只在泵线程上跑；单条失败记日志不影响后续事件
+    /// （VncEventPump 已 catch，这里再兜一层防分发器自身状态损坏）。
+    /// </summary>
+    private void DispatchPumpedEvent(VncEventPump.RemoteEvent e)
+    {
+        try
+        {
+            switch (e.Kind)
+            {
+                case 0: ServerInit?.Invoke(e.A, e.B, e.Text ?? ""); break;
+                case 1: FrameUpdate?.Invoke(e.A, e.B, e.C, e.D); break;
+                case 2: Error?.Invoke(e.Text ?? "", e.A != 0); break;
+                case 3: ClipboardReceived?.Invoke(e.Text ?? ""); break;
+                case 4: ClipboardAnnounced?.Invoke(e.A != 0); break;
+                case 5: ClipboardRequested?.Invoke(); break;
+                case 6: NameChanged?.Invoke(e.Text ?? ""); break;
+                case 7: LedChanged?.Invoke((uint)e.Extra); break;
+                case 8: Bell?.Invoke(); break;
+                case 9: CursorChanged?.Invoke(e.A, e.B, e.C, e.D,
+                             e.Bytes ?? Array.Empty<byte>()); break;
+                default:
+                    ReportCallbackFailure($"UnknownPumpedKind:{e.Kind}");
+                    break;
+            }
+        }
+        catch (Exception) { ReportCallbackFailure($"Dispatch:{e.Kind}"); }
+    }
+
 
     private void OnBell(IntPtr ud)
     {
-        try { Bell?.Invoke(); }
+        try { _pump.Post(new VncEventPump.RemoteEvent(8, 0, 0, 0, 0, null, null, 0)); }
         catch (Exception) { ReportCallbackFailure(nameof(OnBell)); }
     }
 
     private void OnLed(IntPtr ud, uint state)
     {
-        try { LedChanged?.Invoke(state); }
+        try { _pump.Post(new VncEventPump.RemoteEvent(7, 0, 0, 0, 0, null, null, state)); }
         catch (Exception) { ReportCallbackFailure(nameof(OnLed)); }
     }
 
     private void OnName(IntPtr ud, string? name)
     {
-        try { NameChanged?.Invoke(name ?? ""); }
+        try { _pump.Post(new VncEventPump.RemoteEvent(6, 0, 0, 0, 0, name ?? "", null, 0)); }
         catch (Exception) { ReportCallbackFailure(nameof(OnName)); }
     }
 
@@ -1966,6 +2001,10 @@ internal sealed class VncSession : IDisposable
 
         // 已经走正常释放路径，别让终结器再跑一遍
         GC.SuppressFinalize(this);
+
+        // 缝迁移第 2 步：先停事件泵——Stop 后队列残留事件按不变量丢弃，
+        // 订阅方不会再收到已销毁会话的回调。
+        _pump.Dispose();
 
         try
         {
