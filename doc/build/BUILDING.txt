@@ -165,9 +165,9 @@ Windows
 
   build.cmd -Installer
 
-  或（上游路径）：
-
-  cmake --build logs/cache/build/native --config Release --target installer
+  （安装包目标依赖 build.cs 每轮传入的发布目录 stage，单独跑
+  cmake --build --target installer 会因 publish 目录失效而失败；
+  打包逻辑在 src/build/release/CMakeLists.txt，想看细节从那里读。）
 
   使用 Inno Setup 创建 Windows 安装程序（TuPigVNC_x64.exe），输出位于
   logs/cache/build/native/release/。打包脚本源码位于 src/build/release
