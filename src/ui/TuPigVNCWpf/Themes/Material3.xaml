@@ -85,6 +85,26 @@
   <SolidColorBrush x:Key="LinkBrush" Color="{StaticResource LinkColor}"/>
   <SolidColorBrush x:Key="OnAccentBrush" Color="{StaticResource OnAccentColor}"/>
 
+  <!-- ============ 叠层语义（方案 A-2：浮层/状态栏专用） ============
+     会话窗口的画面浮层是「半透明黑叠在视频上」，不能用不透明的主色板。
+     值集中到这一处：将来做亮色主题只改这里。
+     不变量：浮层元素只许引用本段画刷，不许再写死带透明度的颜色值。 -->
+  <SolidColorBrush x:Key="OverlayBrush" Color="#C0101010"/>
+  <SolidColorBrush x:Key="OverlayPanelBrush" Color="#B31A1A1A"/>
+  <SolidColorBrush x:Key="OverlayStrokeBrush" Color="#2EFFFFFF"/>
+  <SolidColorBrush x:Key="OverlayStroke2Brush" Color="#40FFFFFF"/>
+  <SolidColorBrush x:Key="OverlayStroke3Brush" Color="#30FFFFFF"/>
+  <SolidColorBrush x:Key="OverlayTextBrush" Color="#FFE8E8E8"/>
+  <SolidColorBrush x:Key="OverlayTextDimBrush" Color="#FF9AA5AD"/>
+  <SolidColorBrush x:Key="OverlayTextFaintBrush" Color="#FF6E7A84"/>
+  <SolidColorBrush x:Key="OverlayTitleBrush" Color="#FFD8D8D8"/>
+  <SolidColorBrush x:Key="OverlayWarnBrush" Color="#FFFFC36A"/>
+  <SolidColorBrush x:Key="OverlayDataBrush" Color="#FFB8D0E8"/>
+  <SolidColorBrush x:Key="OverlayDataFaintBrush" Color="#FF8A96A0"/>
+  <SolidColorBrush x:Key="OverlayAccentBrush" Color="#FF6FB3E0"/>
+  <SolidColorBrush x:Key="OverlayWaveBgBrush" Color="#40202020"/>
+  <SolidColorBrush x:Key="OverlaySurfaceBrush" Color="#33FFFFFF"/>
+
   <!-- ============ 圆角（定稿：按钮/输入 6，导航/记录/标签 5） ============ -->
   <CornerRadius x:Key="CardRadius">6</CornerRadius>
   <CornerRadius x:Key="ButtonRadius">6</CornerRadius>

@@ -84,7 +84,7 @@
          「鼠标在这儿」又不刺眼。
        -->
        <Trigger Property="IsMouseOver" Value="True">
-        <Setter TargetName="Surface" Property="Background" Value="#33FFFFFF"/>
+        <Setter TargetName="Surface" Property="Background" Value="{StaticResource OverlaySurfaceBrush}"/>
        </Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -222,7 +222,7 @@
      （见 StatusOverlay_*），只有「查看状态」按钮例外。
    -->
    <Border x:Name="StatusOverlay" VerticalAlignment="Bottom" HorizontalAlignment="Stretch"
-           Background="#C0101010" BorderBrush="#2EFFFFFF" BorderThickness="0,1,0,0"
+           Background="{StaticResource OverlayBrush}" BorderBrush="{StaticResource OverlayStrokeBrush}" BorderThickness="0,1,0,0"
            Padding="10,4" TextOptions.TextFormattingMode="Display"
            MouseMove="StatusOverlay_MouseMove" MouseDown="StatusOverlay_MouseDown"
            MouseUp="StatusOverlay_MouseUp" MouseWheel="StatusOverlay_MouseWheel">
@@ -233,14 +233,14 @@
      </Grid.ColumnDefinitions>
      <!-- 状态文字：单行省略，悬停看全文（错误信息可能很长）。 -->
      <TextBlock x:Name="StatusText" Text="正在等待服务器发送远程画面…"
-                Foreground="#FFD8D8D8" FontSize="12" TextTrimming="CharacterEllipsis"
+                Foreground="{StaticResource OverlayTitleBrush}" FontSize="12" TextTrimming="CharacterEllipsis"
                 VerticalAlignment="Center" Margin="2,0,10,0"
                 ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                 AutomationProperties.LiveSetting="Polite"/>
      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
       <TextBlock x:Name="AppleChannelWarning" Visibility="Collapsed"
                  Text="Apple 私有剪贴板通道已降级，已回退标准 RFB 路径（剪贴板可能无法同步）"
-                 Foreground="#FFFFC36A" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"
+                 Foreground="{StaticResource OverlayWarnBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"
                  AutomationProperties.LiveSetting="Polite"/>
       <TextBlock x:Name="ScaleStatusText" Text="适应窗口" FontSize="12"
                  Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -265,7 +265,7 @@
    -->
    <Border x:Name="StatsOverlay" HorizontalAlignment="Right" VerticalAlignment="Top"
            Margin="0,12,12,0" Padding="12,8" CornerRadius="6"
-           Background="#B31A1A1A" BorderBrush="#40FFFFFF" BorderThickness="1"
+           Background="{StaticResource OverlayPanelBrush}" BorderBrush="{StaticResource OverlayStroke2Brush}" BorderThickness="1"
            Visibility="Visible" TextOptions.TextFormattingMode="Display"
            Cursor="Hand" MouseLeftButtonUp="StatsOverlay_Click"
            MouseMove="StatsOverlay_MouseMove" MouseDown="StatsOverlay_MouseDown"
@@ -279,11 +279,11 @@
        展开后宽度也跟着最长那行指标走，不会横跨整屏。
      -->
      <TextBlock x:Name="StatsCollapsed" Text="—" FontSize="11" FontFamily="Consolas"
-                Foreground="#FFE8E8E8" TextWrapping="NoWrap"/>
+                Foreground="{StaticResource OverlayTextBrush}" TextWrapping="NoWrap"/>
 
      <!-- 展开态：详细指标，默认隐藏 -->
      <StackPanel x:Name="StatsExpanded" Visibility="Collapsed" Margin="0,6,0,0">
-      <Border BorderBrush="#30FFFFFF" BorderThickness="0,1,0,0" Padding="0,6,0,0">
+      <Border BorderBrush="{StaticResource OverlayStroke3Brush}" BorderThickness="0,1,0,0" Padding="0,6,0,0">
        <Grid>
         <Grid.ColumnDefinitions>
          <ColumnDefinition Width="Auto" MinWidth="56"/>
@@ -299,66 +299,66 @@
          <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <TextBlock Text="帧率" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock Text="帧率" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
         <TextBlock x:Name="StatsFps" Grid.Column="1" Text="—" FontSize="11"
-                   FontFamily="Consolas" Foreground="#FFE8E8E8" Margin="0,2"/>
+                   FontFamily="Consolas" Foreground="{StaticResource OverlayTextBrush}" Margin="0,2"/>
 
-        <TextBlock Grid.Row="1" Text="带宽" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock Grid.Row="1" Text="带宽" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
         <TextBlock x:Name="StatsBandwidth" Grid.Row="1" Grid.Column="1" Text="—" FontSize="11"
-                   FontFamily="Consolas" Foreground="#FFE8E8E8" Margin="0,2"/>
+                   FontFamily="Consolas" Foreground="{StaticResource OverlayTextBrush}" Margin="0,2"/>
 
-        <TextBlock Grid.Row="2" Text="Fence" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"
+        <TextBlock Grid.Row="2" Text="Fence" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"
                    ToolTip="Fence 测量包含客户端排队、网络传输和对端处理时间，并非纯网络延迟。"/>
         <TextBlock x:Name="StatsRtt" Grid.Row="2" Grid.Column="1" Text="—" FontSize="11"
-                   FontFamily="Consolas" Foreground="#FFB8D0E8" Margin="0,2"
+                   FontFamily="Consolas" Foreground="{StaticResource OverlayDataBrush}" Margin="0,2"
                    ToolTip="Fence 测量包含客户端排队、网络传输和对端处理时间；未通告支持时不发送探测。"/>
 
-        <TextBlock Grid.Row="3" Text="帧间隔" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock Grid.Row="3" Text="帧间隔" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
         <TextBlock x:Name="StatsFrameGap" Grid.Row="3" Grid.Column="1" Text="—" FontSize="11"
-                   FontFamily="Consolas" Foreground="#FFE8E8E8" Margin="0,2"/>
+                   FontFamily="Consolas" Foreground="{StaticResource OverlayTextBrush}" Margin="0,2"/>
 
-        <TextBlock Grid.Row="4" Text="丢帧" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock Grid.Row="4" Text="丢帧" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
         <TextBlock x:Name="StatsDropped" Grid.Row="4" Grid.Column="1" Text="—" FontSize="11"
-                   FontFamily="Consolas" Foreground="#FFE8E8E8" Margin="0,2"/>
+                   FontFamily="Consolas" Foreground="{StaticResource OverlayTextBrush}" Margin="0,2"/>
 
-        <TextBlock Grid.Row="5" Text="分辨率" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock Grid.Row="5" Text="分辨率" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
         <TextBlock x:Name="StatsResolution" Grid.Row="5" Grid.Column="1" Text="—" FontSize="11"
-                   FontFamily="Consolas" Foreground="#FFE8E8E8" Margin="0,2"/>
+                   FontFamily="Consolas" Foreground="{StaticResource OverlayTextBrush}" Margin="0,2"/>
 
-        <TextBlock Grid.Row="6" Text="累计" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock Grid.Row="6" Text="累计" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
         <TextBlock x:Name="StatsTotal" Grid.Row="6" Grid.Column="1" Text="—" FontSize="11"
-                   FontFamily="Consolas" Foreground="#FF8A96A0" Margin="0,2"/>
+                   FontFamily="Consolas" Foreground="{StaticResource OverlayDataFaintBrush}" Margin="0,2"/>
 
         <!-- 活 2（2026-12-14）：剪贴板同步状态。措辞只陈述观察
              （「未收到」不说「不支持」——服务器可能稍后才发）。 -->
-        <TextBlock Grid.Row="7" Text="剪贴板" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock Grid.Row="7" Text="剪贴板" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
         <!-- 不变量：剪贴板与波形分别占行；长状态必须限宽换行，不能覆盖波形。 -->
         <TextBlock x:Name="StatsClipboard" Grid.Row="7" Grid.Column="1" Text="—" FontSize="11"
-                   Foreground="#FFE8E8E8" Margin="0,2" TextWrapping="Wrap" MaxWidth="240"
+                   Foreground="{StaticResource OverlayTextBrush}" Margin="0,2" TextWrapping="Wrap" MaxWidth="240"
                    ToolTip="本次会话与远端之间剪贴板内容的实际收发情况"/>
 
         <!-- 带宽趋势波形：最近约 60 秒的 Mbps。
              值列是 Auto，所以这里给固定宽度——Stretch 在 Auto 列里会塌成 0，
              波形就看不见了。宽度和上面几行数值的视觉宽度接近即可。
              用 Polyline 画折线，比每个点一个 Rectangle 省控件数。 -->
-        <TextBlock Grid.Row="8" Text="带宽趋势" FontSize="11" Foreground="#FF9AA5AD"
+        <TextBlock Grid.Row="8" Text="带宽趋势" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}"
                    Margin="0,6,8,2" VerticalAlignment="Top"/>
         <Border x:Name="StatsWaveBorder" Grid.Row="8" Grid.Column="1" Height="34" Width="120" Margin="0,6,0,0"
                 HorizontalAlignment="Left"
-                Background="#40202020" CornerRadius="3" Padding="2,2,2,2">
-         <Polyline x:Name="StatsWave" Stroke="#FF6FB3E0" StrokeThickness="1.2"
+                Background="{StaticResource OverlayWaveBgBrush}" CornerRadius="3" Padding="2,2,2,2">
+         <Polyline x:Name="StatsWave" Stroke="{StaticResource OverlayAccentBrush}" StrokeThickness="1.2"
                    Points="" Stretch="Fill" HorizontalAlignment="Stretch"
                    VerticalAlignment="Stretch"/>
         </Border>
-        <TextBlock Grid.Row="9" Text="请求时间差" FontSize="11" Foreground="#FF9AA5AD" Margin="0,2,8,2"/>
+        <TextBlock Grid.Row="9" Text="请求时间差" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
         <TextBlock x:Name="StatsRequestFrame" Grid.Row="9" Grid.Column="1" FontSize="11"
                    Text="无数据（画面静止或对端未响应帧请求）" TextWrapping="Wrap" MaxWidth="240"
-                   Foreground="#FFB8D0E8" Margin="0,2"
+                   Foreground="{StaticResource OverlayDataBrush}" Margin="0,2"
                    ToolTip="客户端写出帧请求到收到下一帧的时间差估算；可能包含服务端处理时间，且不一定对应本次请求（服务端可能合并响应或主动推帧），不是精确的网络 RTT。与 Fence 口径不同：起点不包含写出请求前的客户端排队。样本按请求写出时刻在读取时判断，超过 10 秒不计入统计，样本数会随时间减少。"/>
        </Grid>
       </Border>
       <!-- 收起提示：告诉用户点哪儿收起 -->
-      <TextBlock Text="点击收起" FontSize="10" Foreground="#FF6E7A84"
+      <TextBlock Text="点击收起" FontSize="10" Foreground="{StaticResource OverlayTextFaintBrush}"
                  HorizontalAlignment="Right" Margin="0,4,0,0"/>
      </StackPanel>
     </StackPanel>
