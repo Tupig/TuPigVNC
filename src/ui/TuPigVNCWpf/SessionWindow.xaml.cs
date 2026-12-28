@@ -185,11 +185,9 @@ public partial class SessionWindow : Window
         _session = session;
         _viewOnly = viewOnly;
         _macShortcuts = macShortcuts;
-        FileTransferButton.Visibility = viewOnly ? Visibility.Collapsed : Visibility.Visible;
-        // 活 2 三态禁用①：viewOnly 时「发送剪贴板」无意义（与自动同步的
-        // viewOnly 拦截一致）；「关发送」态在 Start 后由 ClipboardBridge
-        // 能力决定——桥构造于本窗口之后，在 OnLoaded 查 send 开关再禁。
-        SendClipboardButton.Visibility = viewOnly ? Visibility.Collapsed : Visibility.Visible;
+        // 2026-12-28 用户要求屏蔽这两个入口（XAML 里 Visibility=Collapsed）。
+        // 原 viewOnly 可见性逻辑删掉——屏蔽是全局的，不受 viewOnly 翻回 Visible。
+        // 活 2 三态禁用①注释失效同步删除：按钮都不显示了，禁用态无意义。
         _alwaysCursor = alwaysCursor;
         _displayMode = displayMode;
         _selectedMonitors = selectedMonitors ?? Array.Empty<int>();
@@ -212,10 +210,8 @@ public partial class SessionWindow : Window
         }
         _clipboard = new ClipboardBridge(session, viewOnly, acceptClipboard, sendClipboard, Dispatcher);
         _clipboard.UnsupportedLocalContent += message => StatusText.Text = message;
-        // 活 2 三态禁用②：用户在设置里关了「发送剪贴板」→ 按钮禁用（不是
-        // 隐藏——让用户知道功能存在、是被自己关的）。
-        if (!sendClipboard)
-            SendClipboardButton.IsEnabled = false;
+        // 活 2 三态禁用②：随按钮屏蔽（2026-12-28）一并失效——按钮不显示，
+        // 禁用态无意义。send 开关仍约束自动同步路径（ClipboardBridge 内部）。
         // 鼠标限速：按键变化立即发，纯移动按 PointerEventInterval 合并。
         // 录制挂在「实际发送」这条路径上而不是 MouseMove 上：MouseMove 的
         // 频率是鼠标回报率（1000Hz 很常见），录制它会让录像体积膨胀约
