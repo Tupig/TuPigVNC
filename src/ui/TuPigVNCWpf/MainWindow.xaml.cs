@@ -412,7 +412,8 @@ public partial class MainWindow : Window
                         quality.ApplyTo(session);
                         if (_configuration.GetBoolean("Audio") ?? true) session.SetAudioEnabled(true);
                         if (quality.AutoSelect) session.SetAutoSelectQuality(true);
-                        session.StartLoop();
+                        if (!session.StartLoop())
+                            throw new InvalidOperationException("无法启动会话事件循环（核心拒绝），已取消本次连接。");
                         string name = initialized.Task.WaitAsync(TimeSpan.FromMinutes(30), cancellation.Token)
                             .GetAwaiter().GetResult();
                         cancellation.Token.ThrowIfCancellationRequested();
@@ -690,7 +691,8 @@ public partial class MainWindow : Window
                         // 时发出。必须在 Connect 之后、StartLoop 之前设——之后再设
                         // 的话第一次请求已经带上默认编码了。
                         quality.ApplyTo(session);
-                        session.StartLoop();
+                        if (!session.StartLoop())
+                            throw new InvalidOperationException("无法启动会话事件循环（核心拒绝），已取消本次连接。");
                         // 握手超时：connect 本身是阻塞 P/Invoke，卡在
                         // TCP SYN 重传时取消令牌无法中断，只能靠这个上限
                         // 兜底。2 分钟足够慢网络完成 RFB 握手，又不会让

@@ -846,20 +846,24 @@ internal sealed class VncSession : IDisposable, ILoopSession
         finally { Unpin(); }
     }
 
-    public void StartLoop()
+    public bool StartLoop()
     {
         // 缝迁移第 3 步：托管驱动路径。driver 起专职线程逐轮 pump_once，
         // 事件回调仍经 _pump 分发（第 2 步），行为与 C++ 内部线程路径一致。
         if (_loopDriver != null && _loopDriver.IsRunning)
-            return;
+            return true;
         _loopDriver?.Dispose();
         var driver = new VncLoopDriver(this);
         if (!driver.Start())
         {
             driver.Dispose();
-            return;
+            // 修复（双子代理审查 C#-#2，2026-12-29）：失败原来静默 return，
+            // 调用方继续等初始化事件直到超时（正向 2 分钟/反向 30 分钟）。
+            // 改为返回 false，调用方立刻向用户报错。
+            return false;
         }
         _loopDriver = driver;
+        return true;
     }
 
 
@@ -2003,6 +2007,14 @@ internal sealed class VncSession : IDisposable, ILoopSession
                     // 最后一个 Unpin——它归零时对象才真没人用了。
                     _pendingDestroy = handle;
                     handle = IntPtr.Zero;
+                    // 修复（双子代理审查 C#-#1，2026-12-29）：超时路径原来
+                    // 直接 return，跳过 _pump.Dispose()/_loopDriver.Dispose()
+                    // ——泵线程继续在循环等待并通过事件订阅持有会话，反复
+                    // 超时会累积线程。泵/驱动的清理不依赖原生句柄存活
+                    // （它们只碰托管对象），这里补做，与正常路径对齐。
+                    // 最后的 Unpin 仍负责原生句柄本身，职责不冲突。
+                    try { _loopDriver?.Dispose(); _loopDriver = null; } catch { }
+                    try { _pump.Dispose(); } catch { }
                     break;
                 }
                 Monitor.Wait(_handleLock, (int)Math.Min(remaining, 1000));
