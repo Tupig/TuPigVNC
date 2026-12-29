@@ -349,7 +349,7 @@ public partial class MainWindow : Window
         bool foregroundRawInput = _configuration.GetBoolean("ForegroundRawInput") ?? false;
         // macOS 的复制/粘贴等快捷键用 Command 而不是 Ctrl。开启后
         // 把 Ctrl 自动转成 Command 发过去，用户不用记 Mac 的键位。
-        bool macShortcuts = _configuration.GetBoolean("MacShortcutMapping") ?? false;
+        bool macShortcuts = _configuration.GetBoolean("MacShortcutMapping") ?? true;
         bool alwaysCursor = _configuration.GetBoolean("AlwaysCursor") ?? true;
         bool reconnectOnError = _configuration.GetBoolean("ReconnectOnError") ?? true;
         string displayMode = _configuration.Get("FullScreenMode") ?? "窗口";
@@ -594,8 +594,8 @@ public partial class MainWindow : Window
         bool emulateMiddle = _configuration.GetBoolean("EmulateMiddleButton") ?? false;
         bool grabSystemKeys = _configuration.GetBoolean("FullscreenSystemKeys") ?? false;
         bool foregroundRawInput = _configuration.GetBoolean("ForegroundRawInput") ?? false;
-        bool macShortcuts = _configuration.GetBoolean("MacShortcutMapping") ?? false;
-        bool sharedSession = _configuration.GetBoolean("Shared") ?? false;
+        bool macShortcuts = _configuration.GetBoolean("MacShortcutMapping") ?? true;
+        bool sharedSession = _configuration.GetBoolean("Shared") ?? true;
         bool alwaysCursor = _configuration.GetBoolean("AlwaysCursor") ?? true;
         bool reconnectOnError = _configuration.GetBoolean("ReconnectOnError") ?? true;
         string displayMode = _configuration.Get("FullScreenMode") ?? "窗口";
@@ -2847,10 +2847,10 @@ public partial class MainWindow : Window
         _draft.EmulateMiddle = _configuration.GetBoolean("EmulateMiddleButton") ?? false;
         _draft.SystemKeys = _configuration.GetBoolean("FullscreenSystemKeys") ?? false;
         _draft.ForegroundRawInput = _configuration.GetBoolean("ForegroundRawInput") ?? false;
-        _draft.MacShortcuts = _configuration.GetBoolean("MacShortcutMapping") ?? false;
+        _draft.MacShortcuts = _configuration.GetBoolean("MacShortcutMapping") ?? true;
         _draft.AlwaysCursor = _configuration.GetBoolean("AlwaysCursor") ?? true;
         _draft.Cursor = _configuration.Get("CursorType") ?? _draft.Cursor;
-        _draft.Shared = _configuration.GetBoolean("Shared") ?? false;
+        _draft.Shared = _configuration.GetBoolean("Shared") ?? true;
         _draft.Reconnect = _configuration.GetBoolean("ReconnectOnError") ?? true;
         _draft.Audio = _configuration.GetBoolean("Audio") ?? true;
         _draft.DisplayMode = _configuration.Get("FullScreenMode") ?? _draft.DisplayMode;
@@ -3521,7 +3521,9 @@ public partial class MainWindow : Window
         public bool SystemKeys { get; set; }
         public bool ForegroundRawInput { get; set; }
         /// <summary>把 Ctrl 当 Mac 的 Command 发给被控端（连 macOS 时用）。</summary>
-        public bool MacShortcuts { get; set; }
+        /// <summary>默认必须与 DefaultBool/连接读取一致（?? true），
+        /// 否则「首次关闭」落不了盘（见 ApplyBool 注释）。</summary>
+        public bool MacShortcuts { get; set; } = true;
         public bool AcceptClipboard { get; set; } = true;
         public bool SendClipboard { get; set; } = true;
         public bool Ctrl { get; set; } = true;
@@ -3531,7 +3533,7 @@ public partial class MainWindow : Window
         public string DisplayMode { get; set; } = "窗口";
         public bool RemoteResize { get; set; } = true;
         public HashSet<string> SelectedMonitors { get; } = new();
-        public bool Shared { get; set; }
+        public bool Shared { get; set; } = true;
         public bool Reconnect { get; set; } = true;
         public bool Audio { get; set; } = true;
         /// <summary>滚轮放大乘数（1–5）。默认必须与连接时的读法一致
@@ -3979,9 +3981,11 @@ public partial class MainWindow : Window
     {
         "AcceptClipboard" or "SendClipboard" or "AlwaysCursor"
             or "ReconnectOnError" or "RemoteResize" or "Audio"
-            or "AutoSelect" => true,
-        // Mac 快捷键映射默认关闭：连 Windows/Linux 时把 Ctrl 换掉是错的。
-        "MacShortcutMapping" => false,
+            or "AutoSelect" or "Shared" => true,
+        // Mac 快捷键映射默认开启（2026-12-29 用户拍板）：主要场景连 Mac，
+        // Ctrl 自动转 Command 是符合直觉的；连 Windows/Linux 时在设置页
+        // 手动关掉即可。
+        "MacShortcutMapping" => true,
         _ => false,
     };
 
