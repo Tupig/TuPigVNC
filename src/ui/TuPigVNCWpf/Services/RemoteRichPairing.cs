@@ -53,6 +53,9 @@ internal sealed class RemoteRichPairing
     private Rich? _pendingRich;
     private string? _lastText;
     private bool _textLanded;
+    /// <summary>当前批次的富格式是否已处理（补写过或到达过）。
+    /// 用于区分 OnRich 的「本批迟到补写」与「下一批新富格式」（审查 #4）。</summary>
+    private bool _richRoundComplete;
 
     /// <summary>最近一次收到的纯文本（补写富格式时要用它）。</summary>
     internal string? PendingText => _lastText;
@@ -84,8 +87,10 @@ internal sealed class RemoteRichPairing
             return new Result(text, rich, false);
         }
         // 文本先到：先落地纯文本。富格式若随后到达，需用**同一份**文本补写
-        // （不变量 3），所以这里必须置 _textLanded。
+        // （不变量 3），所以这里必须置 _textLanded；round 未完成（该批
+        // 富格式还没来过），迟到补写窗口开着。
         _textLanded = true;
+        _richRoundComplete = false;
         return new Result(text, null, false);
     }
 
@@ -106,11 +111,25 @@ internal sealed class RemoteRichPairing
         if (rich.IsEmpty) return new Result(null, null, false);
         if (_textLanded && _lastText is { } text)
         {
-            // 文本已落地：补写富格式（文本不变）。
-            return new Result(text, rich, true);
+            // 修复（双子代理审查 #4，2026-12-29）：「文本已落地」分两种
+            // 情况，必须区分——
+            // a) 本批文本刚落地、富格式迟到 → 补写（不变量 3）；
+            // b) 上一批复制早已结束（其富格式已到过或已放弃）→ 新富格式
+            //    属于**下一批**复制，若先于它自己的文本到达，必须进暂存
+            //    区等待配对，绝不能补写到上一批的旧文本上（不变量 1）。
+            // 判据：_richRoundComplete 表示「上一批的富格式已经处理过」。
+            // 文本落地时若富格式还没来过，round 未完成——允许迟到补写；
+            // 一旦该批富格式补写过/到达过，round 完成，之后新富格式进暂存。
+            if (!_richRoundComplete)
+            {
+                _richRoundComplete = true;
+                return new Result(text, rich, true);
+            }
         }
-        // 文本还没落地（或还没有文本）：等待配对。
+        // 文本还没落地（或上一批已结束）：等待配对，与下一批文本一起落地。
         _pendingRich = rich;
+        _textLanded = false;   // 新一批开始：旧文本不再参与补写
+        _lastText = null;
         return new Result(null, null, false);
     }
 
@@ -120,5 +139,6 @@ internal sealed class RemoteRichPairing
         _pendingRich = null;
         _lastText = null;
         _textLanded = false;
+        _richRoundComplete = false;
     }
 }
