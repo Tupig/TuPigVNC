@@ -217,7 +217,7 @@ cmake --build logs/cache/build/native --config Release
 
 `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` 是静态 CRT（`/MT`），必须配 CMake ≥ 3.21，更早的版本会忽略这个变量，最后报 `LNK2038`。
 
-> 各平台更细的说明见 [`doc/build/BUILDING.txt`](doc/build/BUILDING.txt)，架构与发布布局见 [`doc/ARCHITECTURE.md`](doc/ARCHITECTURE.md)。
+> 各平台更细的说明见 [`doc/BUILDING.txt`](doc/BUILDING.txt)，架构与发布布局见 [`doc/ARCHITECTURE.md`](doc/ARCHITECTURE.md)。
 
 ---
 

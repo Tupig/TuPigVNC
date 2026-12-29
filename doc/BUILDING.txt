@@ -5,7 +5,7 @@
 本文分三部分：
   第一章  Windows x64 发布包 —— 一键构建（推荐，工具链随仓库分发）
   第二章  从源码全量构建 —— vcpkg + Visual Studio（上游 CMake 路径）
-  附录    上游 Unix 构建配方 —— Xvnc / TLS / 交叉编译（遗留参考，未纳入 CI 验证）
+  附录    已移除的 Unix 组件说明及未验证的上游交叉编译参考
 
 Windows x64 版本由两部分组成：
   - 原生核心（C++20）：RFB 协议、帧同步、输入注入，产出 TuPigVNCCore.dll
@@ -42,8 +42,7 @@ pixman 等静态库、Inno Setup、离线 NuGet 包。工具链入库 ≠ 全部
   所有构建均检查原生依赖并发布 WPF，校验通过后才替换 publish。
   不再支持 -Target Core / Wpf；请直接使用 build.cmd。
 
-  （-Test / -Coverage 属于测试，仅维护者本机可用，见下一条说明。
-   对外仓库不提供测试，正式环境与 test 无关。）
+  build.cmd 不接受 -Test 或 -Coverage 参数；测试资产不随本仓库分发。
 
 说明：
   - 干净 clone 后首次 -Installer 会自动静默解压 Inno Setup 运行时
@@ -126,7 +125,8 @@ src/build/cmake、src/build/release。根目录另外保留 doc/、third_party/�
 
 -- 调试构建 --
 
-在 CMake 命令行中添加 "-DCMAKE_BUILD_TYPE=Debug"。
+Visual Studio 多配置生成器：构建时使用 `cmake --build logs/cache/build/native --config Debug`。
+单配置生成器（例如 Ninja）：配置时设置 `-DCMAKE_BUILD_TYPE=Debug`。
 
 -- 便携（半静态）构建（上游遗留） --
 
@@ -145,8 +145,8 @@ WPF 前端按 bin/ 、runtime/ 、lib/ 三层重排：
   bin/TuPigVNC.deps.json     依赖清单（记录各文件实际位置）
   bin/TuPigVNC.runtimeconfig.json
   bin/zh-Hans\                简体中文界面资源
-  runtime\                    21 个原生运行库（coreclr、hostfxr、
-                              hostpolicy、WPF 渲染库等）
+  bin/runtime\                原生运行库（coreclr、WPF 渲染库等）；
+                              hostfxr 和 hostpolicy 位于 bin/
   lib\                        230 个托管程序集
   User\、logs\                运行时自动创建（用户数据与日志，
                               不在源码仓库中）
@@ -180,7 +180,7 @@ Windows
 Unix / macOS（上游遗留，未纳入 CI 验证）
 ---------------------------------------
 
-  make tarball    创建包含查看器的二进制压缩包
+  本项目不提供 Unix / macOS 客户端发行包；`tarball` 目标已移除。
 
   macOS 的 `make dmg` 目标已于 2026-12-24 删除：它打包的是上游 TigerVNC
   的 FLTK 查看器，而该目录早已不存在，目标从根上就跑不起来。留着只会
@@ -201,7 +201,7 @@ Xorg 源码补丁、PAM、SELinux、systemd、Wayland 等依赖。
 这些组件对应的源码（src/platform/unix/）已随上游服务端一起删除，
 配方留着只会让人以为本项目还支持 Unix 服务端构建。
 
-本项目**只构建并发布 Windows x64 客户端**。
+本项目发布 Windows x64 安装包，包含客户端及 Windows 被控端组件。
 Linux / macOS 是「可以连接的远端系统」，不是分发目标。
 
 
@@ -284,4 +284,4 @@ c:\Program Files\TuPigVNC 和 Unix 上的 /usr/local。
 （tigervncserver）和 FLTK 查看器（xtigervncviewer）。
 这两样本项目都没有——服务端源码已整块移除，查看器 2026-12-11 就删了。
 
-本项目**只发布 Windows x64 客户端**，不做各发行版的包。
+本项目发布 Windows x64 安装包（包含客户端及 Windows 被控端组件），不做 Linux 发行版的包。

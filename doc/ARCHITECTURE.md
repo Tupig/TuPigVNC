@@ -11,7 +11,7 @@
 |---|---|---|
 | `src/common/rfb/` | RFB 协议编解码、CConnection、各类消息读写器、Apple 私有剪贴板编解码 | 162 |
 | `src/common/core/` | 基础设施：Logger、Rect、Platform 抽象、更新检查器 | 37 |
-| `src/ui/TuPigVNCCore/` | 原生核心封装：`VncSession.{h,cxx}`（会话生命周期、事件循环、帧同步）、`VncAbi.{h,cxx}`（纯 C ABI + 异常边界） | 6 |
+| `src/ui/TuPigVNCCore/` | 原生核心封装：会话生命周期、事件循环单轮处理、帧同步及 C ABI；产品由托管线程驱动循环 | 6 |
 | `src/ui/TuPigVNCWpf/` | WPF 前端：主窗口、会话窗口、Services（剪贴板、凭据、重连、更新、隧道） | 10（顶层） |
 | `src/build/` | 构建脚本 `build.cs` 与发布打包配置 `release/` | 2（顶层） |
 
@@ -33,11 +33,9 @@ WPF 同环境正常。
 
 ```
 publish/
-├── bin/        主程序 TuPigVNC.exe + 原生核心 TuPigVNCCore.dll + 托管依赖
-│               + deps.json/runtimeconfig.json + 被控端 + zh-Hans\
-├── runtime/    原生运行库（coreclr、hostfxr、hostpolicy、WPF 渲染库…，
-│               即 deps.json 的 native 段）
-└── lib/        托管程序集（deps.json 的 runtime 段，路径改写为 ../lib/xxx.dll）
+├── bin/        主程序、原生核心、deps.json、runtimeconfig.json 与 zh-Hans 资源
+│   └── runtime/  原生运行库（coreclr、WPF 渲染库等）
+└── lib/        托管程序集（deps.json 的 runtime 段指向 ../lib/xxx.dll）
 ```
 
 安装包对应关系（`src/build/release/tigervnc.iss.in:66-69`）：
@@ -49,7 +47,7 @@ publish/
 
 ## 3. 工具目录 third_party/
 
-仓库自带离线工具链，整目录入库、零配置构建（`git ls-files third_party` = 25,017 个文件）：
+仓库携带部分工具及依赖；构建仍需预装 MSVC 编译器与 Windows SDK：
 
 ```
 third_party/
@@ -64,7 +62,7 @@ third_party/
 - 例外规则在 `.gitignore`：`bin/` 总规则下用 `!third_party/**/bin/` 放行，
   `!/third_party/cmake/**/*` 等强制入库。
 - **不在仓库内**：MSVC 编译器与 Windows SDK（必须预装 Visual Studio 2022/2026
-  含「C++ 桌面开发」工作负载），见 `build/BUILDING.txt` 第一章前置条件。
+  含「C++ 桌面开发」工作负载），见 `BUILDING.txt` 第一章前置条件。
 
 ## 4. 数据目录 User/ 与 logs/
 
@@ -89,7 +87,7 @@ macOS 屏幕共享**无视标准 ClientCutText/ServerCutText**、对 TigerVNC �
 | # | 规则 | 守卫位置 |
 |---|---|---|
 | I1 | 未识别为 Apple 对端（`isApplePeer()==false`）时，四种 Apple 消息一条都不构造、不发送 | `CConnection.cxx:676`（发送点判定，安全类型 31~36 启发式） |
-| I2 | AutoPasteboard 发出后 2 秒内无任何响应 → 通道降级回标准 RFB 路径，**绝不断连** | `ApplePasteboard.h:80`（`kDegradeTimeoutMs = 2000`） |
+| I2 | AutoPasteboard 发出后 2 秒内未收到 MiscStatus 或 Pasteboard 响应 → 通道降级回标准 RFB 路径 | `ApplePasteboard.h:80`（`kDegradeTimeoutMs = 2000`） |
 | I3 | Apple 对端**绝不允许**收到 TigerVNC 扩展剪贴板消息（ClipboardCaps/Notify/Provide/Request/Peek，实测断连） | `CConnection.cxx:1008,1015,1019`（`isExtensionClipboardSuppressed()` 三处守卫） |
 | I4 | 远端 paste板内容落到本机后不得原样发回（回环防护，两端同口径指纹） | `CConnection.cxx` 发送点记 `lastAppleSentFingerprint_` |
 | I5 | 通道状态机单向：Disabled → Active → Degraded，无回边 | `ApplePasteboard.h:68-70` |
