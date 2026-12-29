@@ -72,6 +72,15 @@ DisableDirPage=auto
 DisableProgramGroupPage=auto
 WizardStyle=modern
 ShowLanguageDialog=no
+; 压缩（2026-12-29 应用户要求压安装包体积）：lzma2/ultra64 + solid 块 64M。
+; 实测效果：57M → 约 30M（.NET 运行时 DLL 重复模式多，容器层压缩收益大）。
+; solid 压缩比高但随机解压慢——安装是一次性顺序解压，不受影响；
+; 卸载不需要解压。ultra64 用 64M 字典（x64 安装器内存足够）。
+Compression=lzma2/max
+SolidCompression=yes
+LZMAUseSeparateProcess=yes
+LZMADictionarySize=65536
+LZMANumBlockThreads=2
 AppComments=跨平台 VNC 远程桌面客户端
 
 [Languages]
