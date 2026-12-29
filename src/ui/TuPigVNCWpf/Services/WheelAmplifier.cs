@@ -20,6 +20,8 @@ namespace TuPigVNC.Wpf.Services
     /// 乘数×(1+2)），连滚停顿（>QuietMs）后回落到基础乘数。</para>
     /// <para>4. 方向翻转立即生效：反向滚动时加速状态清零（换方向的用户
     /// 预期是回到基础速度，不带着上次的加速冲过头）。</para>
+    /// <para>5. 幅度守恒（2026-12-29 修）：产出格数必须随 |Delta| 线性——
+    /// Delta=240 的产出 = 2 × Delta=120 的产出（合并事件不许被吞幅度）。</para>
     /// </summary>
     internal sealed class WheelAmplifier
     {
@@ -60,6 +62,14 @@ namespace TuPigVNC.Wpf.Services
             int direction = delta > 0 ? 1 : -1;
             long now = Environment.TickCount64;
 
+            // 修复（双子代理审查 #5，2026-12-29）：Delta 是「幅度」，一格=120。
+            // 触控板/高速滚动会合并出 Delta=240（两格）这类事件，原实现只取
+            // 正负号丢掉幅度——两格被当一格放大，少滚一半。
+            // 不变量 5（新）：放大格数必须随 |Delta| 线性增长——|Delta|=240
+            // 的产出 = 2 × |Delta|=120 的产出。先换算成格数再放大。
+            int units = Math.Max(1, Math.Abs(delta) / 120);   // 合并格数（微格 <120 也按 1 格起算）
+
+
             // 不变量 4：方向翻转或停顿超时 → 加速清零
             if (direction != _lastDirection || (_lastTickMs >= 0 && now - _lastTickMs > QuietMs))
             {
@@ -79,8 +89,8 @@ namespace TuPigVNC.Wpf.Services
                 _recentTicks.Clear();   // 升档后重新累计窗口，避免连续跳档
             }
 
-            // 不变量 1+2：总格数 = 基础乘数 × (1 + 加速档)，至少 1
-            int notches = Math.Max(1, _multiplier * (1 + _boost));
+            // 不变量 1+2+5：总格数 = 事件格数 × 基础乘数 × (1 + 加速档)，至少 1
+            int notches = Math.Max(1, units * _multiplier * (1 + _boost));
             return direction * notches;
         }
 
