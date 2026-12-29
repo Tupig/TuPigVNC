@@ -180,6 +180,17 @@ public partial class SessionWindow : Window
         bool macShortcuts = false, int wheelMultiplier = 3)
     {
         InitializeComponent();
+        // 工具栏按钮点击后焦点圈滞留（2026-12-29 用户报告）：WPF 按钮被
+        // 点击即拿键盘焦点，不点别处圈一直在；且焦点不在 DesktopImage 上
+        // 时部分键盘路径会断。统一处理：任何按钮点完把焦点还给远程画面。
+        // 用 AddHandler 挂 ButtonBase.Click 路由事件，覆盖工具栏全部按钮
+        // （性能/刷新/全屏/录制/断开…），以后加按钮自动带这条行为。
+        AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent,
+            new RoutedEventHandler((_, _) =>
+            {
+                if (!_closing && DesktopImage.Visibility == Visibility.Visible)
+                    DesktopImage.Focus();
+            }), handledEventsToo: true);
         // 滚轮乘数：0/负数/超界由 WheelAmplifier 钳回 3（放大变吞格是缺陷）。
         _wheelAmp = new WheelAmplifier(wheelMultiplier);
         _session = session;
