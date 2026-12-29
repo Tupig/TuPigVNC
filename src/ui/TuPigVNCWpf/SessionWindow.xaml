@@ -307,8 +307,8 @@
         <TextBlock x:Name="StatsFps" Grid.Column="1" Text="—" FontSize="11"
                    FontFamily="Consolas" Foreground="{StaticResource OverlayTextBrush}" Margin="0,2"/>
 
-        <TextBlock Grid.Row="1" Text="带宽" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
-        <TextBlock x:Name="StatsBandwidth" Grid.Row="1" Grid.Column="1" Text="—" FontSize="11"
+        <TextBlock Grid.Row="1" Text="丢帧" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
+        <TextBlock x:Name="StatsDropped" Grid.Row="1" Grid.Column="1" Text="—" FontSize="11"
                    FontFamily="Consolas" Foreground="{StaticResource OverlayTextBrush}" Margin="0,2"/>
 
         <TextBlock Grid.Row="2" Text="延迟" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"
@@ -317,12 +317,12 @@
                    FontFamily="Consolas" Foreground="{StaticResource OverlayDataBrush}" Margin="0,2"
                    ToolTip="Fence 测量包含客户端排队、网络传输和对端处理时间；未通告支持时不发送探测。"/>
 
-        <TextBlock Grid.Row="3" Text="丢帧" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
-        <TextBlock x:Name="StatsDropped" Grid.Row="3" Grid.Column="1" Text="—" FontSize="11"
+        <TextBlock Grid.Row="3" Text="分辨率" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
+        <TextBlock x:Name="StatsResolution" Grid.Row="3" Grid.Column="1" Text="—" FontSize="11"
                    FontFamily="Consolas" Foreground="{StaticResource OverlayTextBrush}" Margin="0,2"/>
 
-        <TextBlock Grid.Row="4" Text="分辨率" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
-        <TextBlock x:Name="StatsResolution" Grid.Row="4" Grid.Column="1" Text="—" FontSize="11"
+        <TextBlock Grid.Row="4" Text="带宽" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
+        <TextBlock x:Name="StatsBandwidth" Grid.Row="4" Grid.Column="1" Text="—" FontSize="11"
                    FontFamily="Consolas" Foreground="{StaticResource OverlayTextBrush}" Margin="0,2"/>
 
         <TextBlock Grid.Row="5" Text="累计" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>

@@ -427,7 +427,8 @@ internal static class VncInterop
 
     /// <summary>行车记录仪快照（缝迁移第 1 步）：ABI 调用/回调计数字符串。</summary>
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern UIntPtr vnc_get_abi_snapshot(IntPtr s, byte[] buf, UIntPtr cap);
+    // buf 允许 null（第一次调用只问长度，传 (byte[]?)null 是契约用法）。
+    internal static extern UIntPtr vnc_get_abi_snapshot(IntPtr s, byte[]? buf, UIntPtr cap);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_get_frame_timing(IntPtr s,
