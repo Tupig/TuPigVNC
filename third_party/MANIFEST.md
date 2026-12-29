@@ -10,7 +10,7 @@
 > **校验方式**：本台账只锁**锚点文件**（见下），不做全树摘要——
 > 全树 25,000+ 文件每次构建都算一遍太重，锚点足以回答「依赖被本地改过没有」。
 > 锚点哈希校验命令：`sha256sum -c`（逐行）或用 CI 的校验步（待建）。
-> NuGet 的 7 个包是**全量哈希**（文件少且是网络下载件，风险最高）。
+> NuGet 的 11 个包是**全量哈希**（文件少且是网络下载件，风险最高）。
 
 ## 台账
 
@@ -18,8 +18,8 @@
 |---|---|---|---|---|---|
 | cmake | 构建系统完整展开树（4140 文件，51 MiB） | 4.4.3 | `cmake/bin/cmake.exe` | OSI（见 `third_party/cmake` 内各 LICENSE） | 2026-12-28 |
 | dotnet | .NET SDK 完整展开树（5630 文件，858 MiB）——**CI 与本地同用这一份** | 11.0.101 | `dotnet/dotnet.exe` | MIT（见 `dotnet/LICENSE.txt`） | 2026-12-28 |
-| innosetup | 安装器编译器（98 文件，71 MiB） | 6/7 系（ISCC 6.x） | `innosetup/ISCC.exe` | Inno Setup License（见 `innosetup/`内文件） | 2026-12-28 |
-| nuget | 离线包源（7 个 nupkg，197 MiB）——运行时包**逐包全量哈希**锁版本 | 见下表 | 逐包 | 各包对应（aspnetcore/netcore/windowsdesktop=MIT；windows.sdk.net=MIT） | 2026-12-28 |
+| innosetup | 安装器编译器（98 文件，71 MiB） | 7.1.1（`ISCC.exe --version`） | `innosetup/ISCC.exe` | Inno Setup License（见 `innosetup/`内文件） | 2026-12-28 |
+| nuget | 离线包源（11 个 nupkg）——逐包全量哈希锁版本 | 见下表 | 逐包 | 各包许可见包内声明 | 2026-12-29 |
 | vcpkg | C++ 依赖**已安装树**（15390 文件，294 MiB）——`installed/` 是依赖本体不是缓存（见 dependency-cache-layout 规则） | zlib 1.4 等见 `vcpkg/installed/vcpkg/status` | 3 个（见下） | 各端口对应（zlib=Zlib，pixman=MIT，见 status） | 2026-12-28 |
 
 ## 锚点哈希（sha256，2026-12-28 实算）
@@ -42,6 +42,10 @@ vcpkg/installed/x64-windows-static/lib/libzs.lib   c0caaf0580c38975bea605c4cdc06
 ```
 microsoft.aspnetcore.app.runtime.win-x64.11.0.0.nupkg       b121c568f8a9f02ffc24d72c29063157ad489d97904acc2d06ea0bc220049f35
 microsoft.aspnetcore.app.runtime.win-x64.11.0.1.nupkg       d2261b69db0cad54c12343540050ccd979613ad420f691547a363d260f7ff4c3
+microsoft.dotnet.ilcompiler.11.0.1.nupkg                    b0fd4cd29b3b23df58cdd29e9b37a97bb8f2c76b6214277bafc1714974177cfe
+microsoft.net.illink.tasks.11.0.1.nupkg                    d46dbab242b683c793f522ce1e5a8f25486ec7b87a2cf1b6e72ac15503605016
+microsoft.netcore.app.runtime.nativeaot.win-x64.11.0.1.nupkg 33e902cfa62f196f093f9c1c9407ab27e62df0de35e9d60cacad096cbb050974
+runtime.win-x64.microsoft.dotnet.ilcompiler.11.0.1.nupkg   40b9ca3182b12c9a9cbbba4930701a73ece93b52c81786938b5cb7751f2c9752
 microsoft.netcore.app.runtime.win-x64.11.0.0.nupkg          1acb5da59cd994d3d50c9c52a9701bc8342948a1d8e4165f49bedf267c286b36
 microsoft.netcore.app.runtime.win-x64.11.0.1.nupkg          1078cb1b159bb7936fd5671ec9ff73f9352f55efb74a49c4672391f7167e9746
 microsoft.windows.sdk.net.ref.10.0.19041.87.nupkg           a40057b09a13efede843b5189839e73e04d013d5c6420f45b6009abc8ddba220
@@ -49,15 +53,15 @@ microsoft.windowsdesktop.app.runtime.win-x64.11.0.0.nupkg   1a5954e7945ecb3788cb
 microsoft.windowsdesktop.app.runtime.win-x64.11.0.1.nupkg   ab05ab0c5f99d3a5c38944507719e5e2440c9cdd0263f87c0228d4dbfa415adb
 ```
 
-**当前生效的是 11.0.1 那三个**（与 `Directory.Build.props` 的
-`RuntimeFrameworkVersion=11.0.1` 配套）；11.0.0 三件是回退保险。
+仓库保留 11.0.0 和 11.0.1 两组运行时包。`Directory.Build.props` 未固定
+`RuntimeFrameworkVersion`；实际选用版本由入库 SDK 的配置及发布参数决定。
 
 ## 更新流程（联网机上操作，产物拷回仓库提交）
 
 1. **cmake**：从 cmake.org 官方 zip 取目标版本，覆盖 `third_party/cmake/`；
    重算锚点哈希更新本表；跑「干净 clone 从零构建」（dependency-cache-layout 第零节）。
 2. **dotnet**：从 dot.net 官方 zip 取 SDK；**必须同步**：本表锚点、
-   `Directory.Build.props` 的 `RuntimeFrameworkVersion`、
+   `Directory.Build.props` 的运行时版本说明、
    `third_party/nuget/` 的对应 runtime pack 三件套、
    `.claude/handoff-keng.md` K-130 的升级步骤。
 3. **innosetup**：从 jrsoftware.org 取；ISCC.exe 换新后**必须重跑发版流程**

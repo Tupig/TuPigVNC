@@ -78,7 +78,6 @@ ShowLanguageDialog=no
 ; 卸载不需要解压。ultra64 用 64M 字典（x64 安装器内存足够）。
 Compression=lzma2/max
 SolidCompression=yes
-LZMAUseSeparateProcess=yes
 LZMADictionarySize=65536
 LZMANumBlockThreads=2
 AppComments=跨平台 VNC 远程桌面客户端

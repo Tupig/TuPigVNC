@@ -16,8 +16,9 @@ bundled runtime 的 DAC 文件名（`mscordaccore_amd64_amd64_*.dll`）随补丁
 ## 配套一致性（升级时三处必须同步改）
 
 1. 本树 + 本文件版本号；
-2. `Directory.Build.props` 的 `RuntimeFrameworkVersion`（自包含发布钉死 runtime pack）；
-3. `third_party/nuget/` 里对应的 3 个 runtime pack（netcore/windowsdesktop/aspnetcore）。
+2. `third_party/nuget/` 里对应的 3 个 runtime pack（netcore/windowsdesktop/aspnetcore），
+   以及 SDK 对文件级 C# 脚本隐式要求的 ilcompiler / illink / nativeaot 包；
+3. `Directory.Build.props` 的运行时版本说明（当前未钉 `RuntimeFrameworkVersion`）。
 
 三者不同步的表现：publish 出的包文件清单漂移、CI 与本地产物不一致。
 
