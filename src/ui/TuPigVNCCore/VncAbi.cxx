@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -67,18 +68,36 @@ void copyError(char* dest, size_t capacity, std::string_view message)
 std::atomic<VncLogFn> g_logCb{nullptr};
 std::atomic<void*> g_logUd{nullptr};
 
+/* 修复（双子代理审查 C++-#3，2026-12-29）：上面两个独立原子只保证
+   「看到新 cb 必看到配套 ud」（release/acquire 单向配对），不保证
+   「换回调/注销瞬间」读到的一对来自同一次 set——读线程 A 已拿旧 cb
+   后 B 完成新一轮 set（ud 已更新），A 再读 ud 就拿到新 ud 配旧 cb。
+   当前产品只有一个注册点（VncLogSink 初始化，一次注册终身不换、
+   ud 恒为 nullptr），竞态不可达；但 ABI 是公开承诺，不赌调用方。
+   防护：注册端加互斥 + 读端快照进局部变量后再判空使用——至少保证
+   「同一逻辑时刻的 cb/ud 一起被读走」，注销（cb=nullptr）永远不会
+   拿着半更新状态调进托管。 */
+std::mutex g_logCbMutex;
+
 class ForwardingLogger : public core::Logger {
 public:
   ForwardingLogger() : core::Logger("core") {}
 
   void write(int level, const char* logname, const char* message) override
   {
-    /* acquire 读：保证下面的 g_logUd 读到的不是「cb 已更新、ud 还没写」
-       的中间状态。 */
-    VncLogFn cb = g_logCb.load(std::memory_order_acquire);
+    /* 修复（审查 C++-#3）：锁住注册互斥做快照——set 端持同一把锁写入，
+       读端不会拿到「半更新」的一对（旧 cb 配新 ud / 新 cb 配旧 ud）。
+       日志路径每条消息抢一次无竞争 mutex（注册只在进程生命周期发生
+       一两次），开销可忽略；换来的是「cb/ud 永远成对」的硬保证。 */
+    VncLogFn cb;
+    void* ud;
+    {
+      std::lock_guard<std::mutex> lock(g_logCbMutex);
+      cb = g_logCb.load(std::memory_order_relaxed);
+      ud = g_logUd.load(std::memory_order_relaxed);
+    }
     if (cb == nullptr)
       return;
-    void* ud = g_logUd.load(std::memory_order_relaxed);
 
     /* 必须兜住所有异常。
        这是个 C++ 虚函数，但回调进的是托管代码——托管侧一旦抛
@@ -774,6 +793,12 @@ VNC_API size_t vnc_get_abi_snapshot(VncSession* s, char* buf, size_t cap)
     const std::string snap = s->abiSnapshot();
     if (buf == nullptr)
       return snap.size() + 1;
+    /* 修复（双子代理审查 C++-#5，2026-12-29）：cap=0 时 cap-1 无符号
+       下溢成天文数字，min 后仍向零容量缓冲 memcpy——越界写。
+       不变量（可判定）：cap==0 时绝不允许向 buf 写任何字节；
+       返回值恒为所需容量（snap.size()+1），调用方据此重试。 */
+    if (cap == 0)
+      return snap.size() + 1;
     const size_t n = std::min(cap - 1, snap.size());
     std::memcpy(buf, snap.c_str(), n);
     buf[n] = '\0';
@@ -1104,12 +1129,12 @@ VNC_API void vnc_set_log_callback(VncLogFn cb, void* ud)
 {
   abiGlobalCall("vnc_set_log_callback");
   try {
-    /* 顺序不能反：先写 ud，再用 release 写 cb。
-       读取侧先 acquire 读 cb、非空才读 ud，这样「看到新 cb」必然
-       「看到配套的 ud」。反过来写的话，正在写日志的线程可能拿到
-       新 cb 配旧 ud——回调进一个已经失效的上下文。 */
+    /* 修复（审查 C++-#3）：写入端与读端（ForwardingLogger::write）共持
+       g_logCbMutex——快照成对读出/写入，杜绝「新 cb 配旧 ud」的中间态。
+       原来的 release/acquire 只保证单向可见性，不保证成对。 */
+    std::lock_guard<std::mutex> lock(g_logCbMutex);
     g_logUd.store(ud, std::memory_order_relaxed);
-    g_logCb.store(cb, std::memory_order_release);
+    g_logCb.store(cb, std::memory_order_relaxed);
 
     if (cb == nullptr)
       return;

@@ -190,7 +190,15 @@ VNC_API void vnc_stop(VncSession* s);
 /* 销毁会话。内部会自动请求停止。
    若在事件循环线程（例如回调里）调用，不会当场删除——那会析构 joinable
    的线程并触发 std::terminate。此时改为「标记待销毁」，由事件循环线程
-   退出前自行释放。调用方在回调返回后必须视为句柄已失效。 */
+   退出前自行释放。调用方在回调返回后必须视为句柄已失效。
+
+   ⚠ 托管驱动路径的销毁契约（双子代理审查 C++-#1 结案，2026-12-29）：
+   托管驱动（vnc_loop_prepare + 逐轮 vnc_pump_once）模式下，驱动线程
+   不是本 DLL 创建的，vnc_destroy **不会**（也不该）替调用方 join 它。
+   调用方必须保证：调 vnc_destroy 前驱动线程已退出（先停泵、join
+   驱动线程，再销毁）。参考实现见托管侧 VncInterop.Dispose——顺序是
+   _loopDriver.Dispose()（Stop→Join）→ vnc_destroy。裸调不守此序的
+   后果是 pumpOnce 访问已释放对象（UAF），ABI 层无法兜底。 */
 VNC_API void vnc_destroy(VncSession* s);
 
 /* ==== 缝迁移第 3 步：托管驱动事件循环 ====
@@ -430,7 +438,10 @@ VNC_API void vnc_set_apple_image_callback(
 VNC_API int vnc_send_apple_rtf(VncSession* s, const uint8_t* rtf, uint32_t len);
 
 /* Apple RTF 剪贴板（#48）：注册远端 RTF 回调（事件循环线程触发，
-   data 只在回调期间有效）。fn 可为 null（取消）。 */
+   data 只在回调期间有效）。fn 可为 null（取消）。
+   注意：RTF/HTML 走**独立回调**到达，与传统 ServerCutText 纯文本
+   路径并行（双子代理审查 C#-#3 结案，2026-12-29——托管侧聚焦路径
+   的富格式由这些回调驱动，不是漏读；配对逻辑见 RemoteRichPairing）。 */
 VNC_API void vnc_set_apple_rtf_callback(
   VncSession* s,
   void (*fn)(void* ud, const uint8_t* data, size_t len),

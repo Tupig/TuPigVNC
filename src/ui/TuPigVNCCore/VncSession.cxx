@@ -780,6 +780,13 @@ bool VncSession::processNetwork()
 
 bool VncSession::enqueue(std::function<void()> fn)
 {
+  /* 修复（双子代理审查 C++-#6，2026-12-29）：只查队列满不查停止态，
+     循环已停（会话未销毁）时入队返回 true，调用方以为发出去了，
+     实际没有任何线程会处理——图片/键鼠静默丢失。
+     不变量（可判定）：stop_ 置位后 enqueue 必须返回 false，
+     调用方据此走「未发出」回退路径。 */
+  if (stop_.load(std::memory_order_relaxed))
+    return false;
   {
     std::lock_guard<std::mutex> lock(queueMutex_);
     /* 事件循环卡住（正阻塞在 recv/send 里）时，持续发送的键鼠事件会
@@ -820,7 +827,16 @@ unsigned VncSession::abiSlot(const char* name)
 
 void VncSession::abiCall(const char* name)
 {
-  abi_.calls[abiSlot(name)].fetch_add(1, std::memory_order_relaxed);
+  /* 修复（双子代理审查 C++-#4，2026-12-29）：abiSlot 里 push_back 可能
+     抛 bad_alloc（分配失败）、lock 可能抛 system_error——异常一旦穿出
+     abiGuard（它本身在多数 ABI 入口的 try **之外**）就越过「C ABI 不抛」
+     的承诺，MSVC 下跨语言边界直接 terminate。
+     不变量：打点失败只允许损失计数精度，绝不允许改变调用方可见行为
+     ——所以这里整体吞异常（与 abiGuard 的注释承诺一致）。 */
+  try {
+    abi_.calls[abiSlot(name)].fetch_add(1, std::memory_order_relaxed);
+  } catch (...) {
+  }
 }
 
 void VncSession::abiCallbackFired(bool threw)
