@@ -2855,7 +2855,7 @@ public partial class MainWindow : Window
         _draft.ForegroundRawInput = _configuration.GetBoolean("ForegroundRawInput") ?? false;
         _draft.MacShortcuts = _configuration.GetBoolean("MacShortcutMapping") ?? true;
         _draft.AlwaysCursor = _configuration.GetBoolean("AlwaysCursor") ?? true;
-        _draft.Cursor = _configuration.Get("CursorType") ?? _draft.Cursor;
+
         _draft.Shared = _configuration.GetBoolean("Shared") ?? true;
         _draft.Reconnect = _configuration.GetBoolean("ReconnectOnError") ?? true;
         _draft.Audio = _configuration.GetBoolean("Audio") ?? true;
@@ -3522,7 +3522,6 @@ public partial class MainWindow : Window
         /// <summary>本地光标。默认值必须与连接时的读法一致（?? true），
         /// 否则界面显示「关」而实际连接时是「开」——用户改一次就关不掉了。</summary>
         public bool AlwaysCursor { get; set; } = true;
-        public string Cursor { get; set; } = "系统";
         /// <summary>全屏系统组合键。默认值必须与连接时的读法一致（?? false）。</summary>
         public bool SystemKeys { get; set; }
         public bool ForegroundRawInput { get; set; }
@@ -3700,7 +3699,10 @@ public partial class MainWindow : Window
                 Heading("鼠标");
                 Check("同时按左右键模拟中键", nameof(UiSettings.EmulateMiddle), span: false);
                 Check("服务器未提供光标时显示本地光标", nameof(UiSettings.AlwaysCursor), span: false);
-                Field("本地光标类型", nameof(UiSettings.Cursor), new[] { "圆点", "系统" });
+                // 2026-12-29 用户真机验证后拍板屏蔽：连 Mac 等对端全程
+                // 发自定义光标，回退形态永远不可见，选项没有适用场景
+                // （issue #80 接线的后续裁决）。配置键 CursorType 保留
+                // 兼容（旧配置里的值无害，无人再读）。
                 Heading("滚轮");
                 Field("滚轮放大倍数（1–5）", nameof(UiSettings.WheelMultiplier),
                     new[] { "1", "2", "3", "4", "5" }, span: false);
@@ -3808,7 +3810,7 @@ public partial class MainWindow : Window
         Enable(nameof(UiSettings.Crl), useCert);
         Enable(nameof(UiSettings.Ca) + "Browse", useCert);
         Enable(nameof(UiSettings.Crl) + "Browse", useCert);
-        Enable(nameof(UiSettings.Cursor), _draft.AlwaysCursor);
+
         if (_settingControls.TryGetValue("ShortcutSummary", out var summary))
         {
             var mask = ShortcutHandler.Modifier.None;
@@ -3887,7 +3889,7 @@ public partial class MainWindow : Window
             ApplyBool("ForegroundRawInput", _draft.ForegroundRawInput, applied, "全屏原始键盘输入");
             ApplyBool("MacShortcutMapping", _draft.MacShortcuts, applied, "Mac 快捷键映射");
             ApplyBool("AlwaysCursor", _draft.AlwaysCursor, applied, "本地光标");
-            ApplyString("CursorType", _draft.Cursor, applied, "光标类型");
+
             ApplyBool("Shared", _draft.Shared, applied, "共享连接");
             ApplyBool("ReconnectOnError", _draft.Reconnect, applied, "断线重连");
             ApplyString("FullScreenMode", _draft.DisplayMode, applied, "显示模式");
