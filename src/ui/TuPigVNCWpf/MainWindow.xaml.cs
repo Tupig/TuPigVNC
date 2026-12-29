@@ -351,6 +351,9 @@ public partial class MainWindow : Window
         // 把 Ctrl 自动转成 Command 发过去，用户不用记 Mac 的键位。
         bool macShortcuts = _configuration.GetBoolean("MacShortcutMapping") ?? true;
         bool alwaysCursor = _configuration.GetBoolean("AlwaysCursor") ?? true;
+        // 光标类型（2026-12-29 接线，issue #80）：对端没发自定义光标时
+        // 的回退形态——圆点=小圆点，系统=系统箭头。
+        string cursorType = _configuration.Get("CursorType") ?? "系统";
         bool reconnectOnError = _configuration.GetBoolean("ReconnectOnError") ?? true;
         string displayMode = _configuration.Get("FullScreenMode") ?? "窗口";
         var shortcutModifiers = ShortcutHandler.ParseModifiers(_configuration.Get("ShortcutModifiers"));
@@ -441,7 +444,7 @@ public partial class MainWindow : Window
                 remote = new SessionWindow(connected.Session, connected.Name, viewOnly,
                     acceptClipboard, sendClipboard, emulateMiddle, grabSystemKeys, alwaysCursor,
                     displayMode, shortcutModifiers, selectedMonitorIndices, remoteResize,
-                    pointerEventInterval, foregroundRawInput, macShortcuts, wheelMultiplier);
+                    pointerEventInterval, foregroundRawInput, macShortcuts, wheelMultiplier, cursorType);
             }
             catch { connected.Session.RequestStop(); await Task.Run(connected.Session.Dispose); throw; }
 
@@ -598,6 +601,7 @@ public partial class MainWindow : Window
         bool macShortcuts = _configuration.GetBoolean("MacShortcutMapping") ?? true;
         bool sharedSession = _configuration.GetBoolean("Shared") ?? true;
         bool alwaysCursor = _configuration.GetBoolean("AlwaysCursor") ?? true;
+        string cursorType = _configuration.Get("CursorType") ?? "系统";
         bool reconnectOnError = _configuration.GetBoolean("ReconnectOnError") ?? true;
         string displayMode = _configuration.Get("FullScreenMode") ?? "窗口";
         // 安全类型同样必须在 connect 之前设好：SecurityTypes 消息在握手时读取。
@@ -735,7 +739,7 @@ public partial class MainWindow : Window
                 remote = new SessionWindow(connected.Session, connected.Name, viewOnly,
                     acceptClipboard, sendClipboard, emulateMiddle, grabSystemKeys, alwaysCursor,
                     displayMode, shortcutModifiers, selectedMonitorIndices, remoteResize,
-                    pointerEventInterval, foregroundRawInput, macShortcuts, wheelMultiplier);
+                    pointerEventInterval, foregroundRawInput, macShortcuts, wheelMultiplier, cursorType);
             }
             catch { connected.Session.RequestStop(); await Task.Run(connected.Session.Dispose); throw; }
             _sessionWindow = remote;
@@ -3518,7 +3522,7 @@ public partial class MainWindow : Window
         /// <summary>本地光标。默认值必须与连接时的读法一致（?? true），
         /// 否则界面显示「关」而实际连接时是「开」——用户改一次就关不掉了。</summary>
         public bool AlwaysCursor { get; set; } = true;
-        public string Cursor { get; set; } = "圆点";
+        public string Cursor { get; set; } = "系统";
         /// <summary>全屏系统组合键。默认值必须与连接时的读法一致（?? false）。</summary>
         public bool SystemKeys { get; set; }
         public bool ForegroundRawInput { get; set; }

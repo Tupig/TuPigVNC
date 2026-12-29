@@ -57,6 +57,10 @@ public partial class SessionWindow : Window
     private readonly Dictionary<Key, uint> _rawRecordedKeys = new();
     private readonly ShortcutHandler? _shortcut;
     private readonly bool _alwaysCursor;
+    /// <summary>光标回退形态（issue #80 接线，2026-12-29）：对端没发
+    /// 自定义光标（或光标数据非法）时用哪种。「圆点」= 小实心圆，
+    /// 「系统」= 系统箭头。其他值一律按系统处理。</summary>
+    private readonly bool _dotCursor;
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _middleTimer;
     private readonly DispatcherTimer _statsTimer;
@@ -177,7 +181,7 @@ public partial class SessionWindow : Window
         ShortcutHandler.Modifier shortcutModifiers = ShortcutHandler.Modifier.None,
         IReadOnlyCollection<int>? selectedMonitors = null, bool remoteResize = false,
         int pointerEventInterval = 17, bool foregroundRawInput = false,
-        bool macShortcuts = false, int wheelMultiplier = 3)
+        bool macShortcuts = false, int wheelMultiplier = 3, string cursorType = "系统")
     {
         InitializeComponent();
         // 工具栏按钮点击后焦点圈滞留（2026-12-29 用户报告）：WPF 按钮被
@@ -200,6 +204,7 @@ public partial class SessionWindow : Window
         // 原 viewOnly 可见性逻辑删掉——屏蔽是全局的，不受 viewOnly 翻回 Visible。
         // 活 2 三态禁用①注释失效同步删除：按钮都不显示了，禁用态无意义。
         _alwaysCursor = alwaysCursor;
+        _dotCursor = cursorType == "圆点";
         _displayMode = displayMode;
         _selectedMonitors = selectedMonitors ?? Array.Empty<int>();
         _remoteResize = remoteResize && !viewOnly;
@@ -327,16 +332,47 @@ public partial class SessionWindow : Window
             try
             {
                 Cursor = width <= 0 || height <= 0 || rgba.Length < (long)width * height * 4
-                    ? System.Windows.Input.Cursors.Arrow
+                    ? FallbackCursor()
                     : BuildCursor(width, height, hotX, hotY, rgba);
             }
             catch (Exception ex)
             {
-                // 自定义光标失败不影响画面和输入，退回箭头即可。
+                // 自定义光标失败不影响画面和输入，退回配置的回退形态。
                 RunLog.Warn($"[cursor] {ex.GetType().Name}");
-                Cursor = System.Windows.Input.Cursors.Arrow;
+                Cursor = FallbackCursor();
             }
         });
+    }
+
+    /// <summary>光标回退形态：圆点（配置选「圆点」时）或系统箭头。</summary>
+    private System.Windows.Input.Cursor FallbackCursor()
+    {
+        if (!_dotCursor) return System.Windows.Input.Cursors.Arrow;
+        // 12×12 实心圆（.cur 流）：WPF 只吃 .cur，用内置 Cross/Hand 都不像
+        // 「圆点」，直接构造一个小圆位图。构造失败退回箭头（防御不外抛）。
+        try
+        {
+            const int size = 12;
+            var pixels = new byte[size * size * 4];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    // 圆心 (6,6) 半径 5：内部实心黑、边缘 1px 白描边（深浅背景都可见）
+                    double d = Math.Sqrt((x - 5.5) * (x - 5.5) + (y - 5.5) * (y - 5.5));
+                    int i = (y * size + x) * 4;
+                    if (d <= 4.0) { pixels[i] = 0; pixels[i + 1] = 0; pixels[i + 2] = 0; pixels[i + 3] = 255; }
+                    else if (d <= 5.0) { pixels[i] = 255; pixels[i + 1] = 255; pixels[i + 2] = 255; pixels[i + 3] = 255; }
+                }
+            // 走 BuildCursor 同款 .cur 流构造（Cursor 没有 (source,x,y) 构造，
+            // 只吃 .cur 流——RemoteCursorImage.BuildCursorStream 现成）。
+            var stream = RemoteCursorImage.BuildCursorStream(size, size, 6, 6, pixels);
+            return new System.Windows.Input.Cursor(stream);
+        }
+        catch (Exception ex)
+        {
+            RunLog.Warn($"[cursor] 圆点构造失败退回箭头：{ex.GetType().Name}");
+            return System.Windows.Input.Cursors.Arrow;
+        }
     }
 
     private static System.Windows.Input.Cursor BuildCursor(int width, int height,
