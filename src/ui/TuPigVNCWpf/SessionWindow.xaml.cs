@@ -749,11 +749,13 @@ public partial class SessionWindow : Window
             }
 
             // 收起态：一行，最关键的三项（和截图对齐）。
-            // 服务器不支持 fence 测延迟时显示「—」而不是「不支持」：
-            // 这是服务器的正常限制（Apple 远程桌面等），不是错误，
-            // 「不支持」红字看着像坏了，容易误导。
+            // 延迟双路（2026-12-29 用户指出 Mac 上此前有数）：fence 精确值
+            // 优先；对端不支持 fence（macOS 屏幕共享等）时回退「帧请求
+            // 时间差」估算——它不依赖 fence，连 Mac 也能测。都没有才显示「—」。
+            var (reqMedian, reqCount, reqContinuous) = _session.GetFrameRequestSamples();
             string rttText = rttMeasured ? $"{ext.RttMs} ms"
-                : ext.RttUnsupported ? "—" : "测量中…";
+                : (!reqContinuous && reqCount > 0) ? $"≈{reqMedian} ms"
+                : "—";
             StatsCollapsed.Text =
                 $"{transport} · {fps:0} fps · {mbps:0.0} Mbps · {rttText}";
 
@@ -762,11 +764,9 @@ public partial class SessionWindow : Window
             {
                 StatsFps.Text = $"{fps:0.0} fps";
                 StatsBandwidth.Text = $"{mbps:0.0} Mbps ({transport})";
-                // 延迟：对端不支持 fence（如 macOS 屏幕共享）是服务器的正常
-                // 限制，不是错误——显示「—」，不写「未测得」这类像报错的字。
-                StatsRtt.Text = rttMeasured
-                    ? $"{ext.RttMs} ms"
-                    : ext.RttUnsupported ? "—" : "测量中…";
+                // 延迟：fence 精确值优先；不支持 fence 时回退帧请求估算
+                // （标注 ≈ 与口径），两者都不可用才显示「—」。
+                StatsRtt.Text = rttText;
 
                 // 丢帧率 = 丢帧 / (总帧 + 丢帧)。总数是 0 时显示 0.0%。
                 long totalFrames = (long)now.Updates + ext.DroppedFrames;

@@ -312,7 +312,7 @@
                    FontFamily="Consolas" Foreground="{StaticResource OverlayTextBrush}" Margin="0,2"/>
 
         <TextBlock Grid.Row="2" Text="延迟" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"
-                   ToolTip="往返延迟。对端不支持 Fence 扩展时（如 macOS 屏幕共享）无法测量，显示 —。"/>
+                   ToolTip="fence 可用时为精确往返延迟；对端不支持 fence（如 macOS 屏幕共享）时显示 ≈估算值（发出帧请求到收到下一帧的中位时间差，含服务端处理）；都不可用时显示 —。"/>
         <TextBlock x:Name="StatsRtt" Grid.Row="2" Grid.Column="1" Text="—" FontSize="11"
                    FontFamily="Consolas" Foreground="{StaticResource OverlayDataBrush}" Margin="0,2"
                    ToolTip="Fence 测量包含客户端排队、网络传输和对端处理时间；未通告支持时不发送探测。"/>
