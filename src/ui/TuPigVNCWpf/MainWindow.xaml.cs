@@ -3987,7 +3987,12 @@ public partial class MainWindow : Window
         // Mac 快捷键映射默认开启（2026-12-29 用户拍板）：主要场景连 Mac，
         // Ctrl 自动转 Command 是符合直觉的；连 Windows/Linux 时在设置页
         // 手动关掉即可。
-        "MacShortcutMapping" => true,
+                "MacShortcutMapping" => true,
+        // 显式 false 组（2026-12-29 A1 全键核对）：这些键连接读取 ?? false，
+        // 必须与 DefaultBool 一致——不显式列出的键会被兜底吞掉，
+        // 将来改兜底或误挪组时没有锚点可查（ApplyBool 坑家族预防）。
+        "ViewOnly" or "EmulateMiddleButton" or "FullscreenSystemKeys"
+            or "ForegroundRawInput" or "NoJPEG" or "CustomCompressLevel" => false,
         _ => false,
     };
 
