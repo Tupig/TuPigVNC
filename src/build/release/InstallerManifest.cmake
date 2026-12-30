@@ -576,9 +576,29 @@ if(PHASE STREQUAL "package")
   if(IS_DIRECTORY "${LEGACY_OUTPUT}" OR IS_SYMLINK "${LEGACY_OUTPUT}")
     message(FATAL_ERROR "清理脚本不是普通文件: ${LEGACY_OUTPUT}")
   endif()
-  execute_process(COMMAND "${CMAKE_COMMAND}"
-    "-DFINGERPRINTS=${FINGERPRINTS}" "-DWPF_MANIFEST=${WPF_MANIFEST}"
-    "-DOUTPUT=${LEGACY_OUTPUT}" -P "${GENERATOR}"
+  # 旧文件清理清单生成器是 C# 文件级脚本（LegacyGenerator.cs），
+  # 用仓库自带 dotnet 运行：不需要预编译，也就没有「产物是旧的」这类问题。
+  #
+  # 必须显式把 TEMP/TMP 与 dotnet 缓存指到项目内——build.cmd 会设这些变量，
+  # 但 CI 直接调 cmake --build 时不经过 build.cmd，不设就会把文件写到
+  # runner 的默认 TEMP（项目边界规则，见 workspace-boundary.md）。
+  get_filename_component(_repo_root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+  set(_dotnet_exe "${_repo_root}/third_party/dotnet/dotnet.exe")
+  if(NOT EXISTS "${_dotnet_exe}")
+    message(FATAL_ERROR "缺少仓库自带 dotnet: ${_dotnet_exe}")
+  endif()
+  # dotnet 不会自己创建这些目录，先建好（已存在时静默返回）。
+  file(MAKE_DIRECTORY "${_repo_root}/logs/cache/dotnet/cli-home")
+  file(MAKE_DIRECTORY "${_repo_root}/logs/cache/nuget/packages")
+  file(MAKE_DIRECTORY "${_repo_root}/logs/cache/build-temp")
+  set(_dotnet_env
+    "DOTNET_CLI_HOME=${_repo_root}/logs/cache/dotnet/cli-home"
+    "NUGET_PACKAGES=${_repo_root}/logs/cache/nuget/packages"
+    "TEMP=${_repo_root}/logs/cache/build-temp"
+    "TMP=${_repo_root}/logs/cache/build-temp")
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${_dotnet_env}
+    "${_dotnet_exe}" run --file "${GENERATOR}" --
+    "${FINGERPRINTS}" "${WPF_MANIFEST}" "${LEGACY_OUTPUT}"
     COMMAND_ERROR_IS_FATAL ANY)
   # ---------------- 安装脚本与载荷清单的一致性校验 ----------------
   #

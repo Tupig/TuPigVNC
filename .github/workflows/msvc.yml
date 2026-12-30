@@ -450,6 +450,14 @@ jobs:
           $env:PATH = "C:\Program Files\Inno Setup 7;C:\Program Files (x86)\Inno Setup 7;$env:PATH"
           $vcpkg = $env:VCPKG_INSTALLATION_ROOT
           $env:PATH = "$vcpkg\installed\x64-windows-static\bin;$env:PATH"
+          # 旧文件清理清单由 C# 生成器（LegacyGenerator.cs）生成，经仓库自带
+          # dotnet 运行。必须把 TEMP/TMP 与 dotnet 缓存指到项目内，否则 dotnet
+          # 会在 runner 默认 TEMP 留下产物（项目边界规则）。
+          $env:DOTNET_CLI_HOME = Join-Path $env:GITHUB_WORKSPACE 'logs\cache\dotnet\cli-home'
+          $env:NUGET_PACKAGES = Join-Path $env:GITHUB_WORKSPACE 'logs\cache\nuget\packages'
+          New-Item -ItemType Directory -Force -Path 'logs\cache\build-temp' | Out-Null
+          $env:TEMP = Join-Path $env:GITHUB_WORKSPACE 'logs\cache\build-temp'
+          $env:TMP = $env:TEMP
           cmake --build logs/cache/build/ci-native --config Release --target installer
 
       - name: 冒烟测试已安装的客户端

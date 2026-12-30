@@ -102,7 +102,7 @@ add_custom_target(installer
   COMMAND "${CMAKE_COMMAND}" "-DPHASE=package"
           "-DOUTPUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/InstallerManifest.json"
           "-DLEGACY_OUTPUT=${CMAKE_CURRENT_BINARY_DIR}/LegacyCleanup.iss"
-          "-DGENERATOR=${CMAKE_CURRENT_SOURCE_DIR}/GenerateLegacyCleanup.cmake"
+          "-DGENERATOR=${CMAKE_CURRENT_SOURCE_DIR}/LegacyGenerator.cs"
           "-DFINGERPRINTS=${CMAKE_CURRENT_SOURCE_DIR}/LegacyFingerprints.json"
           "-DWPF_MANIFEST=${TUPIGVNC_PUBLISH_DIR}/WpfManifest.json"
           "-DISCC_SCRIPT=${CMAKE_CURRENT_BINARY_DIR}/tigervnc.iss"
