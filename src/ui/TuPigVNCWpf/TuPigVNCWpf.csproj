@@ -28,6 +28,14 @@
     <PublishReferencesSymbols>false</PublishReferencesSymbols>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
 
+    <!-- 不要 Windows SDK 的 WinRT 投影（Microsoft.Windows.SDK.NET.dll 23.7 MiB +
+         WinRT.Runtime.dll 0.6 MiB）。本项目是纯 Win32/WPF 桌面程序，源码与 XAML
+         里没有一处使用 Windows.UI.* / WinRT API（已 grep 确认）。
+         该引用是 SDK 对 net*-windows10.* 目标框架的默认行为，见
+         Microsoft.NET.Windows.targets:15-24；显式设 false 即可关掉。
+         体积代价：发布目录少 24.3 MiB，安装包相应减少。 -->
+    <IncludeWindowsSDKRefFrameworkReferences>false</IncludeWindowsSDKRefFrameworkReferences>
+
     <!-- WPF 不需要 MSIX 工具链 -->
     <EnableDefaultApplicationDefinition>true</EnableDefaultApplicationDefinition>
   </PropertyGroup>
