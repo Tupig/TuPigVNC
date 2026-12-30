@@ -91,6 +91,18 @@ Windows SDK 10.0.26100。已取得并查阅两者许可正文：
 
 **结论**：两者均无公开再分发授权，保持不入库；构建机器仍需自行安装 VS C++ 工作负载。
 
+## 入库依赖许可逐项核实（2026-12-30）
+
+| 依赖 | 许可证据（本仓库内） | 结论 |
+|---|---|---|
+| cmake | `cmake/LICENSE.rst`（Kitware BSD 三条款）+ `cmake/share/cmake-4.4/Licenses/LGPLv3.txt`（随附组件） | BSD 三条款明确允许任意再分发；随树入库 |
+| dotnet | `dotnet/LICENSE.txt`（.NET Library 条款，允许任意数量副本安装与 object code 分发）+ `dotnet/ThirdPartyNotices.txt`（1377 行第三方声明随树入库） | 允许随源码仓库分发；随树入库 |
+| innosetup | `innosetup/license.txt`（Inno Setup License：允许商业用途、改动与再分发，保留版权声明与来源标注即可） | 允许；随树入库 |
+| nuget | 逐包 nuspec/包内许可：runtime pack 与 ilcompiler 系 = MIT；`microsoft.windows.sdk.net.ref` = Windows SDK 许可，但该包本身是微软官方在 nuget.org 公开发布的 targeting pack（Owners: Microsoft/WindowsSDK），本项目从官方公开渠道取包并入库不构成私自转发 | MIT 包允许；windows.sdk.net.ref 依据官方公开分发渠道事实保留，边界已记录 |
+| vcpkg installed | 每端口 `share/<port>/copyright` 与 `vcpkg.spdx.json`：zlib=Zlib、bzip2=bzip2-1.0.6、expat=MIT、freetype=FTL、libpng=libpng-2.0、libjpeg-turbo=BSD-3/IJG、brotli=MIT、dirent=MIT、gtest=BSD-3、pthreads4w=Apache-2.0、egl-registry=Apache-2.0、fontconfig=MIT、nettle/hogweed/gmp=GPL-3/LGPL-3 系（产品 GPL-3.0 兼容，见仓库 LICENCE.TXT）、gettext-libintl/iconv=LGPL-2.1（静态链接与 LGPL 义务见下） | 允许再分发；静态链接 LGPL 库（iconv/intl）需保留目标文件以便重链接的义务提示——产物为客户端程序，本项目随源码仓库分发，源码可得性由 GPL-3.0 仓库本身满足 |
+
+**未入库项**（MSVC 编译器、Windows SDK 本体）见上节，无公开再分发授权。
+
 ## 历史
 
 - 2026-12-28：建立台账（学 PackagesServer_App 的 third_party 治理，

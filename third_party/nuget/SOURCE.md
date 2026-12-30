@@ -2,9 +2,18 @@
 
 - 来源：nuget.org 官方 flatcontainer
   <https://api.nuget.org/v3-flatcontainer/{包名小写}/{版本}/{文件名}>。
-- 许可：netcore/aspnetcore/windowsdesktop runtime pack = MIT；
-  microsoft.windows.sdk.net.ref = MIT（.NET SDK 的 Windows SDK 投影）；
-  ilcompiler / illink / nativeaot runtime pack = MIT（包内声明，未逐项复核第三方声明）。
+- 许可（2026-12-30 逐包读取 nuspec 与包内许可文件核对）：
+  netcore / aspnetcore / windowsdesktop / nativeaot runtime pack、
+  ilcompiler / illink.tasks / ilcompiler runtime = **MIT**
+  （nuspec `<license>MIT</license>`，runtime pack 另带 LICENSE.txt 全文）；
+  microsoft.windows.sdk.net.ref = **Windows SDK 许可**（nuspec 指向
+  `aka.ms/WinSDKLicenseURL`，与整套 SDK 同一份条款）——该包是微软在
+  nuget.org 官方账号公开发布的 targeting pack（Owners: Microsoft/WindowsSDK，
+  Prefix Reserved），从官方公开渠道取包不构成私自转发；包内含 winmd 与
+  WinRT.Runtime.dll 等投影组件， redistributability 以该许可条款为准。
+  dotnet/nuget 各包的第三方声明：`../dotnet/ThirdPartyNotices.txt`
+  （ASP.NET=MIT、Slicing-by-8=BSD、Unicode 数据许可等，共 1377 行）已随
+  SDK 树入库。
 - 消费方：`src/build/NuGet.Config` 的 `globalPackagesFolder` 离线还原
   （RestoreConfigFile 经 `Directory.Build.props` 显式指定——
   NuGet 不会自动发现兄弟目录的配置，见 dependency-cache-layout 第五节）。
