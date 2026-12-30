@@ -3864,7 +3864,6 @@ public partial class MainWindow : Window
                 "确认安全类型变更", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
 
-
         // 已接通的字段：仅查看、编码、压缩、JPEG 质量。其余仍在草稿阶段，
         // 提示里必须分开说，不能让用户以为全都生效了。
         var applied = new List<string>();

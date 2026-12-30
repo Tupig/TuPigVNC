@@ -85,7 +85,6 @@ internal sealed class PointerThrottle : IDisposable
     private bool _hasPending;
     private (int X, int Y, ushort Mask) _pending;
 
-
     private ushort _lastButtonMask;
     private long _lastFireTicks;
     private bool _disposed;

@@ -366,8 +366,6 @@ private:
   bool drainInput();
   bool flushOutput() noexcept;
 
-
-
   /* 返回 false 表示队列已满、事件被丢弃。调用方若在此之前置了
      「等待中」之类的状态位，必须在 false 时回滚，否则该状态会一直
      悬着（RTT 的 rttPending_ 就是这么泄漏的，导致统计卡 2 秒）。 */

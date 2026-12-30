@@ -1,3 +1,19 @@
+# ---- 行尾策略 ----
+#
+# 为什么必须显式写：本机 core.autocrlf=true，任何没被规则覆盖的文本文件
+# 检出时都会变成 CRLF，而 .editorconfig 要求 end_of_line=lf。两者打架时
+# 编辑器配置只在保存瞬间生效，检出后又被 Git 改回 CRLF —— 结果同一个文件
+# 里混着 LF 和 CRLF（2026-12-30 实测：VncInterop.cs 2053 行里 4 行是 CRLF，
+# 就是这种泄漏留下的）。
+#
+# 规则：
+#   · 文本文件统一在**仓库里**存 LF（text=auto eol=lf），检出到工作区也是 LF；
+#   · 批处理必须 CRLF —— cmd.exe 对 LF 结尾的 goto/call 行为异常，不能冒险；
+#   · 二进制与 third_party 已在下面单独标记，不受本节影响。
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
 # 二进制文件不做行尾转换
 *.exe binary
 *.dll binary

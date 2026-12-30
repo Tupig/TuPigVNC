@@ -69,7 +69,6 @@ namespace TuPigVNC.Wpf.Services
             // 的产出 = 2 × |Delta|=120 的产出。先换算成格数再放大。
             int units = Math.Max(1, Math.Abs(delta) / 120);   // 合并格数（微格 <120 也按 1 格起算）
 
-
             // 不变量 4：方向翻转或停顿超时 → 加速清零
             if (direction != _lastDirection || (_lastTickMs >= 0 && now - _lastTickMs > QuietMs))
             {

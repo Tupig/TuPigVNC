@@ -866,7 +866,6 @@ internal sealed class VncSession : IDisposable, ILoopSession
         return true;
     }
 
-
     /// <summary>准备托管驱动循环。0 = 不能开始（未连接/已在跑）。</summary>
     public int LoopPrepare()
     {
@@ -1844,7 +1843,6 @@ internal sealed class VncSession : IDisposable, ILoopSession
         }
         catch (Exception) { ReportCallbackFailure($"Dispatch:{e.Kind}"); }
     }
-
 
     private void OnBell(IntPtr ud)
     {
