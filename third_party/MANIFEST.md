@@ -96,10 +96,10 @@ Windows SDK 10.0.26100。已取得并查阅两者许可正文：
 | 依赖 | 许可证据（本仓库内） | 结论 |
 |---|---|---|
 | cmake | `cmake/LICENSE.rst`（Kitware BSD 三条款）+ `cmake/share/cmake-4.4/Licenses/LGPLv3.txt`（随附组件） | BSD 三条款明确允许任意再分发；随树入库 |
-| dotnet | `dotnet/LICENSE.txt`（.NET Library 条款，允许任意数量副本安装与 object code 分发）+ `dotnet/ThirdPartyNotices.txt`（1377 行第三方声明随树入库） | 允许随源码仓库分发；随树入库 |
-| innosetup | `innosetup/license.txt`（Inno Setup License：允许商业用途、改动与再分发，保留版权声明与来源标注即可） | 允许；随树入库 |
-| nuget | 逐包 nuspec/包内许可：runtime pack 与 ilcompiler 系 = MIT；`microsoft.windows.sdk.net.ref` = Windows SDK 许可，但该包本身是微软官方在 nuget.org 公开发布的 targeting pack（Owners: Microsoft/WindowsSDK），本项目从官方公开渠道取包并入库不构成私自转发 | MIT 包允许；windows.sdk.net.ref 依据官方公开分发渠道事实保留，边界已记录 |
-| vcpkg installed | 每端口 `share/<port>/copyright` 与 `vcpkg.spdx.json`：zlib=Zlib、bzip2=bzip2-1.0.6、expat=MIT、freetype=FTL、libpng=libpng-2.0、libjpeg-turbo=BSD-3/IJG、brotli=MIT、dirent=MIT、gtest=BSD-3、pthreads4w=Apache-2.0、egl-registry=Apache-2.0、fontconfig=MIT、nettle/hogweed/gmp=GPL-3/LGPL-3 系（产品 GPL-3.0 兼容，见仓库 LICENCE.TXT）、gettext-libintl/iconv=LGPL-2.1（静态链接与 LGPL 义务见下） | 允许再分发；静态链接 LGPL 库（iconv/intl）需保留目标文件以便重链接的义务提示——产物为客户端程序，本项目随源码仓库分发，源码可得性由 GPL-3.0 仓库本身满足 |
+| dotnet | `dotnet/LICENSE.txt`（.NET Library 条款，允许任意数量副本安装与 object code 分发）+ `dotnet/ThirdPartyNotices.txt`（1377 行第三方声明随树入库） | **许可文本存在且随树入库；但整树是否全部由该条款覆盖（SDK 内捆绑的其他组件各自条款）尚未逐文件核对，允许随仓库分发的结论待进一步确认** |
+| innosetup | `innosetup/license.txt`（Inno Setup License：允许商业用途、改动与再分发，保留版权声明与来源标注即可） | **许可文本允许再分发；但包内第三方 DLL（如 zlib/bzip2/lzma 相关 is*.dll）各自许可是否也由该声明覆盖，尚需逐个核对** |
+| nuget | 逐包 nuspec/包内许可：runtime pack 与 ilcompiler 系 = MIT；`microsoft.windows.sdk.net.ref` = Windows SDK 许可（微软官方在 nuget.org 公开发布的 targeting pack，Owners: Microsoft/WindowsSDK） | MIT 包许可文本明确；**windows.sdk.net.ref 依 SDK 条款发布在公开渠道是否等同允许第三方再分装入库，尚未核实，不能以"官方发布"推断放行** |
+| vcpkg installed | 每端口 `share/<port>/copyright` 与 `vcpkg.spdx.json`：zlib=Zlib、bzip2=bzip2-1.0.6、expat=MIT、freetype=FTL、libpng=libpng-2.0、libjpeg-turbo=BSD-3/IJG、brotli=MIT、dirent=MIT、gtest=BSD-3、pthreads4w=Apache-2.0、egl-registry=Apache-2.0、fontconfig=MIT、nettle/hogweed/gmp=GPL-3/LGPL-3 系（产品 GPL-3.0 兼容，见仓库 LICENCE.TXT）、gettext-libintl/iconv=LGPL-2.1 | 宽松许可与 GPL-3 兼容性可确认；**LGPL 静态链接（iconv/intl）的义务（提供目标文件便于重链接）是否已通过 GPL-3.0 源码仓库满足，尚未逐条对照 LGPL-2.1 第 4/6 条确认，不能直接判定已满足** |
 
 **未入库项**（MSVC 编译器、Windows SDK 本体）见上节，无公开再分发授权。
 
