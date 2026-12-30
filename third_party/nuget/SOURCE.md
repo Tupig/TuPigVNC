@@ -7,10 +7,14 @@
   ilcompiler / illink.tasks / ilcompiler runtime = **MIT**
   （nuspec `<license>MIT</license>`，runtime pack 另带 LICENSE.txt 全文）；
   microsoft.windows.sdk.net.ref = **Windows SDK 许可**（nuspec 指向
-  `aka.ms/WinSDKLicenseURL`，与整套 SDK 同一份条款）——该包是微软在
-  nuget.org 官方账号公开发布的 targeting pack（Owners: Microsoft/WindowsSDK，
-  Prefix Reserved），从官方公开渠道取包不构成私自转发；包内含 winmd 与
-  WinRT.Runtime.dll 等投影组件， redistributability 以该许可条款为准。
+  `aka.ms/WinSDKLicenseURL`）。2026-12-30 拆包核对：91 个条目中 78 个是
+  `.winmd`（API 元数据），4 个 DLL 是 .NET 互操作投影
+  （Microsoft.Windows.SDK.NET.dll / WinRT.Runtime.dll 等）。
+  **该包随产品发布**（publish 目录的 lib/ 里有这两个 DLL，WpfManifest 已登记），
+  因此受 WinSDK 条款第 3 条「随程序分发」约束而非第 4 条「单纯发布」。
+  条款的白名单未逐一列出这些投影文件，**redistributability 仍属待确认项**；
+  但它是微软在 nuget.org 官方账号公开发布的 targeting pack，从官方渠道取包
+  入库的事实已记录，不做「已获授权」宣称。
   dotnet/nuget 各包的第三方声明：`../dotnet/ThirdPartyNotices.txt`
   （ASP.NET=MIT、Slicing-by-8=BSD、Unicode 数据许可等，共 1377 行）已随
   SDK 树入库。
