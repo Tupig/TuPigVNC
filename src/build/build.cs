@@ -792,11 +792,47 @@ static class Program
         foreach (var special in new[] { "DirectWriteForwarder.dll" })
             nativeNames.Add(special);
 
+        // 产品运行**不需要**的诊断/调试组件，发布时直接丢弃（2026-12-30）。
+        //
+        // 不变量：被丢弃的文件必须同时满足三条 ——
+        //   ① 只在 deps.json 的 native 段出现（不会有托管代码引用它）；
+        //   ② 不是运行时的启动前提（coreclr/clrjit/CoreLib/host* 之外）；
+        //   ③ 删掉后程序能编译、启动、跑通实际功能。
+        // 任一不满足就必须从本表移除。
+        //
+        // 逐个说明为什么可以不要：
+        //   · mscordaccore.dll —— 与带版本号的
+        //     mscordaccore_amd64_amd64_11.0.126.57004.dll **字节完全相同**
+        //     （SHA-256 均为 73e1adb3…），是 DAC 的无版本别名。运行时按
+        //     带版本的名字加载，短名留给调试器手工附加。
+        //   · mscordbi.dll —— 托管调试接口（ICorDebug）。只有调试器用；
+        //     产品自身的崩溃处理走文本日志，不依赖它。
+        //   · Microsoft.DiaSymReader.Native.amd64.dll —— PDB 符号读取器，
+        //     只在需要解析调试符号时加载。发布目录**不含 pdb**
+        //     （见 KeepInBin 注释），所以它在这里没有任何用处。
+        //   · createdump.exe —— 崩溃转储生成工具，命令行工具，
+        //     由 DOTNET_DbgEnableMiniDump 之类的调试开关触发，产品不启用。
+        //
+        // 合计节省约 4.97 MiB（1.40 + 1.22 + 2.28 + 0.07）。
+        var droppedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "mscordaccore.dll",
+            "mscordbi.dll",
+            "Microsoft.DiaSymReader.Native.amd64.dll",
+            "createdump.exe",
+        };
+
         var movedLib = 0;
         var movedRuntime = 0;
         foreach (var file in Directory.GetFiles(dir))
         {
             var name = Path.GetFileName(file);
+            if (droppedNames.Contains(name))
+            {
+                // 诊断组件：不搬、不登记，直接从发布目录删掉。
+                File.Delete(file);
+                continue;
+            }
             if (KeepInBin(name))
             {
                 File.Move(file, Path.Combine(binDir, name), overwrite: true);
@@ -923,6 +959,12 @@ static class Program
                 foreach (var (propName, propValue) in nativeEntries)
                 {
                     var flatName = Path.GetFileName(propName);
+                    if (droppedNames.Contains(flatName))
+                    {
+                        // 诊断组件：文件已删除，声明也必须一并剔除。
+                        // 留着声明而文件不存在，启动时按清单解析会报缺文件。
+                        continue;
+                    }
                     if (KeepInBin(flatName))
                     {
                         // 宿主文件：留在 exe 同级，声明保持扁平名
@@ -1624,12 +1666,19 @@ static class Program
             .Select(name => $"zh-Hans/{name}.resources.dll")
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         expectBin.UnionWith(satellites);
+        // 原生文件白名单：deps.json 的 native 段只允许这些。
+        //
+        // 注意这里**不含**被 droppedNames 丢弃的四个诊断文件
+        // （mscordaccore.dll / mscordbi.dll /
+        // Microsoft.DiaSymReader.Native.amd64.dll / createdump.exe）——
+        // 它们已在重排阶段从文件和 deps.json 声明里一并移除，
+        // 若仍列在这里，白名单会要求「发布目录里必须有」而校验失败。
         var nativeNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "Microsoft.DiaSymReader.Native.amd64.dll", "System.IO.Compression.Native.dll",
+            "System.IO.Compression.Native.dll",
             "clretwrc.dll", "clrgc.dll", "clrgcexp.dll", "clrjit.dll", "coreclr.dll",
-            "createdump.exe", "hostfxr.dll", "hostpolicy.dll", "mscordaccore.dll",
-            "mscordbi.dll", "msquic.dll", "D3DCompiler_47_cor3.dll", "PenImc_cor3.dll",
+            "hostfxr.dll", "hostpolicy.dll",
+            "msquic.dll", "D3DCompiler_47_cor3.dll", "PenImc_cor3.dll",
             "PresentationNative_cor3.dll", "ijwhost.dll", "vcruntime140_cor3.dll", "wpfgfx_cor3.dll",
             // .NET 把这个原生库声明在 runtime 段，但它是原生加载器加载的，
             // 实际文件在 runtime\，不算托管程序集。
