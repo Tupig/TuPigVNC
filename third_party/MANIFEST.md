@@ -71,6 +71,26 @@ microsoft.windowsdesktop.app.runtime.win-x64.11.0.1.nupkg   ab05ab0c5f99d3a5c389
 5. **vcpkg**：`installed/` 不允许手动改（规则：dependency 本体）。
    升级端口 = 改 vcpkg.json + 全新 binary cache 重装，装完重算三个锚点。
 
+## 不入库项：MSVC 编译器与 Windows SDK（2026-12-30 许可核实）
+
+项目实际使用 MSVC 19.52.37032（VS 2026 Community，工具目录 14.52.37025）与
+Windows SDK 10.0.26100。已取得并查阅两者许可正文：
+
+- **Visual Studio 2026 Community 条款**
+  （官方 DOCX：`Visual_Studio_2026-License-Community_ENU-2-1.docx`）：
+  安装使用权利限于许可用户自有设备、Azure 或授权外包商的构建设备；
+  「Separation of Components」条款明确组件作为单一单元许可、不得拆分安装到不同设备；
+  可再分发白名单（aka.ms/vs/18/redistribution）只含随程序分发的运行库等
+  Distributable Code，不含 `cl.exe` 编译器。
+- **Windows SDK 条款**（`aka.ms/WinSDKLicenseURL` → download.microsoft.com `sdk_license.rtf`）：
+  「SCOPE OF LICENSE」明确禁止"publish the software for others to copy"；
+  安装权利限于自有设备与内部网络/构建服务器；REDIST 白名单同样不含整套 SDK。
+- SDK 存在官方 NuGet 分发（`Microsoft.Windows.SDK.CPP` 等 10.0.26100.x 系列），
+  但其许可链接同为 `WinSDKLicenseURL`，即同一份禁止公开发布的条款，
+  NuGet 渠道不改变许可边界。
+
+**结论**：两者均无公开再分发授权，保持不入库；构建机器仍需自行安装 VS C++ 工作负载。
+
 ## 历史
 
 - 2026-12-28：建立台账（学 PackagesServer_App 的 third_party 治理，
