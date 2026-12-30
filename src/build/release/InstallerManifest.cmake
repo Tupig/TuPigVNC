@@ -1,5 +1,9 @@
 # 安装载荷清单：只描述 ISCC 的文件输入，不包括安装时生成的卸载器。
-cmake_minimum_required(VERSION 3.19)
+## 最低版本按**实际用到的特性**声明，不按有人猜的值：
+## cmake_path(3.20)、file(RENAME ... NO_REPLACE)(3.21)。
+## 声明低了不会立刻报错（仓库内用 CMake 4.4 跑），但拿旧版本跑会报
+## 「Unknown argument」，而且报错点离声明很远，极难定位。
+cmake_minimum_required(VERSION 3.21)
 if(NOT DEFINED PHASE OR NOT DEFINED OUTPUT_FILE)
   message(FATAL_ERROR "缺少 PHASE 或 OUTPUT_FILE")
 endif()

@@ -35,7 +35,9 @@ add_library(rfb_win32 STATIC
   WMWindowCopyRect.cxx)
 
 if(BUILD_WINVNC)
-  target_sources(rfb_win32 PRIVATE ${RFB_WIN32_SOURCES} CleanDesktop.cxx)
+  # 原来这里还拼了一个 ${RFB_WIN32_SOURCES}，但该变量全仓库从未定义，
+  # 展开为空 —— 删掉不改变任何构建结果，只是去掉一个误导性的空引用。
+  target_sources(rfb_win32 PRIVATE CleanDesktop.cxx)
 endif()
 
 target_include_directories(rfb_win32 PUBLIC ${CMAKE_SOURCE_DIR}/src/platform/windows)

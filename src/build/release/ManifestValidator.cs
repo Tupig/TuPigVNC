@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 // 安装载荷清单生成器 + 双向核对（从 InstallerManifest.cmake 的 validate 阶段迁来）。
 //
@@ -18,7 +19,6 @@ using System.Text.Json.Nodes;
 //
 // 用法：ManifestValidator <参数文件> <输出 json>
 //   参数文件：每行 "KEY=value"
-using System.Text.RegularExpressions;
 
 if (args.Length != 2)
 {

@@ -10,7 +10,6 @@ if(WIN32)
 
 if(CMAKE_SIZEOF_VOID_P MATCHES 8)
   set(INST_SUFFIX _x64)
-  set(INST_DEFS -DWIN64)
 endif()
 
 # WPF 发布目录（dotnet publish -o 的输出）。

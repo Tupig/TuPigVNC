@@ -59,64 +59,7 @@ function(_iss_parser_run iss_script var_map out_json mode)
   endif()
 endfunction()
 
-# 兼容包装：返回 "源\x1E目标\n" 的多行文本（与旧实现同格式）
-function(iss_parse_install_set iss_script var_map out_text)
-  string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef _nonce)
-  set(_json "${CMAKE_CURRENT_BINARY_DIR}/iss-parse-${_nonce}.json")
-  _iss_parser_run("${iss_script}" "${var_map}" "${_json}" "all")
-  file(READ "${_json}" _doc)
-  string(JSON _count LENGTH "${_doc}" pairs)
-  set(_pairs "")
-  if(_count GREATER 0)
-    math(EXPR _last "${_count} - 1")
-    foreach(_i RANGE 0 ${_last})
-      string(JSON _src GET "${_doc}" pairs ${_i} source)
-      string(JSON _dst GET "${_doc}" pairs ${_i} target)
-      # 目标路径统一用 / 分隔（与旧实现一致：DestDir 里已转 /）。
-      # 源与目标用 0x1E（记录分隔符）拼接：它不会出现在任何 Windows 路径里。
-      # 用 string(ASCII 30) 生成，不写 "\x1e"——CMake 不认 \x 转义。
-      string(ASCII 30 _sep)
-      string(APPEND _pairs "${_src}${_sep}${_dst}\n")
-    endforeach()
-  endif()
-  file(REMOVE "${_json}")
-  set(${out_text} "${_pairs}" PARENT_SCOPE)
-endfunction()
-
-# 兼容包装：返回 {app} 下的快捷方式目标列表
-function(iss_parse_icon_targets iss_script out_targets)
-  string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef _nonce)
-  set(_json "${CMAKE_CURRENT_BINARY_DIR}/iss-icons-${_nonce}.json")
-  _iss_parser_run("${iss_script}" "" "${_json}" "icons")
-  file(READ "${_json}" _doc)
-  string(JSON _count LENGTH "${_doc}" icons)
-  set(_targets "")
-  if(_count GREATER 0)
-    math(EXPR _last "${_count} - 1")
-    foreach(_i RANGE 0 ${_last})
-      string(JSON _item GET "${_doc}" icons ${_i})
-      list(APPEND _targets "${_item}")
-    endforeach()
-  endif()
-  file(REMOVE "${_json}")
-  set(${out_targets} "${_targets}" PARENT_SCOPE)
-endfunction()
-
-# 兼容包装：返回 {app} 下创建的目录列表
-function(iss_parse_dirs iss_script out_dirs)
-  string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef _nonce)
-  set(_json "${CMAKE_CURRENT_BINARY_DIR}/iss-dirs-${_nonce}.json")
-  _iss_parser_run("${iss_script}" "" "${_json}" "dirs")
-  file(READ "${_json}" _doc)
-  string(JSON _count LENGTH "${_doc}" dirs)
-  set(_dirs "")
-  if(_count GREATER 0)
-    math(EXPR _last "${_count} - 1")
-    foreach(_i RANGE 0 ${_last})
-      string(JSON _item GET "${_doc}" dirs ${_i})
-      list(APPEND _dirs "${_item}")
-    endforeach()
-  endif()
-  file(REMOVE "${_json}")
-  set(${out_dirs} "${_dirs}" PARENT_SCOPE)
-endfunction()
+## 说明：这里原来还有 iss_parse_install_set / iss_parse_icon_targets /
+## iss_parse_dirs 三个「兼容包装」函数，是迁移期为了让调用方不用改动而留的。
+## 2026-12-30 复核：InstallerManifest.cmake 现在直接调 _iss_parser_run，
+## 三个包装已无任何调用方，属死代码，已删除。
