@@ -580,6 +580,23 @@ void VncSession::loopComplete()
      注意这里只能用原子 store，不能去拿 loopMutex_——
      requestStop() 正持着那把锁在 join 本线程，抢锁必然死锁。 */
   loopStarted_.store(false);
+  /* 不变量（#84，可判定）：**循环退出后，下一次 connectTo 必须能建连**。
+     stop_ 在循环生命周期内承担「取消建连/停循环」的语义，循环退出即
+     「这轮停止已兑现」，残留的 true 必须在这里清掉——否则同对象
+     Stop→Connect 时 TcpSocket 把残留当「用户取消」，立刻返回
+     CANCELLED（实测复现：第二次 connect rc=-6）。
+
+     为什么清在这里安全（v1~v7 反例逐条核对，不要改回去）：
+     ① 不吞「建连期间的取消」：清零发生在循环退出之后，而建连期间
+        （connectTo 持 connectMutex_）循环根本没在跑，不会走到这里；
+     ② 不与「connect 前用户想取消」竞争：UI 没有「预约取消下个连接」
+        的语义，取消总是即时作用于当前正在跑的建连/循环；
+     ③ 单写者：stop_=true 只由 requestStop/signalStop 写，false 只在
+        「启动前清残留」（startLoop/loopPrepare）与「循环退出兑现」
+        （这里）两处写——后两处都发生在循环不在跑的时点，不构成竞争。
+     ④ startLoop/loopPrepare 里的 store(false) 保留：那是兜底（防御
+        异常路径漏走 loopComplete），两处语义一致不冲突。 */
+  stop_.store(false, std::memory_order_relaxed);
   /* 清掉线程 id：之后 isOnEventLoopThread() 从任何线程都应返回 false。
      必须在可能 delete this 之前做。 */
   loopThreadId_.store(std::thread::id{}, std::memory_order_relaxed);
