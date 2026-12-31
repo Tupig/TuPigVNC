@@ -205,7 +205,9 @@ build.cmd
 | `-Installer` | 额外打 Inno Setup 安装包，输出 `logs/cache/build/native/release/TuPigVNC_x64.exe` |
 | `-Clean` | 先清空 `logs/cache/build/` 再编 |
 
-`build.cmd` 只是个参数解析壳（纯 ASCII，因为 cmd 按 GBK 读文件，中文注释会被当成命令执行）。真正的逻辑在 `src/build/build.cs`——.NET 10+ 的文件级 C# 脚本，用仓库自带的 `third_party/dotnet` 跑，不需要项目文件。
+`build.cmd` 只是个参数解析壳（纯 ASCII，因为 cmd 按 GBK 读文件，中文注释会被当成命令执行）。真正的逻辑在 `src/build/build.cs`——.NET 10+ 的文件级 C# 脚本，用 `third_party/dotnet` 下的 SDK 跑，不需要项目文件。
+
+> **首次构建会联网一次**：.NET SDK 不随仓库分发（微软许可不允许再分发），缺失时 `build.cmd` 会自动从微软官方 CDN 下载固定版本 11.0.101 并用官方公布的 SHA-512 校验后安装。详见 `src/build/get-dotnet.cmd`。其余工具链（CMake、vcpkg、Inno Setup、NuGet 离线包）都在仓库里，无需联网。
 
 ### 上游 CMake 配方（可选）
 

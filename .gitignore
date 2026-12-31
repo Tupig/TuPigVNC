@@ -113,10 +113,19 @@ desktop.ini
 
 # CMake：可执行文件和模块
 !/third_party/cmake/**/*
-# .NET SDK：可执行文件、程序集、清单
-!/third_party/dotnet/**/*.exe
-!/third_party/dotnet/**/*.dll
-!/third_party/dotnet/**/*.json
+# .NET SDK：**不入库**（#89，2026-12-31）。
+# 原因：Microsoft .NET Library 条款第 4 条禁止
+# "publish the software for others to copy"，而本仓库是公开的——
+# 把 871MB 的 SDK 整树放进来与该条冲突。
+# 改为首次构建自动下载：build.cmd 检测到 third_party\dotnet\dotnet.exe
+# 缺失时调用 src\build\get-dotnet.cmd，从微软官方 CDN 下载固定版本
+# （11.0.101）并用官方公布的 SHA-512 校验后才解压安装。
+# 哈希来源见 src\build\get-dotnet.cmd 内的注释与 third_party\MANIFEST.md。
+# 下面只保留来源与许可说明文档（体积可忽略，且是许可追溯的依据）。
+/third_party/dotnet/**
+!/third_party/dotnet/SOURCE.md
+!/third_party/dotnet/LICENSE.txt
+!/third_party/dotnet/ThirdPartyNotices.txt
 # NuGet 离线包
 !/third_party/nuget/**/*.nupkg
 # Inno Setup：安装器和解压产物都要入库（零配置构建）。

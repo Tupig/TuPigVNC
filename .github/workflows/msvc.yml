@@ -62,7 +62,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # 依赖完整性：工具链已扁平化（third_party/cmake、third_party/dotnet、third_party/nuget 等），
+      # 依赖完整性：工具链已扁平化（third_party/cmake、third_party/nuget 等）。
+      # ⚠️ .NET SDK 自 2026-12-31 起**不入库**（#89，许可不允许再分发），
+      # 改为在「配置 .NET」步骤里用 src\build\get-dotnet.cmd 下载并校验官方哈希。
       # SHA-256 清单（third_party/manifests/dependencies.json + Verify-Dependencies.cmd）
       # 随旧结构一起删除。构建本身会暴露缺失的库（链接失败），
       # 不需要额外一道校验步骤。
@@ -280,7 +282,7 @@ jobs:
         run: cmake --build logs/cache/build/ci-native-debug --config Debug --parallel
 
       - name: 配置 .NET
-        # ⚠️ **不用 actions/setup-dotnet**（2026-12-21 定：都用库里的）。
+        # ⚠️ **不用 actions/setup-dotnet**（2026-12-21 定；2026-12-31 更新）。
         #
         # 原来这里联网装官方 .NET SDK，CI 和本地用的**不是同一份 SDK**：
         # · 本地：third_party\dotnet 固定在 11.0.100-rtm.26529.118
@@ -290,15 +292,22 @@ jobs:
         #   → publish 用 runtime pack 11.0.1（..._11.0.126.57004.dll）
         # 同一路径在两边内容不同 → 语义相反（一边是「本轮发布的」、
         # 一边是「旧残留」）→ 旧文件清理清单的行为跟着构建环境漂移。
+        # （以上是当时的历史记录；现在两边统一为 SDK 11.0.101 / bundled 11.0.1。）
         #
-        # 改成用仓库入库的 third_party\dotnet（和 build.cmd 同一份）后：
-        # 两边字节级同一份 SDK + 同一份离线 NuGet 源 → pack 解析必然一致。
-        # 也堵上了「CI 联网装工具链」这个唯一还开着的口子，
-        # 更符合项目的「克隆即可用、零配置」总原则。
+        # 2026-12-31 起 SDK **不入库**（#89）：Microsoft .NET Library 条款
+        # 第 4 条禁止 "publish the software for others to copy"，而本仓库公开。
+        # 改为用 src\build\get-dotnet.cmd 下载**固定版本 11.0.101** 并用
+        # 微软官方公布的 SHA-512 校验——本地与 CI 走同一个脚本、同一份
+        # 哈希、同一版本，字节级一致这条保证不变。
         shell: pwsh
         run: |
           $dotnet = Join-Path $env:GITHUB_WORKSPACE 'third_party\dotnet\dotnet.exe'
-          if (-not (Test-Path $dotnet)) { throw "缺入库的 dotnet：$dotnet" }
+          if (-not (Test-Path $dotnet)) {
+            Write-Host "下载 .NET SDK 11.0.101（含官方 SHA-512 校验）..."
+            & cmd /c "src\build\get-dotnet.cmd" (Join-Path $env:GITHUB_WORKSPACE 'third_party\dotnet') '11.0.101'
+            if ($LASTEXITCODE -ne 0) { throw "下载 .NET SDK 失败（exit=$LASTEXITCODE）" }
+          }
+          if (-not (Test-Path $dotnet)) { throw "缺 dotnet：$dotnet" }
           # 与 build.cmd 同一套环境变量（隔离 CLI home，不污染 runner 用户目录）
           $env:DOTNET_CLI_HOME = Join-Path $env:GITHUB_WORKSPACE 'logs\cache\dotnet\cli-home'
           $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
@@ -306,8 +315,8 @@ jobs:
           $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
           $env:DOTNET_ROOT = Join-Path $env:GITHUB_WORKSPACE 'third_party\dotnet'
           $v = & $dotnet --version
-          if ($LASTEXITCODE -ne 0) { throw "入库的 dotnet 不可用" }
-          Write-Host "使用入库的 dotnet SDK：$v  ($dotnet)"
+          if ($LASTEXITCODE -ne 0) { throw "dotnet 不可用" }
+          Write-Host "使用 dotnet SDK：$v  ($dotnet)"
 
       - name: 发布 WPF 前端
         shell: pwsh

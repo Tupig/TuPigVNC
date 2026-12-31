@@ -59,12 +59,13 @@
           在 csproj 里显式引用它的固定版本也**没用**：SDK 的自动引用仍会
           加一条 11.0.1 的 PackageDownload → 还是 NU1102。
       · <RuntimePackVersionPatterns>...</RuntimePackVersionPatterns>
-        → 这个属性**在 SDK 里根本不存在**（rg 全 third_party/dotnet 零命中），
+        → 这个属性**在 SDK 里根本不存在**（rg 全 SDK 树零命中），
           写了等于没写。
 
-      ⚠️ 将来若要升级 third_party\dotnet，**必须**同步确认：
+      ⚠️ 将来若要升级 .NET SDK，**必须**同步确认：
       新 SDK 的 bundled runtime 版本、离线源里对应的 runtime pack nupkg、
-      以及 CI 仍用入库 SDK（不能改回 setup-dotnet）。
+      以及 src\build\get-dotnet.cmd 里的版本号与官方 SHA-512
+      （本地与 CI 都靠这个脚本拿同一份 SDK，不能改回 setup-dotnet）。
     -->
 
     <!-- 语言特性 -->

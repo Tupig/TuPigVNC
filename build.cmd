@@ -48,18 +48,28 @@ echo Usage: build.cmd [-Installer] [-Clean]
 exit /b 2
 
 :run
-rem Use the repo-vendored dotnet (zero-config); fall back to PATH if missing.
-rem 2026-12-18: tool\ was renamed to third_party\. The vendored SDK is
-rem third_party\dotnet\dotnet.exe (11.0.100). File-based C# (dotnet run --file)
-rem needs .NET 10+; a PATH fallback to an older SDK fails with
-rem "The project to run could not be found", so the vendored copy is preferred
-rem and the fallback prints an explicit hint.
+rem Use the repo-local dotnet SDK. Since 2026-12-31 (#89) the SDK is no
+rem longer committed to the repository: its Microsoft .NET Library license
+rem forbids redistributing it, and the repository is public. When it is
+rem missing we fetch it from Microsoft's official CDN and verify the
+rem published SHA-512 before unpacking. get-dotnet.cmd uses only tools that
+rem ship with Windows (curl/certutil/tar), so it does not need dotnet.
 set "DOTNET_EXE=%BUILD_ROOT%\third_party\dotnet\dotnet.exe"
 if not exist "%DOTNET_EXE%" (
-    where dotnet >nul 2>nul && (set "DOTNET_EXE=dotnet") || (
-        echo [ERROR] dotnet not found: %BUILD_ROOT%\third_party\dotnet\dotnet.exe
+    echo [build] .NET SDK not found. Downloading the pinned version 11.0.101...
+    echo [build] (this happens once; the SDK is verified against Microsoft's published SHA-512)
+    call "%BUILD_ROOT%src\build\get-dotnet.cmd" "%BUILD_ROOT%\third_party\dotnet" 11.0.101
+    if errorlevel 1 (
+        echo [ERROR] Could not obtain the .NET SDK.
+        echo [ERROR] If this machine has no internet access, download it manually from:
+        echo [ERROR]   https://dotnet.microsoft.com/download/dotnet/11.0
+        echo [ERROR] and unpack it to: %BUILD_ROOT%\third_party\dotnet
         exit /b 1
     )
+)
+if not exist "%DOTNET_EXE%" (
+    echo [ERROR] dotnet not found: %DOTNET_EXE%
+    exit /b 1
 )
 
 rem dotnet run --file compiles build.cs into %TEMP%\dotnet\runfile\ BEFORE it

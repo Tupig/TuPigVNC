@@ -17,7 +17,7 @@
 | 依赖 | 内容 | 版本 | 锚点文件 | 许可证 | 登记日期 |
 |---|---|---|---|---|---|
 | cmake | 构建系统完整展开树（4140 文件，51 MiB） | 4.4.3 | `cmake/bin/cmake.exe` | OSI（见 `third_party/cmake` 内各 LICENSE） | 2026-12-28 |
-| dotnet | .NET SDK 完整展开树（5630 文件，858 MiB）——**CI 与本地同用这一份** | 11.0.101 | `dotnet/dotnet.exe` | MIT（见 `dotnet/LICENSE.txt`） | 2026-12-28 |
+| dotnet | .NET SDK 11.0.101 **不入库**，首次构建自动下载（见下方「不入库项」说明） | 11.0.101 | 官方 zip 的 SHA-512（见 `src/build/get-dotnet.cmd`） | Microsoft .NET Library 条款（**不允许再分发**，故不入库） | 2026-12-31 |
 | innosetup | 安装器编译器（98 文件，71 MiB） | 7.1.1（`ISCC.exe --version`） | `innosetup/ISCC.exe` | Inno Setup License（见 `innosetup/`内文件） | 2026-12-28 |
 | nuget | 离线包源（11 个 nupkg）——逐包全量哈希锁版本 | 见下表 | 逐包 | 各包许可见包内声明 | 2026-12-29 |
 | vcpkg | C++ 依赖**已安装树**（15390 文件，294 MiB）——`installed/` 是依赖本体不是缓存（见 dependency-cache-layout 规则） | zlib 1.4 等见 `vcpkg/installed/vcpkg/status` | 3 个（见下） | 各端口对应（zlib=Zlib，pixman=MIT，见 status） | 2026-12-28 |
@@ -26,7 +26,7 @@
 
 ```
 cmake/bin/cmake.exe          ab8247ca4554871e5d75c0ee118ee8663727bd6fdf37ad76b17e9cc8d5f286a8
-dotnet/dotnet.exe            918cd72751776db91ae11360944a7a559235320d243751321ed04bcaa390a962
+（dotnet 改为不入库，锚点改为官方 zip 的 SHA-512，见 src/build/get-dotnet.cmd）
 innosetup/ISCC.exe           e0f9f1dc32032650c6629f6dee41eb6d20ba140e4e3c07c25d8a24f9ba781644
 innosetup/Default.isl        f2bbf8236200fd41919ac9cfde05841066ae4194deb36d06dc9445fdef99883b
 vcpkg/installed/vcpkg/status                       f7fccb2f9148dfb1b55656aaa4886260d29c564e0ef2922991ce23b3f50f72d5
@@ -60,10 +60,14 @@ microsoft.windowsdesktop.app.runtime.win-x64.11.0.1.nupkg   ab05ab0c5f99d3a5c389
 
 1. **cmake**：从 cmake.org 官方 zip 取目标版本，覆盖 `third_party/cmake/`；
    重算锚点哈希更新本表；跑「干净 clone 从零构建」（dependency-cache-layout 第零节）。
-2. **dotnet**：从 dot.net 官方 zip 取 SDK；**必须同步**：本表锚点、
+2. **dotnet**（**不入库，2026-12-31 起**）：改为首次构建时由
+   `src/build/get-dotnet.cmd` 从微软官方 CDN 下载固定版本 11.0.101，
+   并用官方公布的 SHA-512 校验。**必须同步**：本表的锚点说明、
+   `src/build/get-dotnet.cmd` 里的 `SHA512` 与 `PinnedSha512_11_0_101` 常量、
    `Directory.Build.props` 的运行时版本说明、
    `third_party/nuget/` 的对应 runtime pack 三件套、
    `.claude/handoff-keng.md` K-130 的升级步骤。
+   ⚠️ **不要改成「自己下载后算出的哈希」**——那只是证明文件等于自己。
 3. **innosetup**：从 jrsoftware.org 取；ISCC.exe 换新后**必须重跑发版流程**
    （安装清单核对会读 ISetup.chm 的语义，跨大版本先解包核对）。
 4. **nuget**：从 nuget.org flatcontainer 取；sha256 官方页可对照；
@@ -96,7 +100,7 @@ Windows SDK 10.0.26100。已取得并查阅两者许可正文：
 | 依赖 | 许可证据（本仓库内） | 结论 |
 |---|---|---|
 | cmake | `cmake/LICENSE.rst`（Kitware BSD 三条款）+ `cmake/share/cmake-4.4/Licenses/LGPLv3.txt`（随附组件） | BSD 三条款明确允许任意再分发；随树入库 |
-| dotnet | 根 `dotnet/LICENSE.txt` 是 Microsoft .NET Library 条款；第 3 条允许以 object code 随你开发的程序分发，**第 4 条明确禁止 "publish the software for others to copy"**。树内另有 7 个独立 LICENSE（Build.Tasks.Git 与 6 个 SourceLink），正文为 MIT。`ThirdPartyNotices.txt` 1377 行随树 | **风险项**：把整个 SDK 树放进公开仓库与第 4 条禁止项冲突，**未取得微软书面许可**。如实记录风险，不做「已获授权」宣称。移出整树的代价是破坏克隆即可用；实测 `shared/`（208 MB）是 `dotnet.exe` 启动前提不能移，`sdk/`（473 MB）与 `packs/`（169 MB）也不能移，只有 `templates/`（21 MB）可移出，对风险改善有限 |
+| dotnet | 根 `dotnet/LICENSE.txt` 是 Microsoft .NET Library 条款；第 3 条允许以 object code 随你开发的程序分发，**第 4 条明确禁止 "publish the software for others to copy"**。树内另有 7 个独立 LICENSE（Build.Tasks.Git 与 6 个 SourceLink），正文为 MIT。`ThirdPartyNotices.txt` 1377 行随树 | **已处理（2026-12-31，#89）**：整棵 SDK 树**移出仓库**，改为首次构建时从微软官方 CDN 下载固定版本 11.0.101 并用**官方公布的 SHA-512** 校验后再解压（`src/build/get-dotnet.cmd`）。仓库内只保留 `LICENSE.txt` / `ThirdPartyNotices.txt` / `SOURCE.md` 三个说明文档供许可追溯。**代价**：首次构建需联网（CI 亦然），「克隆即可用」的验收标准据此改写。猪哥已拍板此方案 |
 | innosetup | `innosetup/license.txt`（31 行，允许商业用途、改动与再分发）。**包内 17 个第三方压缩 DLL 不在该文件覆盖范围**，按官方 [SBOM.spdx.json](https://github.com/jrsoftware/issrc/blob/main/SBOM.spdx.json) 逐项核对：LZMA SDK 26.06（LZMA-SDK-9.22）、LZMA SDK 4.40（公有领域+例外）、zlib 1.4（zlib）、bzip2 1.0.8（bzip2-1.0.6）、zstd 1.6.0（BSD-3-Clause）、**7-Zip 26.06（LGPL-2.1-or-later + unRAR 限制 + BSD）**、Scintilla 5.7.0（宽松）、RemObjects Pascal Script | **合规**：宽松许可为主；唯一 copyleft 的 7-Zip 是 LGPL-2.1，而本项目**只把 ISCC.exe 当构建工具**，产品安装包里不含这些 DLL（已核对 `tigervnc.iss.in` 无引用），不触发 LGPL 链接义务 |
 | nuget | 逐包 nuspec/包内许可：runtime pack 与 ilcompiler 系 = MIT；`microsoft.windows.sdk.net.ref` = Windows SDK 许可（微软官方在 nuget.org 公开发布的 targeting pack，Owners: Microsoft/WindowsSDK） | MIT 包许可文本明确；**windows.sdk.net.ref 依 SDK 条款发布在公开渠道是否等同允许第三方再分装入库，尚未核实，不能以"官方发布"推断放行** |
 | vcpkg installed | 每端口 `share/<port>/copyright` 与 `vcpkg.spdx.json` 均已核对，但**真正被产品链接的只有 5 个**（依据 `src/ui/TuPigVNCCore/CMakeLists.txt` 的 target_link_libraries）：jpeg（BSD-3/IJG）、zlib（Zlib）、pixman（MIT）、**nettle/hogweed（GPL-3）**。iconv/intl/gettext/fontconfig/freetype/fltk/brotli/expat 等是依赖传递或 Unix 构建用，Windows 产品不链接 | **合规**：项目自身是 GPL-3.0（`LICENCE.TXT`），与 nettle 的 GPL-3 完全兼容，静态链接合法。**先前担心的 LGPL 静态链接义务不存在** —— iconv/intl 只在 `src/build/cmake/StaticBuild.cmake`（Unix 静态构建）里引用，Windows 产品链不链 |

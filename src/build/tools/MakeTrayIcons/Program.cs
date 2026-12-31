@@ -26,8 +26,8 @@
 //      --compare <目录> 时启用，迁移期保证视觉等价。
 //
 // 运行（项目内）：
-//   third_party/dotnet/dotnet.exe run --file src/build/tools/MakeTrayIcons.cs
-//   third_party/dotnet/dotnet.exe run --file src/build/tools/MakeTrayIcons.cs -- --check
+//   third_party\dotnet\dotnet.exe run --file src/build/tools/MakeTrayIcons/Program.cs
+//   third_party\dotnet\dotnet.exe run --file src/build/tools/MakeTrayIcons/Program.cs -- --check
 //
 // ⚠ 手工跑 dotnet run --file 前必须设 TEMP/TMP 到项目内
 //   （见 .claude/rules/workspace-boundary.md），本工具同样遵守。
