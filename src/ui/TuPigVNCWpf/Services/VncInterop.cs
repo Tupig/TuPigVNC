@@ -398,6 +398,9 @@ internal static class VncInterop
         out uint updates, out uint pixels, out uint bytes, out ulong bitsPerSecond);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vnc_get_total_bytes64(IntPtr s, out ulong bytes);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void vnc_get_extended_stats(IntPtr s,
         out uint rttMs, out uint frameGapMs, out uint droppedFrames,
         out uint rttUnsupported);
@@ -1034,8 +1037,11 @@ internal sealed class VncSession : IDisposable, ILoopSession
         }
     }
 
-    /// <summary>网络统计快照：累计帧更新数、解码像素数、收到字节数、带宽估算。</summary>
-    public (uint Updates, uint Pixels, uint Bytes, ulong BitsPerSecond) GetStats()
+    /// <summary>
+    /// 网络统计快照：累计帧更新数、解码像素数、收到字节数（64 位，#82 补全）、带宽估算。
+    /// 不变量：Bytes 超 4GB 后不钳位；旧核心缺 vnc_get_total_bytes64 符号时退回 32 位值。
+    /// </summary>
+    public (uint Updates, uint Pixels, ulong Bytes, ulong BitsPerSecond) GetStats()
     {
         IntPtr handle = Pin();
         if (handle == IntPtr.Zero) return (0, 0, 0, 0);
@@ -1044,7 +1050,14 @@ internal sealed class VncSession : IDisposable, ILoopSession
             try
             {
                 VncInterop.vnc_get_stats(handle, out uint updates, out uint pixels,
-                    out uint bytes, out ulong bitsPerSecond);
+                    out uint bytes32, out ulong bitsPerSecond);
+                ulong bytes = bytes32;
+                try
+                {
+                    VncInterop.vnc_get_total_bytes64(handle, out ulong bytes64);
+                    bytes = bytes64;
+                }
+                catch (EntryPointNotFoundException) { /* 兼容未升级的旧核心 */ }
                 return (updates, pixels, bytes, bitsPerSecond);
             }
             catch (EntryPointNotFoundException) { return (0, 0, 0, 0); }

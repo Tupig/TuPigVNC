@@ -590,6 +590,13 @@ VNC_API void vnc_set_log_callback(VncLogFn cb, void* ud);
    必须在 vnc_set_log_callback 之后调用（也影响已有 LogWriter 实例）。 */
 VNC_API void vnc_set_log_level(int level);
 
+/* #82 补全：取累计接收字节数的 64 位原值（末尾追加，不改旧 ABI 签名）。
+   不变量（可判定）：对同一会话连续读取，*bytes 单调不减；累计超过
+   4GB（2^32 字节）后不钳位在 0xFFFFFFFF、不回绕清零。s 或 bytes 为
+   NULL 时安全返回。vnc_get_stats 的 unsigned* bytes 为兼容旧 ABI
+   保持 32 位，长会话的速率差分与累计流量必须改用本口。 */
+VNC_API void vnc_get_total_bytes64(VncSession* s, unsigned long long* bytes);
+
 #ifdef __cplusplus
 }  /* extern "C" */
 #endif

@@ -839,6 +839,16 @@ VNC_API size_t vnc_get_snapshot_capacity(VncSession* s)
   }
 }
 
+VNC_API void vnc_get_total_bytes64(VncSession* s, unsigned long long* bytes)
+{
+  abiGuard(s, "vnc_get_total_bytes64");
+  try {
+    if (!s || !bytes) return;
+    *bytes = s->totalBytes64();
+  } catch (...) {
+  }
+}
+
 VNC_API void vnc_get_frame_request_samples(VncSession* s, unsigned* medianMs,
                                            unsigned* count, unsigned* continuous)
 {

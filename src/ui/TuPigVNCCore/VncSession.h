@@ -615,6 +615,14 @@ public:
     return snapshot_.capacity();
   }
 
+  /* #82 补全：累计接收字节数的 64 位原值直读口。
+     不变量（可判定）：返回值等于 statBytes_ 原值（只增不减），
+     累计超过 4GB 后不钳位、不回绕；UI 速率差分与累计流量显示
+     必须用它，不能用被钳到 32 位的 Stats.bytes。 */
+  unsigned long long totalBytes64() const {
+    return statBytes_.load(std::memory_order_relaxed);
+  }
+
 private:
 
   /* 本帧累积的脏矩形（事件循环线程独占，不需要锁）。

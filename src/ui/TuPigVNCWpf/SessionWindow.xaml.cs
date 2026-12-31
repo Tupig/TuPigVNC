@@ -68,7 +68,7 @@ public partial class SessionWindow : Window
     private readonly Services.DispatcherLoadProbe _dispatcherLoad;
     // 测试钩子：注入状态来源；生产中为 null，仍从核心读取，不改变行为。
     internal Func<uint>? AppleChannelStateOverrideForTest { get; set; }
-    private (uint Updates, uint Pixels, uint Bytes, ulong BitsPerSecond) _lastStats;
+    private (uint Updates, uint Pixels, ulong Bytes, ulong BitsPerSecond) _lastStats;
     private long _lastStatsTicks;
 
     /// <summary>性能浮层是否展开（默认收起，只显示一行）。</summary>
@@ -726,8 +726,16 @@ public partial class SessionWindow : Window
         return double.IsFinite(mbps) ? mbps : 0;
     }
 
-    /// 用无符号差值会绕回天文数字，所以先判断大小再相减。
+    /// <summary>
+    /// 64 位累计字节差分（#82 补全，供属性测试直接调）。
+    /// 不变量（可判定）：对任意 current >= previous，返回值精确等于
+    /// current - previous（超 4GB 后仍成立，绝不截成 32 位或钳位导致
+    /// 差分恒 0）；current < previous 的异常跳变返回 0，不绕回天文数字。
     /// </summary>
+    internal static ulong DeltaBytes64(ulong current, ulong previous) =>
+        current >= previous ? current - previous : 0;
+
+    /// <summary>每秒采样刷新性能浮层。</summary>
     private void RefreshStats()
     {
         if (_closing) return;
@@ -761,7 +769,7 @@ public partial class SessionWindow : Window
                计算本体抽成 ComputeBandwidthMbps（internal static），
                属性测试直接调它（property-test-gate）。 */
             double mbps = ComputeBandwidthMbps(
-                Delta(now.Bytes, _lastStats.Bytes), seconds);
+                DeltaBytes64(now.Bytes, _lastStats.Bytes), seconds);
 
             var ext = _session.GetExtendedStats();
             _lastStats = now;
