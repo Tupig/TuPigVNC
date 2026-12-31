@@ -345,14 +345,31 @@ namespace core {
     src++;
     max--;
 
-    while (count--) {
-      consumed++;
+    /* 不变量（#91，可判定）：**返回值（消耗字节数）必须落在 [1, 调用方给的
+       max] 区间内**。调用方一律按 `bytes -= len` / `in_len -= len` 推进，
+       len 一旦大于剩余字节数，size_t 立刻下溢成天文数字，下一轮就会以
+       「还剩 1.8×10^19 字节」继续读 —— 越界读。
 
-      // 非法或被截断的序列？
+       2026-12-31 修：原实现先 `consumed++` 再判断 `max == 0`，
+       被截断的序列返回的 consumed = max+1。
+       实测输入 "A\xe4"（合法 ASCII + 截断的 3 字节序列首字节）：
+         pos=0 bytes=2 len=1 ucs=0x0041
+         pos=1 bytes=1 len=2 ucs=0xfffd   ← len 超过剩余 1 字节
+         bytes 下溢 = 18446744073709551615
+       单独解 "\xe4" 也返回 used=2（实际只有 1 字节）。
+
+       修法：截断时只返回**实际已消耗**的字节数（码点仍置 0xfffd，
+       非法判定不变）。「消耗量在界内」由属性测试 U3 覆盖：
+       logs/tests/native/test_utf8.cxx。 */
+    while (count--) {
+      /* 截断或位型不对：只消耗已经读到的字节，不把「期望长度」算进去。
+         consumed 此时已含首字节（>=1），且必然 <= max。 */
       if ((max == 0) || ((*src & 0xc0) != 0x80)) {
         *dst = 0xfffd;
         return consumed;
       }
+
+      consumed++;
 
       *dst <<= 6;
       *dst |= *src & 0x3f;
