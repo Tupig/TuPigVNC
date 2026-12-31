@@ -140,6 +140,14 @@ public partial class MainWindow : Window
     /// </summary>
     private int _noticeGeneration;
     private TaskCompletionSource<(string User, string Password)?>? _credentials;
+
+    /// <summary>
+    /// 认证等待超时（#85）。internal static 供测试注入短超时——
+    /// 真实值 120 秒（对齐 TigerVNC），自动化等不了那么久。
+    /// 不变量（可判定）：请求凭据的调用必须在有限时间内返回，
+    /// 不允许无限期占用建连线程与 connectMutex_。
+    /// </summary>
+    internal static TimeSpan CredentialWaitTimeout { get; set; } = TimeSpan.FromSeconds(120);
     private TaskCompletionSource<bool>? _trust;
     private bool _needsUser;
     /* -via 建立的 SSH 隧道；窗口关闭时统一清理，不留孤儿进程。 */
@@ -1012,9 +1020,30 @@ public partial class MainWindow : Window
         // OperationCanceledException。这个方法是从原生回调里同步调的，
         // 异常穿透 C++ 栈会破坏协议状态甚至 terminate 进程。
         // 和 RequestTrust 保持一致：取消当作「没拿到凭据」，返回 null。
+        //
+        // #85（2026-12-31）：等待**必须有超时**。此方法同步阻塞着原生
+        // 建连线程（它持着 connectMutex_），用户离开电脑时认证框会
+        // 永远挂着——建连线程和那把锁被无限期占用。120 秒没有输入
+        // 按「取消」处理（返回 null → 原生抛 auth_cancelled → 建连
+        // 干净退出、释放锁）。超时值对齐主流 VNC 客户端（TigerVNC
+        // 认证等待 120s）。token 取消仍然即时生效，两者取先到者。
         try
         {
-            return response.Task.WaitAsync(token).GetAwaiter().GetResult();
+            return response.Task.WaitAsync(CredentialWaitTimeout, token)
+                .GetAwaiter().GetResult();
+        }
+        catch (TimeoutException)
+        {
+            // 超时先撤掉挂在 UI 上的 pending 响应（用户回来点「继续」
+            // 不能再打进一个已经放弃的连接），再按取消返回。
+            _credentials?.TrySetResult(null);
+            _credentials = null;
+            /* ⚠ 本方法跑在原生建连线程上，不能直接碰 UI 控件
+               （SetStatus 内部直接给 StatusText 赋值会抛
+               InvalidOperationException）。状态更新排给 UI 线程。 */
+            Dispatcher.InvokeAsync(() =>
+                SetStatus("认证等待超时（120 秒），连接已取消", "ErrBrush"));
+            return null;
         }
         catch (OperationCanceledException)
         {
