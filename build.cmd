@@ -65,7 +65,7 @@ set "DOTNET_EXE=%BUILD_ROOT%\third_party\dotnet\dotnet.exe"
 if not exist "%DOTNET_EXE%" (
     echo [build] .NET SDK not found. Downloading the pinned version 11.0.101...
     echo [build] (this happens once; the SDK is verified against Microsoft's published SHA-512)
-    call "%BUILD_ROOT%src\build\get-dotnet.cmd" "%BUILD_ROOT%\third_party\dotnet" 11.0.101
+    call "%BUILD_ROOT%\src\build\get-dotnet.cmd" "%BUILD_ROOT%\third_party\dotnet" 11.0.101
     if errorlevel 1 (
         echo [ERROR] Could not obtain the .NET SDK.
         echo [ERROR] If this machine has no internet access, download it manually from:
