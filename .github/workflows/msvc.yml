@@ -281,6 +281,16 @@ jobs:
       - name: 编译 Debug
         run: cmake --build logs/cache/build/ci-native-debug --config Debug --parallel
 
+      - name: 恢复 .NET SDK 缓存
+        id: dotnet-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: third_party/dotnet
+          # 缓存键绑定 get-dotnet.cmd 的内容哈希：脚本里钉的版本或官方哈希
+          # 一变，键就变 → 缓存自动失效，不会拿到与脚本不匹配的旧包。
+          # 不用 hashFiles('msvc.yml')：调整工作流不该让 322MB 缓存失效。
+          key: dotnet-sdk-11.0.101-${{ hashFiles('src/build/get-dotnet.cmd') }}-${{ runner.os }}
+
       - name: 配置 .NET
         # ⚠️ **不用 actions/setup-dotnet**（2026-12-21 定；2026-12-31 更新）。
         #
@@ -308,6 +318,23 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "下载 .NET SDK 失败（exit=$LASTEXITCODE）" }
           }
           if (-not (Test-Path $dotnet)) { throw "缺 dotnet：$dotnet" }
+          # ⚠️ **缓存命中也要校验**：缓存是「别人也能写」的存储，
+          # 命中时若不校验，等于把「SDK 是微软官方原版」这个保证
+          # 交给了缓存的可信度。这里对着 zip 的哈希验不到（缓存里是
+          # 解压后的树），所以校验**解压后的关键文件**与官方一致：
+          # dotnet.exe 的 SHA-256（锚点见 third_party/MANIFEST.md）。
+          # 校验不过就清掉缓存目录重下——宁可多花 5 分钟，不能用不明来源的 SDK。
+          $anchor = '918cd72751776db91ae11360944a7a559235320d243751321ed04bcaa390a962'
+          $actual = (Get-FileHash $dotnet -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $anchor) {
+            Write-Host "缓存里的 dotnet.exe 哈希不符（期望 $anchor，实际 $actual），删除缓存并重新下载"
+            Remove-Item -Recurse -Force (Join-Path $env:GITHUB_WORKSPACE 'third_party\dotnet')
+            & cmd /c "src\build\get-dotnet.cmd" (Join-Path $env:GITHUB_WORKSPACE 'third_party\dotnet') '11.0.101'
+            if ($LASTEXITCODE -ne 0) { throw "重新下载 .NET SDK 失败（exit=$LASTEXITCODE）" }
+            $actual = (Get-FileHash $dotnet -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $anchor) { throw "下载的 dotnet.exe 哈希仍不符：$actual" }
+          }
+          Write-Host "dotnet.exe 哈希校验通过：$actual"
           # 与 build.cmd 同一套环境变量（隔离 CLI home，不污染 runner 用户目录）
           $env:DOTNET_CLI_HOME = Join-Path $env:GITHUB_WORKSPACE 'logs\cache\dotnet\cli-home'
           $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
@@ -317,6 +344,13 @@ jobs:
           $v = & $dotnet --version
           if ($LASTEXITCODE -ne 0) { throw "dotnet 不可用" }
           Write-Host "使用 dotnet SDK：$v  ($dotnet)"
+
+      - name: 保存 .NET SDK 缓存
+        if: steps.dotnet-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: third_party/dotnet
+          key: dotnet-sdk-11.0.101-${{ hashFiles('src/build/get-dotnet.cmd') }}-${{ runner.os }}
 
       - name: 发布 WPF 前端
         shell: pwsh

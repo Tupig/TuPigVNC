@@ -26,7 +26,9 @@
 
 ```
 cmake/bin/cmake.exe          ab8247ca4554871e5d75c0ee118ee8663727bd6fdf37ad76b17e9cc8d5f286a8
-（dotnet 改为不入库，锚点改为官方 zip 的 SHA-512，见 src/build/get-dotnet.cmd）
+（dotnet 改为不入库。官方 zip 的 SHA-512 见 src/build/get-dotnet.cmd；
+  解压后的 dotnet.exe 锚点（SHA-256）如下——CI 用它校验缓存命中时的 SDK：
+dotnet/dotnet.exe            918cd72751776db91ae11360944a7a559235320d243751321ed04bcaa390a962)
 innosetup/ISCC.exe           e0f9f1dc32032650c6629f6dee41eb6d20ba140e4e3c07c25d8a24f9ba781644
 innosetup/Default.isl        f2bbf8236200fd41919ac9cfde05841066ae4194deb36d06dc9445fdef99883b
 vcpkg/installed/vcpkg/status                       f7fccb2f9148dfb1b55656aaa4886260d29c564e0ef2922991ce23b3f50f72d5
