@@ -1,7 +1,11 @@
 #define PACKAGE_NAME "@CMAKE_PROJECT_NAME@"
 #define PACKAGE_VERSION "@VERSION@"
 
-#define BUILD_TIMESTAMP "@BUILD_TIMESTAMP@"
+/* BUILD_TIMESTAMP 已挪到 build_time.h（2026-12-31）。
+   它精确到分钟、每次构建必变；留在本文件会让 configure_file
+   的产物每分钟都内容不同 → 101 个 include config.h 的翻译单元
+   全量重编，增量构建实测从「改 1 个文件」膨胀到 79 秒。
+   消费点只有 AboutDialog.cxx / winvnc.cxx 两处，已改 include build_time.h。 */
 
 
 #cmakedefine CMAKE_INSTALL_FULL_LIBEXECDIR "@CMAKE_INSTALL_FULL_LIBEXECDIR@"

@@ -1,0 +1,6 @@
+/* 构建时间戳（由 CMake configure_file 生成，勿手改）。
+   单独放一个小头文件而不是 config.h：这个值每次构建必变，
+   留在 config.h 里会带动 101 个翻译单元全量重编（2026-12-31
+   活「优化编译速度」实测：增量构建从秒级膨胀到 79 秒）。
+   消费点只有被控端的 AboutDialog.cxx / winvnc.cxx 两处。 */
+#define BUILD_TIMESTAMP "@BUILD_TIMESTAMP@"

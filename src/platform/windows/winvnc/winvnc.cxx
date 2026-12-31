@@ -20,6 +20,7 @@
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
+#include <build_time.h>   /* BUILD_TIMESTAMP：会变的值单独成头，避免带动全量重编 */
 #endif
 
 #include <string.h>
