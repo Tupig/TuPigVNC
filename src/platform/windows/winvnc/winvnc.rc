@@ -144,7 +144,7 @@ END
 // 「有客户端连着」是**事实**，「禁止新连接」是**策略**——
 // 事实不该被策略抹掉。实测把绿点也置灰后，16px 下几乎看不出区别。
 //
-// 四个文件由 src/build/tools/make_tray_icons.py 从品牌图 tupigvnc.ico 生成
+// 四个文件由 src/build/tools/MakeTrayIcons（C#，dotnet run）从品牌图 tupigvnc_256.png 生成
 // （变体规则写在那里的注释里），改图标后要重跑那个脚本。
 IDI_ICON                ICON    DISCARDABLE     "../../../assets/icons/tupigvnc.ico"
 IDI_CONNECTED           ICON    DISCARDABLE     "../../../assets/icons/tray/tray_active.ico"
