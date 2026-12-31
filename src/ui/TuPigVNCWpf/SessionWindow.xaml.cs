@@ -709,6 +709,23 @@ public partial class SessionWindow : Window
     /// 刷新网络统计。算法对照原版 CConn 的每秒采样：
     /// 帧率 = 一秒内的更新数；带宽 = 一秒内新增字节数 × 8；
     /// 像素率直接给累计值。计数器可能回退（重连后归零），
+    /// <summary>
+    /// 带宽显示值：字节差分 → Mbps。纯函数（#82，供属性测试直接调）。
+    ///
+    /// 不变量（可判定）：对任意 (bytesDelta, seconds)，返回值必须等于
+    /// bytesDelta × 8 / seconds / 1_000_000，且输入异常（负差、零秒、
+    /// 巨大字节量）时不得产出 Infinity/NaN/负数——异常输入回落为 0
+    /// （该秒不可信就不显示，比显示天文数字诚实）。
+    /// </summary>
+    internal static double ComputeBandwidthMbps(double bytesDelta, double seconds)
+    {
+        if (bytesDelta < 0 || seconds <= 0 || !double.IsFinite(bytesDelta)
+            || !double.IsFinite(seconds))
+            return 0;
+        double mbps = bytesDelta * 8.0 / seconds / 1_000_000.0;
+        return double.IsFinite(mbps) ? mbps : 0;
+    }
+
     /// 用无符号差值会绕回天文数字，所以先判断大小再相减。
     /// </summary>
     private void RefreshStats()
@@ -733,8 +750,18 @@ public partial class SessionWindow : Window
 
             double fps = Delta(now.Updates, _lastStats.Updates) / seconds;
             double mps = Delta(now.Pixels, _lastStats.Pixels) / seconds / 1_000_000.0;
-            // 带宽用核心的滑动平均估算，比单帧差分稳。
-            double mbps = now.BitsPerSecond / 1_000_000.0;
+            /* 带宽 = **累计字节的每秒差分**（#82，2026-12-31 改）。
+               旧口径用核心的 `updateBandwidthEstimate()`（BitsPerSecond）：
+               它量的是「单帧字节 ÷ 单帧耗时」，帧越慢数字越大——是单帧
+               处理吞吐不是链路带宽（活 12 定位、活 9 实测证实口径错误）。
+               字节差分是链路真实入站速率：与 fps/mps 同一差分口径，
+               seconds 是两次采样间的实测墙钟，采样抖动不引入偏差。
+               首次采样（_lastStatsTicks==0）时 Delta 为 0，显示 0 Mbps，
+               下一秒起出真值——比旧的「初始 20 Mbps 默认值」诚实。
+               计算本体抽成 ComputeBandwidthMbps（internal static），
+               属性测试直接调它（property-test-gate）。 */
+            double mbps = ComputeBandwidthMbps(
+                Delta(now.Bytes, _lastStats.Bytes), seconds);
 
             var ext = _session.GetExtendedStats();
             _lastStats = now;
@@ -804,11 +831,12 @@ public partial class SessionWindow : Window
                 // （标注 ≈ 与口径），两者都不可用才显示「—」。
                 StatsRtt.Text = rttText;
 
-                // 丢帧率 = 丢帧 / (总帧 + 丢帧)。总数是 0 时显示 0.0%。
-                long totalFrames = (long)now.Updates + ext.DroppedFrames;
-                double lossPct = totalFrames > 0
-                    ? ext.DroppedFrames * 100.0 / totalFrames : 0.0;
-                StatsDropped.Text = $"{lossPct:0.0}% ({ext.DroppedFrames})";
+                /* 丢帧格子改显「帧间隔」（#82）：droppedFrames_ 全项目零累加
+                   点，恒 0——TCP 上不存在应用层丢帧（丢包由协议栈重传，
+                   解码失败是直接断连不是跳帧）。显示恒 0 是假指标；帧间隔
+                   的抖动才是稳定性信号。ABI 的 droppedFrames 出参保持不动
+                   （只许末尾追加不许改序的规矩），只是 UI 不再消费。 */
+                StatsDropped.Text = ext.FrameGapMs > 0 ? $"{ext.FrameGapMs} ms" : "—";
                 StatsResolution.Text = $"{_frameWidth} × {_frameHeight}";
                 StatsTotal.Text = $"{now.Bytes / 1024.0 / 1024.0:0.0} MB · {mps:0.00} Mpx/s";
             }

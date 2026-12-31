@@ -307,7 +307,8 @@
         <TextBlock x:Name="StatsFps" Grid.Column="1" Text="—" FontSize="11"
                    FontFamily="Consolas" Foreground="{StaticResource OverlayTextBrush}" Margin="0,2"/>
 
-        <TextBlock Grid.Row="1" Text="丢帧" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"/>
+        <TextBlock Grid.Row="1" Text="帧间隔" FontSize="11" Foreground="{StaticResource OverlayTextDimBrush}" Margin="0,2,8,2"
+                   ToolTip="上一帧到这一帧的间隔（毫秒）。TCP 上不存在应用层丢帧（丢包由协议栈重传），故不显示丢帧率；帧间隔的抖动才是稳定性指标。"/>
         <TextBlock x:Name="StatsDropped" Grid.Row="1" Grid.Column="1" Text="—" FontSize="11"
                    FontFamily="Consolas" Foreground="{StaticResource OverlayTextBrush}" Margin="0,2"/>
 
