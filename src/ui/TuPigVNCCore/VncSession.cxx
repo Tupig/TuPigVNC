@@ -493,7 +493,7 @@ void VncSession::startLoop()
 
 void VncSession::requestStop()
 {
-  stop_.store(true);
+  signalStop();
 
   /* 不允许在事件循环线程里 join 自己（例如回调里同步调用 vnc_stop）。
      那种情况下对象销毁必须由调用方延迟到循环退出之后，
@@ -576,27 +576,40 @@ void VncSession::runLoop()
 
 void VncSession::loopComplete()
 {
+  /* 先采样取消代次，再宣布循环已退出（顺序不可颠倒：若先 store
+     loopStarted_=false 再读代次，夹在中间的 signalStop 会被漏进「本轮
+     旧取消」而被误清）。 */
+  const unsigned long long epochAtEntry =
+      stopEpoch_.load(std::memory_order_relaxed);
+
   /* 循环已退出：复位标志，让同一个句柄还能再 start_loop 重连。
      注意这里只能用原子 store，不能去拿 loopMutex_——
      requestStop() 正持着那把锁在 join 本线程，抢锁必然死锁。 */
   loopStarted_.store(false);
-  /* 不变量（#84，可判定）：**循环退出后，下一次 connectTo 必须能建连**。
-     stop_ 在循环生命周期内承担「取消建连/停循环」的语义，循环退出即
-     「这轮停止已兑现」，残留的 true 必须在这里清掉——否则同对象
-     Stop→Connect 时 TcpSocket 把残留当「用户取消」，立刻返回
-     CANCELLED（实测复现：第二次 connect rc=-6）。
 
-     为什么清在这里安全（v1~v7 反例逐条核对，不要改回去）：
-     ① 不吞「建连期间的取消」：清零发生在循环退出之后，而建连期间
-        （connectTo 持 connectMutex_）循环根本没在跑，不会走到这里；
-     ② 不与「connect 前用户想取消」竞争：UI 没有「预约取消下个连接」
-        的语义，取消总是即时作用于当前正在跑的建连/循环；
-     ③ 单写者：stop_=true 只由 requestStop/signalStop 写，false 只在
-        「启动前清残留」（startLoop/loopPrepare）与「循环退出兑现」
-        （这里）两处写——后两处都发生在循环不在跑的时点，不构成竞争。
-     ④ startLoop/loopPrepare 里的 store(false) 保留：那是兜底（防御
-        异常路径漏走 loopComplete），两处语义一致不冲突。 */
-  stop_.store(false, std::memory_order_relaxed);
+  /* 不变量（#84 及补全，可判定）：
+     A. 循环退出后、无新取消时，下一次 connectTo 必须能建连——本轮停止
+        已被兑现，残留的 stop_=true 在 loopComplete 清掉（否则同对象
+        Stop→Connect 时 TcpSocket 把残留当「用户取消」，返回 CANCELLED）。
+     B. 取消不得被并发收尾覆盖：任何在 loopComplete 采样代次之后发出的
+        signalStop/requestStop（例如取消令牌回调、或析构 ~VncSession 调
+        requestStop 依赖 stop_ 保持 true 去打断并发 connectTo），在
+        loopComplete 返回后必须仍然是 stop_=true。
+     为什么必须带代次条件而不能无条件 store(false)：旧写法先
+     loopStarted_.store(false) 再无条件 stop_.store(false)，另一线程
+     在窗口内写入的 stop_=true 会被随后的 store(false) 覆盖（原注释③
+     「循环不在跑所以不构成竞争」不成立——正是 loopComplete 自己把
+     loopStarted_ 写成 false 打开了并发取消的窗口）。加 stopMutex_ 与
+     stopEpoch_ 后与 signalStop 互斥且按代次判定：
+       - 新取消先拿到锁：stopEpoch_ 已变，这里不清，保留 true；
+       - 本临界区先拿到锁：先清完释放，新取消随后写 true，终值仍是 true。
+     startLoop/loopPrepare 入口的 store(false) 属「新一轮启动前清残留」
+     原有语义（持有 loopMutex_），不在此改动。 */
+  {
+    std::lock_guard<std::mutex> stopLock(stopMutex_);
+    if (stopEpoch_.load(std::memory_order_relaxed) == epochAtEntry)
+      stop_.store(false, std::memory_order_relaxed);
+  }
   /* 清掉线程 id：之后 isOnEventLoopThread() 从任何线程都应返回 false。
      必须在可能 delete this 之前做。 */
   loopThreadId_.store(std::thread::id{}, std::memory_order_relaxed);

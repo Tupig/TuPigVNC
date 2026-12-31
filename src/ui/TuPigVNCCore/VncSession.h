@@ -109,7 +109,15 @@ public:
      deferred delete 处理），抽出复用，两条退出路径不漂移。 */
   bool loopPrepare();
   void loopComplete();
-  void signalStop() { stop_.store(true); }
+  /* #84 补全：所有取消写 true 的入口统一走这里——持专用叶子锁 stopMutex_
+     （持它时绝不再去抢 loopMutex_/connectMutex_，无锁序环）写 stop_=true
+     并递增取消代次 stopEpoch_，供 loopComplete 区分「本轮已兑现的取消」
+     与「收尾期间新到的取消」。 */
+  void signalStop() {
+    std::lock_guard<std::mutex> lock(stopMutex_);
+    stop_.store(true, std::memory_order_relaxed);
+    stopEpoch_.fetch_add(1, std::memory_order_relaxed);
+  }
   int copyFrame(uint8_t* data, size_t capacity, int stride,
                 int* width, int* height);
 
@@ -572,6 +580,10 @@ private:
   std::mutex loopMutex_;
   std::thread loopThread_;
   std::atomic<bool> stop_{false};
+  /* #84 补全：取消写锁与取消代次（单调递增、永不回退）。
+     只由 signalStop() 和 loopComplete() 的清残留临界区使用。 */
+  std::mutex stopMutex_;
+  std::atomic<unsigned long long> stopEpoch_{0};
   std::atomic<bool> loopStarted_{false};
 
   /* 销毁仲裁：deferredDelete 路径会起一个 reaper 线程 join 本线程后
