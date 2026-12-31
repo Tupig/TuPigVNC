@@ -943,7 +943,13 @@ void VncSession::copyToExternal()
   const int sh = internalFb_->height();
   constexpr int kMaxSnapshotSide = 16384;
   if (sw <= 0 || sh <= 0 || sw > kMaxSnapshotSide || sh > kMaxSnapshotSide)
-    throw std::runtime_error("framebuffer exceeds supported size");
+    /* 这条消息会经 reportError 直出 UI（「显示失败：」前缀），
+       必须中文。⚠ 同时它被 ReconnectPolicy 的 permanent 判据匹配
+       （「超出支持」）——超尺寸重连还是超尺寸，重试没有意义。
+       改文案时两边必须同步改，否则重连判据失配。 */
+    throw std::runtime_error(
+        core::format("远程桌面尺寸 %dx%d 超出本程序支持的 %dx%d 上限",
+                     sw, sh, kMaxSnapshotSide, kMaxSnapshotSide));
   int sourceStride = 0;
   const uint8_t* pixels = internalFb_->getBuffer(internalFb_->getRect(), &sourceStride);
   /* 不变量（活 13，可判定）：**快照占用的内存必须与实际尺寸匹配**。
@@ -962,14 +968,17 @@ void VncSession::copyToExternal()
   const size_t snapshotBytes = static_cast<size_t>(sw) * sh * 4;
   const bool snapshotResized = (snapshot_.size() != snapshotBytes ||
                                 snapshotWidth_ != sw || snapshotHeight_ != sh);
-  /* 尺寸缩小时主动归还多余容量。判据用 capacity 而不是 size ——
-     size 一直是 snapshotBytes，看不出实际占用。
+  /* 容量必须与所需字节数精确相等（上面不变量的实现）：不等就整块
+     换成精确大小的缓冲。判据用 capacity 而不是 size —— size 一直是
+     snapshotBytes，看不出实际占用。
 
-     **判据定为 capacity > snapshotBytes**（不留余量）而不是常见的
-     2 倍：这是**会话内已经稳定**的缓冲，不是频繁变长的临时缓冲。
-     留 2 倍余量的代价是「2560×1440 → 1920×1080」这种最常见的窗口
-     缩小场景仍会白占 7MB（实测：14MB 挂着，理论只需 7MB），
-     而重新分配的代价只有一次（尺寸变化本身就很少发生）。
+     **为什么判「精确相等」而不是常见的 2 倍余量**：这是**会话内已经
+     稳定**的缓冲，不是频繁变长的临时缓冲；尺寸变化本身就很少发生，
+     重新分配只一次，不值得为它留余量。留 2 倍余量的代价是
+     「2560×1440 → 1920×1080」这种最常见的窗口缩小场景仍会白占 7MB
+     （实测：14MB 挂着，理论只需 7MB）。放大方向同理：每个新尺寸只有
+     第一帧从零分配一次，之后 capacity == snapshotBytes 走同一分支，
+     不会再反复分配。
 
      `vector<>.swap` 而不是 `shrink_to_fit()`：后者是**非强制请求**，
      标准允许实现完全忽略；换编译器/标准库时不能依赖它。 */

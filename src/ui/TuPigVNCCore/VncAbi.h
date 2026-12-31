@@ -319,7 +319,8 @@ VNC_API void vnc_get_frame_request_samples(VncSession* s, unsigned* medianMs,
                                            unsigned* count, unsigned* continuous);
 
 /* 活 13 诊断：UI 快照缓冲的**实际占用字节数**（capacity，不是 size）。
-   不变量：分辨率缩小时多余容量必须归还，容量不得超过当前尺寸字节数的 2 倍。
+   不变量：每次 copyToExternal 结束后容量必须精确等于当前尺寸字节数
+   （sw*sh*4），不留任何余量。
    返回 0 表示会话无效或还未收到首帧。 */
 VNC_API size_t vnc_get_snapshot_capacity(VncSession* s);
 

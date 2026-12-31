@@ -80,6 +80,15 @@ internal sealed class ReconnectPolicy
             "fingerprint",     // 指纹
             "证书",
             "不支持",
+            "超出本程序支持",  // 远程桌面尺寸超上限（核心 VncSession.cxx）。
+                               // 超尺寸重连还是超尺寸，重试没有意义。
+                               // ⚠ 与核心错误文案同步改，否则失配。
+            "pixelbuffer",     // 上游 ManagedPixelBuffer 同族：超尺寸在帧缓冲
+                               // 分配层先拦下，实际透出的是这条英文。
+                               // IsRetryable 前已 ToLowerInvariant，小写匹配。
+            "exceeds supported size",  // 旧版核心第二道防线的英文原文
+                                       // （VncSession.cxx copyToExternal），
+                                       // 兼容还在跑的旧版核心。
         };
         foreach (var kw in permanent)
             if (e.Contains(kw, StringComparison.Ordinal)) return false;

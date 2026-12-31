@@ -88,6 +88,20 @@ internal static class RfbErrorText
         if (Contains(message, "authentication cancelled"))
             return "已取消认证，连接中止。";
 
+        /* 远程桌面尺寸超上限（核心 VncSession.cxx，中文原文）。
+           核心侧现已直接发中文；这条词条兜住旧版核心的英文原文
+           （"framebuffer exceeds supported size"），两条都认。
+           另有上游 ManagedPixelBuffer 的同族英文
+           （"Invalid PixelBuffer width of N pixels requested" /
+            "PixelBuffer size exceeds supported maximum"）——
+           超尺寸对端在帧缓冲分配层就被拦下，实际先透出的是那条。 */
+        if (Contains(message, "超出本程序支持")
+            || Contains(message, "framebuffer exceeds supported size")
+            || Contains(message, "Invalid PixelBuffer")
+            || Contains(message, "PixelBuffer size exceeds"))
+            return "远程桌面尺寸超出本程序支持的上限（16384×16384）。\n"
+                 + "请降低远程分辨率后重试。";
+
         /* 不覆盖的兜底：认不出来的原文原样返回，绝不吞信息。
 
            ⚠ 为什么不加一层「英文就换成通用中文」：那会把排查线索全抹掉。
