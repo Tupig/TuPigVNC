@@ -48,6 +48,13 @@ echo Usage: build.cmd [-Installer] [-Clean]
 exit /b 2
 
 :run
+rem Keep TEMP/TMP inside the repo for the WHOLE run, including the SDK
+rem download below. The system TEMP may point outside G:\VNCView, which
+rem this project must not write to.
+if not exist "%BUILD_ROOT%\logs\cache\build-temp" mkdir "%BUILD_ROOT%\logs\cache\build-temp"
+set "TEMP=%BUILD_ROOT%\logs\cache\build-temp"
+set "TMP=%BUILD_ROOT%\logs\cache\build-temp"
+
 rem Use the repo-local dotnet SDK. Since 2026-12-31 (#89) the SDK is no
 rem longer committed to the repository: its Microsoft .NET Library license
 rem forbids redistributing it, and the repository is public. When it is
@@ -76,9 +83,6 @@ rem dotnet run --file compiles build.cs into %TEMP%\dotnet\runfile\ BEFORE it
 rem runs. -Clean deletes logs\cache\build\, so TEMP must NOT live under it --
 rem otherwise the running build.dll is locked and the delete fails with
 rem "Access to the path 'build.dll' is denied". Keep it under logs\cache\build-temp.
-if not exist "%BUILD_ROOT%\logs\cache\build-temp" mkdir "%BUILD_ROOT%\logs\cache\build-temp"
-set "TEMP=%BUILD_ROOT%\logs\cache\build-temp"
-set "TMP=%BUILD_ROOT%\logs\cache\build-temp"
 
 set "DOTNET_CLI_TELEMETRY_OPTOUT=1"
 set "DOTNET_NOLOGO=1"

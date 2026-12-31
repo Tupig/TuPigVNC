@@ -34,8 +34,22 @@ set "SHA512=990af75124d50732a6a9455cef83ed6bdccb47e46a0aec558cddebcc7767efb7e2d8
 set "URL=https://builds.dotnet.microsoft.com/dotnet/Sdk/%VERSION%/dotnet-sdk-%VERSION%-win-x64.zip"
 set "MIRROR=https://dotnetcli.azureedge.net/dotnet/Sdk/%VERSION%/dotnet-sdk-%VERSION%-win-x64.zip"
 
-set "WORK=%TEMP%\tupig-dotnet-%RANDOM%%RANDOM%"
-if not exist "%WORK%" mkdir "%WORK%"
+REM Work inside the target's parent directory, NOT %TEMP%.
+REM Reasons:
+REM  - %TEMP% may point outside the repo (this project's rules forbid
+REM    writing outside G:\VNCView).
+REM  - the temp dir and the target may be on different volumes, which
+REM    breaks cross-directory moves.
+REM The work dir sits next to the target, so the final swap is same-volume.
+for %%d in ("%TARGET%") do set "PARENT=%%~dpd"
+if not exist "%PARENT%" mkdir "%PARENT%" >nul 2>&1
+set "WORK=%PARENT%.tupig-dotnet-tmp"
+if exist "%WORK%" rmdir /s /q "%WORK%"
+mkdir "%WORK%" >nul 2>&1
+if not exist "%WORK%" (
+    echo [dotnet] ERROR: cannot create the work directory: %WORK%
+    exit /b 3
+)
 set "ZIP=%WORK%\sdk.zip"
 
 REM ---- pick a downloader ----
