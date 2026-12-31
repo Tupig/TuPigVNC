@@ -554,9 +554,17 @@ internal sealed class HistoryStore
 
         if (portStart + 1 >= len || numStart >= len || p == numStart)
             return false;
+        // 不变量（可判定）：端口的**原始值**必须落在 [1,65535]，这一步检查
+        // 必须发生在「显示器简写加 basePort」**之前**。
+        // 顺序反了会怎样：host:0 的原始值是 0，若先换算（0 < 100 → +5900）
+        // 就变成 5900 并通过范围检查 —— 用户写的是 0 端口，却被静默连到
+        // 5900，属于「连错机器」类问题。原生 network::getHostAndPort 正是
+        // 在换算前检查（*port <= 0 即拒绝），两边规则必须一致。
+        if (value <= 0 || value > 65535)
+            return false;
         if (input[portStart + 1] != ':' && value < 100)
             value += BasePort;
-        if (value <= 0 || value > 65535)
+        if (value > 65535)
             return false;
 
         port = value;

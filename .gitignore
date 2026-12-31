@@ -62,6 +62,11 @@ project.lock.json
 /third_party/vcpkg/downloads/
 /third_party/vcpkg/packages/
 /third_party/vcpkg/vcpkg-installed/
+# .NET SDK 自 2026-01-01 起**不入库**（许可不允许再分发，#89），改由
+# src\build\get-dotnet.cmd 下载并校验官方 SHA-512。脚本的中间产物不入库：
+/third_party/dotnet.new/
+/third_party/dotnet.old/
+/third_party/.tupig-dotnet-tmp/
 # 注意：/third_party/vcpkg/installed/ 不整体忽略——里面有构建必需的静态库和头文件，
 # 它是「依赖本体」不是缓存：build.cs 显式传 -DVCPKG_INSTALLED_DIR 指向这里。
 # vcpkg 自身的构建产物
@@ -121,9 +126,12 @@ desktop.ini
 # 缺失时调用 src\build\get-dotnet.cmd，从微软官方 CDN 下载固定版本
 # （11.0.101）并用官方公布的 SHA-512 校验后才解压安装。
 # 哈希来源见 src\build\get-dotnet.cmd 内的注释与 third_party\MANIFEST.md。
-# 下面只保留来源与许可说明文档（体积可忽略，且是许可追溯的依据）。
+#
+# 许可追溯文档：LICENSE.txt 与 ThirdPartyNotices.txt 随 SDK 的 zip 分发，
+# 安装后自然出现在 third_party\dotnet\ 下；SOURCE.md 是本项目自己写的说明
+# 文档，不在 zip 里，放在 third_party/dotnet-SOURCE.md，与会被整体替换的
+# SDK 目录分开，避免安装时被删掉。
 /third_party/dotnet/**
-!/third_party/dotnet/SOURCE.md
 !/third_party/dotnet/LICENSE.txt
 !/third_party/dotnet/ThirdPartyNotices.txt
 # NuGet 离线包

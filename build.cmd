@@ -59,8 +59,12 @@ rem Use the repo-local dotnet SDK. Since 2026-12-31 (#89) the SDK is no
 rem longer committed to the repository: its Microsoft .NET Library license
 rem forbids redistributing it, and the repository is public. When it is
 rem missing we fetch it from Microsoft's official CDN and verify the
-rem published SHA-512 before unpacking. get-dotnet.cmd uses only tools that
-rem ship with Windows (curl/certutil/tar), so it does not need dotnet.
+rem published SHA-512 before unpacking.
+rem
+rem The download lives in src\build\get-dotnet.cmd because it must run
+rem BEFORE any dotnet exists -- bootstrapping through build.cs would need
+rem a working SDK first, and the system SDK may be too old for file-based
+rem C# scripts (they need .NET 10+).
 set "DOTNET_EXE=%BUILD_ROOT%\third_party\dotnet\dotnet.exe"
 if not exist "%DOTNET_EXE%" (
     echo [build] .NET SDK not found. Downloading the pinned version 11.0.101...
