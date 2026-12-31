@@ -828,6 +828,17 @@ VNC_API void vnc_get_frame_timing(VncSession* s, unsigned long long* decodeUs,
   } catch (...) { }
 }
 
+VNC_API size_t vnc_get_snapshot_capacity(VncSession* s)
+{
+  abiGuard(s, "vnc_get_snapshot_capacity");
+  try {
+    if (!s) return 0;
+    return s->snapshotCapacityBytes();
+  } catch (...) {
+    return 0;
+  }
+}
+
 VNC_API void vnc_get_frame_request_samples(VncSession* s, unsigned* medianMs,
                                            unsigned* count, unsigned* continuous)
 {

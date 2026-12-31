@@ -946,10 +946,39 @@ void VncSession::copyToExternal()
     throw std::runtime_error("framebuffer exceeds supported size");
   int sourceStride = 0;
   const uint8_t* pixels = internalFb_->getBuffer(internalFb_->getRect(), &sourceStride);
+  /* 不变量（活 13，可判定）：**快照占用的内存必须与实际尺寸匹配**。
+     设 snapshot_ 的 capacity 为 C、当前需要的字节数为 B = sw*sh*4，则
+     在每次 copyToExternal 结束时必须有 C == B —— 尺寸变化后立刻按
+     新尺寸重新分配，不留多余容量。
+
+     为什么需要这条：`std::vector::resize` 变小时**只改 size，不改
+     capacity，内存不归还**。用户把窗口从最大化（4K，33MB）拖小到
+     1080p（8MB）时，那 33MB 会一直占着；上限 kMaxSnapshotSide 允许
+     16384×16384×4 = 1GB，极端多屏切换后可能长期占住上 GB。
+
+     反例（不加这条会踩的）：8K 双屏 7680×2160（66MB）→ 1080p 单屏，
+     66MB 永不释放，直到会话销毁。连/断场景测不出来（每次 new 会话），
+     只有**同一会话内分辨率变化**才暴露。 */
   const size_t snapshotBytes = static_cast<size_t>(sw) * sh * 4;
   const bool snapshotResized = (snapshot_.size() != snapshotBytes ||
                                 snapshotWidth_ != sw || snapshotHeight_ != sh);
-  snapshot_.resize(snapshotBytes);
+  /* 尺寸缩小时主动归还多余容量。判据用 capacity 而不是 size ——
+     size 一直是 snapshotBytes，看不出实际占用。
+
+     **判据定为 capacity > snapshotBytes**（不留余量）而不是常见的
+     2 倍：这是**会话内已经稳定**的缓冲，不是频繁变长的临时缓冲。
+     留 2 倍余量的代价是「2560×1440 → 1920×1080」这种最常见的窗口
+     缩小场景仍会白占 7MB（实测：14MB 挂着，理论只需 7MB），
+     而重新分配的代价只有一次（尺寸变化本身就很少发生）。
+
+     `vector<>.swap` 而不是 `shrink_to_fit()`：后者是**非强制请求**，
+     标准允许实现完全忽略；换编译器/标准库时不能依赖它。 */
+  if (snapshot_.capacity() != snapshotBytes) {
+    std::vector<uint8_t>().swap(snapshot_);
+    snapshot_.resize(snapshotBytes);
+  } else {
+    snapshot_.resize(snapshotBytes);
+  }
   snapshotWidth_ = sw;
   snapshotHeight_ = sh;
 

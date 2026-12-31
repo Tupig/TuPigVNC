@@ -604,6 +604,19 @@ private:
   int snapshotWidth_ = 0;
   int snapshotHeight_ = 0;
 
+public:
+  /* 诊断：快照缓冲的**实际占用字节数**（capacity，不是 size）。
+     活 13 用：验证「分辨率缩小时多余容量会归还」这条不变量。
+     必须读 capacity —— size 永远等于当前尺寸的字节数，看不出是否
+     还挂着大缓冲。 */
+  /* 非 const：要拿 fbMutex_ 锁，const 方法里 mutex 是 const 的锁不了。 */
+  size_t snapshotCapacityBytes() {
+    std::lock_guard<std::mutex> lock(fbMutex_);
+    return snapshot_.capacity();
+  }
+
+private:
+
   /* 本帧累积的脏矩形（事件循环线程独占，不需要锁）。
      7680×1440 整帧 44MB，每帧全量 memcpy 单核能吃掉一半 CPU。
      只为真正变化的矩形更新快照，静止区域一个字节都不碰。
