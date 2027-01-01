@@ -65,9 +65,74 @@ jobs:
       # 依赖完整性：工具链已扁平化（third_party/cmake、third_party/nuget 等）。
       # ⚠️ .NET SDK 自 2026-12-31 起**不入库**（#89，许可不允许再分发），
       # 改为在「配置 .NET」步骤里用 src\build\get-dotnet.cmd 下载并校验官方哈希。
-      # SHA-256 清单（third_party/manifests/dependencies.json + Verify-Dependencies.cmd）
-      # 随旧结构一起删除。构建本身会暴露缺失的库（链接失败），
-      # 不需要额外一道校验步骤。
+
+      # 依赖锚点校验（third_party/MANIFEST.md「锚点哈希」段）。
+      #
+      # 为什么加这一步：链接失败只能证明「库不存在」，证明不了「库被换成了
+      # 另一个同样能链接的版本」。锚点哈希把「依赖被本地改过」从美德变成门禁——
+      # 改依赖必须同步改台账，否则这里直接红。
+      #
+      # 只校验台账里登记的锚点文件（7 个）+ 11 个 nupkg，不做全树摘要：
+      # 全树 25,000+ 文件每次构建都算一遍太重，锚点足以回答「依赖变没变」。
+      #
+      # .NET SDK 不在这里：它不入库，由 get-dotnet.cmd 用官方 SHA-512 校验；
+      # 缓存命中时另用 dotnet.exe 的 SHA-256 锚点校验（见「配置 .NET」步骤）。
+      - name: 校验依赖锚点哈希
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = $env:GITHUB_WORKSPACE
+          # 台账是唯一事实来源：直接解析 MANIFEST.md 的锚点段与 NuGet 段，
+          # 不在这里另抄一份哈希表（抄一份就多一个会漂移的事实源）。
+          $manifest = Join-Path $root 'third_party\MANIFEST.md'
+          if (-not (Test-Path $manifest)) { throw "缺少台账 $manifest" }
+
+          $lines = Get-Content $manifest -Encoding utf8
+          # 形如：  path/to/file    <64 位十六进制>
+          $entryRe = '^\s*([A-Za-z0-9_\-./\\]+)\s+([0-9a-fA-F]{64})\s*$'
+          $entries = @()
+          foreach ($line in $lines) {
+            $m = [regex]::Match($line, $entryRe)
+            if ($m.Success) {
+              $entries += [pscustomobject]@{
+                Path = $m.Groups[1].Value
+                Hash = $m.Groups[2].Value.ToLowerInvariant()
+              }
+            }
+          }
+          if ($entries.Count -eq 0) { throw '台账里没解析到任何锚点条目——解析规则可能和台账格式脱节了' }
+          Write-Host "台账锚点条目: $($entries.Count)"
+
+          $failed = @()
+          $checked = 0
+          foreach ($e in $entries) {
+            $rel = $e.Path -replace '/', '\'
+            # nupkg 在 third_party/nuget 下，其余相对 third_party
+            $candidates = @(
+              (Join-Path $root "third_party\$rel"),
+              (Join-Path $root "third_party\nuget\$rel")
+            )
+            $file = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+            if (-not $file) {
+              # dotnet 不入库，台账里那行是说明性锚点，按设计不存在
+              if ($rel -like 'dotnet*') { Write-Host "  跳过（不入库）: $($e.Path)"; continue }
+              $failed += "$($e.Path): 文件不存在"
+              continue
+            }
+            $actual = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            $checked++
+            if ($actual -ne $e.Hash) {
+              $failed += "$($e.Path): 期望 $($e.Hash)，实际 $actual"
+            }
+          }
+
+          Write-Host "已校验 $checked 个文件"
+          if ($failed.Count -gt 0) {
+            Write-Host '依赖锚点不符——third_party/ 被改动但台账没同步更新：'
+            $failed | ForEach-Object { Write-Host "  $_" }
+            throw "依赖锚点校验失败（$($failed.Count) 项）"
+          }
+          Write-Host '依赖锚点全部一致'
 
       - name: 使用仓库内 CMake
         shell: pwsh
