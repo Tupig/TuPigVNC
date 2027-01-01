@@ -74,6 +74,15 @@ public partial class SessionWindow : Window
     /// <summary>性能浮层是否展开（默认收起，只显示一行）。</summary>
     private bool _statsExpanded;
 
+    /// <summary>
+    /// 浮层收起时的 perf 快照计数器：每秒 +1，到 10 才真正写一条。
+    ///
+    /// 为什么要这个：每秒一条让日志 1 小时涨到 7MB（[perf] 占 55%），
+    /// 真出问题时要在几千行噪音里捞线索。收起时 10 秒一条体积降 90%，
+    /// 展开时仍每秒一条（基线对比需要密度）。
+    /// </summary>
+    private int _perfSnapshotTick;
+
     /// <summary>浮层是否可见（默认可见）。</summary>
     private bool _statsVisible = true;
 
@@ -735,6 +744,35 @@ public partial class SessionWindow : Window
     internal static ulong DeltaBytes64(ulong current, ulong previous) =>
         current >= previous ? current - previous : 0;
 
+    /// <summary>
+    /// perf 快照的写入节拍（纯函数，#65 降频，供属性测试直接调）。
+    ///
+    /// 不变量（可判定，对任意 tick 输入与任意展开/收起切换序列成立）：
+    ///   P1 展开时**每次都写**，且 tick 保持不变（展开不累加也不重置）
+    ///   P2 收起时只有 tick 累计到 10 才写，写完归零
+    ///   P3 收起状态下任意连续 100 次调用恰好写 10 次
+    ///   P4 tick 只反映「收起态已经过了几秒」，不受展开期间影响
+    ///
+    /// 为什么要纯函数：这段节拍涉及「展开/收起切换 + 计数器跨调用保持」，
+    /// 状态组合容易写错。上一版我在操作日志里直接写 if/else，属性测试
+    /// 只能复刻逻辑（假绿风险），抽出来才能直接调产品代码验证。
+    /// 与 <see cref="ComputeBandwidthMbps"/>、<see cref="DeltaBytes64"/> 同一做法。
+    /// </summary>
+    internal static bool ShouldWritePerfSnapshot(bool expanded, ref int tick)
+    {
+        if (expanded)
+        {
+            // 展开：每次都写，tick 不动。
+            // 不能在这里清零——清零会让「展开后切回收起」从 0 起算，
+            // 间隔变成 19 秒；也不能累加——累加会让间隔缩短到 2 秒。
+            return true;
+        }
+        if (++tick < 10)
+            return false;
+        tick = 0;
+        return true;
+    }
+
     /// <summary>每秒采样刷新性能浮层。</summary>
     private void RefreshStats()
     {
@@ -854,7 +892,7 @@ public partial class SessionWindow : Window
             // 看不出这段时间的带宽变化。
             UpdateBandwidthWave(mbps);
 
-            // #65 基线：每秒写一条性能快照。
+            // #65 基线：写性能快照到日志。
             //
             // 为什么写日志而不是只显示在浮层上：浮层是自绘 HUD，
             // 截图读不准也不便做前后对比；日志是可解析的事实，
@@ -864,7 +902,28 @@ public partial class SessionWindow : Window
             // PerBatch = 单批值，Total = 会话累计。上一次优化把
             // 会话累计的矩形数当单帧数用，据此加了个永远触发不了的
             // 阈值，等于没改。字段名必须能自己说明是哪一种。
-            WritePerformanceSnapshot();
+            //
+            // 【2027-01-01 降频】浮层收起时改为每 10 秒一条。
+            // 实测（v1.1.172 连 Mac 真机）：每秒一条让日志涨到 7MB /
+            // 约 1 小时，其中 [perf] 占 55%（4439/8072 行），把真正
+            // 要查的剪贴板/协议线索淹没了——排查时得先过一遍噪音。
+            // 展开浮层时仍保持每秒一条：那是人工观察/基线对比的场景，
+            // 密度有价值。收起时 10 秒一条足够留趋势，体积降 90%。
+            //
+            // 计数器用「每秒 tick 累加、到 10 才写」，不用墙钟差值：
+            // tick 本身就是 1 秒定时器，省掉一次时钟读取，也不会因为
+            // 系统时间跳变而漏写。
+            //
+            // tick 的语义（2027-01-01 属性测试抓出的边界，改了两版才定）：
+            //   · **只在收起态累加**。展开态每秒都写，累加没有意义；
+            //     若展开时也累加，用户展开 8 秒再切回收起，2 秒后就写了
+            //     一条，间隔只有 2 秒，比设计的 10 秒短。
+            //   · **展开时不重置**。若展开时清零，切回收起后从 0 起，
+            //     前 9 秒不写，实际间隔变成 19 秒，比设计稀疏一倍。
+            // 两个错误的共同点都是「让间隔偏离 10 秒」；正确做法就是
+            // 让 tick 只反映「收起状态已经过了几秒」。
+            if (ShouldWritePerfSnapshot(_statsExpanded, ref _perfSnapshotTick))
+                WritePerformanceSnapshot();
         }
         catch (Exception ex)
         {
