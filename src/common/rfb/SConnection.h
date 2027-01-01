@@ -210,7 +210,6 @@ namespace rfb {
 
     // 客户端要求服务端把剪贴板数据发过去时调 handleClipboardRequest()。
     // 只有服务端先通过 announceClipboard() 报告过剪贴板变化，才会调它。
-    // via announceClipboard().
     virtual void handleClipboardRequest();
 
     // handleClipboardAnnounce() 表示客户端那边的剪贴板变了。要拿实际

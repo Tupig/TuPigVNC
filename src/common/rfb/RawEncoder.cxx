@@ -40,7 +40,7 @@ RawEncoder::~RawEncoder()
 
 bool RawEncoder::isSupported()
 {
-  // Implicitly required;
+  // 这是隐式要求，必须返回 true。
   return true;
 }
 

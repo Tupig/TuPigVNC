@@ -89,14 +89,11 @@ SDisplay::SDisplay()
 
 SDisplay::~SDisplay()
 {
-// XXX VNCServer 还有活跃客户端就被删掉时，stop() 不会被调用——
-// 这毛病该在 VNCServerST 里修。不管怎样，一旦我们正在被删，就绝不
-// 该再调 VNCServer 的任何方法。因为按理说 SDesktop 要在 VNCServer
-// 整个生命周期内都存在。所以既然我们在被删，VNCServer 就不该还活
-// 着，我们也就不能调它的方法。这里把 server 置零就是为了保证 stop()
-// 不会调。
-// 活着，我们也就不能调它的方法。这里把 server 置零就是为了保证 stop()
-  // call setPixelBuffer(0) on the server.
+  // XXX VNCServer 还有活跃客户端就被删掉时，stop() 不会被调用——
+  // 这毛病该在 VNCServerST 里修。不管怎样，一旦我们正在被删，就绝不
+  // 该再调 VNCServer 的任何方法。因为按理说 SDesktop 要在 VNCServer
+  // 整个生命周期内都存在。既然我们在被删，VNCServer 就不该还活着，
+  // 也就不该再调它。这里把 server 置零，保证 stop() 不会被调用。
   server = nullptr;
   if (core) stop();
 }

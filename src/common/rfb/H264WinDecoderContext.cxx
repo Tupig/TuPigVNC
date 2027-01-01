@@ -66,7 +66,7 @@ H264WinDecoderContext::H264WinDecoderContext(const core::Rect &r)
     attributes->Release();
   }
 
-  // set decoder input type
+  // 设置解码器输入类型
   IMFMediaType* input_type;
   if (FAILED(MFCreateMediaType(&input_type)))
   {
@@ -79,7 +79,7 @@ H264WinDecoderContext::H264WinDecoderContext(const core::Rect &r)
   decoder->SetInputType(0, input_type, 0);
   input_type->Release();
 
-  // set decoder output type (NV12)
+  // 设置解码器输出类型（NV12）
   DWORD output_index = 0;
   IMFMediaType* output_type = nullptr;
   while (SUCCEEDED(decoder->GetOutputAvailableType(0, output_index++, &output_type)))
@@ -202,7 +202,7 @@ void H264WinDecoderContext::decode(const uint8_t* h264_buffer,
     }
     else if (hr == MF_E_TRANSFORM_STREAM_CHANGE)
     {
-      // something changed (resolution, framerate, h264 properties...)
+      // 有东西变了（分辨率、帧率、H.264 参数……）
 // 得先设好输出类型再重新试解码
 
       DWORD output_index = 0;

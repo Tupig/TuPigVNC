@@ -42,8 +42,7 @@ namespace rfb {
   // 返回 0，不知道什么时候能不拥塞时返回 -1。
     int getUncongestedETA();
 
-  // getBandwidth() 返回当前带宽估计值，单位是字节
-    // per second.
+  // getBandwidth() 返回当前带宽估计值，单位是「字节每秒」。
     size_t getBandwidth();
 
   // debugTrace() 把当前拥塞窗口，以及底层 TCP 层的拥塞窗口，

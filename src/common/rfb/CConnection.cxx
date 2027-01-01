@@ -607,9 +607,8 @@ void CConnection::fence(uint32_t flags, unsigned len, const uint8_t data[])
   server.supportsFence = true;
 
   if (flags & fenceFlagRequest) {
-  // FIXME: 我们是同步处理一切的，并且假定用我们的代码也这样，
-  //        所以「等待格式切换」这种事天然就被处理掉了
-    //        these flags
+    // FIXME: 我们是同步处理一切的，假定用我们的代码也这样，
+    //        所以「等待格式切换」这种事天然就被处理掉了。下面只保留「开始前阻塞」「完成后阻塞」两位。
     flags = flags & (fenceFlagBlockBefore | fenceFlagBlockAfter);
 
     writer()->writeFence(flags, len, data);
@@ -621,9 +620,7 @@ void CConnection::endOfContinuousUpdates()
 {
   server.supportsContinuousUpdates = true;
 
-  // 收到了格式切换的标记，那就把挂起的那个切换标记为
-  // 正在进行
-  // one active
+  // 收到了格式切换的标记，就把挂起的那次切换提升为进行中；同一时刻最多一个。
   if (pendingPFChange) {
     server.setPF(pendingPF);
     pendingPFChange = false;
@@ -801,8 +798,7 @@ void CConnection::requestAudio()
 
 void CConnection::audioBegin()
 {
-  // 从来没被要过音频的服务端没理由发这个
-  // sending any
+  // 从来没被请求过音频的服务端，没理由主动发音频数据。
   if (!server.supportsQEMUAudio)
     throw protocol_error(_("意外的音频消息"));
 

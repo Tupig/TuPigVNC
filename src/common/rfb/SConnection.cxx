@@ -203,7 +203,7 @@ bool SConnection::processVersionMsg()
     return true;
   }
 
-  // list supported security types for >=3.7 clients
+  // 给 3.7 及以上版本的客户端列出支持的安全类型
 
   if (secTypes.empty())
     failConnection(_("No supported security types"));

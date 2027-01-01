@@ -154,7 +154,7 @@ DWORD VNCServerService::serviceMain(int /*argc*/, char* /*argv*/ [])
             setStatus(SERVICE_STOP_PENDING);
             break; 
 
-        //cad request
+        // 收到 Ctrl+Alt+Del 请求（CAD = Ctrl-Alt-Del）
         case WAIT_OBJECT_0 + 1:
             if (_SendSAS != nullptr)
                 _SendSAS(FALSE);

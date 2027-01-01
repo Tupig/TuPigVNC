@@ -331,7 +331,7 @@ void JpegCompressor::compress(const uint8_t *buf, volatile int stride,
     break;
   case subsampleGray:
     jpeg_set_colorspace(cinfo, JCS_GRAYSCALE);
-    // fall through
+    // 继续走下面的分支（故意不 break）
   default:
     cinfo->comp_info[0].h_samp_factor = 1;
     cinfo->comp_info[0].v_samp_factor = 1;

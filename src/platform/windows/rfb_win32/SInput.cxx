@@ -371,7 +371,7 @@ void win32::SKeyboard::keyEvent(uint32_t keysym, uint32_t keycode, bool down)
       keycode = 0xc5;
 
   // 而 Pause 用的是 NumLock 的正确码，除非按着 Control
-    // also pressed (i.e. when it is generating Break)
+    // 也不能同时按着（即它正在产生 Break 码时）
     if ((keycode == 0xc6) && !(GetAsyncKeyState(VK_CONTROL) & 0x8000))
       keycode = 0x45;
 

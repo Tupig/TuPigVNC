@@ -800,7 +800,7 @@ void VNCServerST::clientReady(VNCSConnectionST* client, bool shared)
       closeClients(_("请求了非共享连接"), client->getSock());
     } else {
       // - 除了这个之外已经有客户端了，就拒绝这个连接
-      // this one
+      // 就是这一个连接
       if (authClientCount() > 1) {
         client->close(_("服务器已在使用中"));
         return;

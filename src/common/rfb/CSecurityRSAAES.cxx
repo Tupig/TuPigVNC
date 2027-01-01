@@ -170,10 +170,10 @@ void CSecurityRSAAES::writePublicKey()
   // 和服务端密钥的尺寸对上
   clientKeyLength = serverKeyLength;
   int rsaKeySize = (clientKeyLength + 7) / 8;
-  // set key size to non-zero to allow clearing the keys when cleanup
+  // 把密钥长度设成非零，这样清理时才有东西可清。
   clientPublicKey.size = rsaKeySize;
   clientKey.size = rsaKeySize;
-  // set e = 65537
+  // 公钥指数固定取 65537（RSA 常用值）。
   mpz_set_ui(clientPublicKey.e, 65537);
   if (!rsa_generate_keypair(&clientPublicKey, &clientKey,
                             nullptr, random_func, nullptr, nullptr,

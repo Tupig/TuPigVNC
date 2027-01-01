@@ -224,7 +224,7 @@ void ZRLEDecoder::zrleDecode(const core::Rect& r, rdr::InStream* is,
 
         if (palSize == 0) {
 
-          // plain RLE
+          // 普通 RLE 编码
 
           T* ptr = buf;
           T* end = ptr + t.area();
@@ -257,7 +257,7 @@ void ZRLEDecoder::zrleDecode(const core::Rect& r, rdr::InStream* is,
           }
         } else {
 
-          // palette RLE
+          // 调色板 RLE 编码
 
           T* ptr = buf;
           T* end = ptr + t.area();

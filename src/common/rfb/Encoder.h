@@ -90,7 +90,6 @@ namespace rfb {
 
     // 大多数用户都察觉不出画质损失的最低等级
     // （只在带 EncoderLossy 标志时有意义）
-    // most users (only relevant with EncoderLossy flag)
     const int losslessQuality;
 
   protected:

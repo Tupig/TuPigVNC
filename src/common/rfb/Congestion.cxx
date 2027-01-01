@@ -449,7 +449,7 @@ void Congestion::updateCongestion()
         congWindow *= 2;
     }
   } else {
-    // Congestion avoidance (VEGAS)
+    // 拥塞避免（VEGAS 算法）
 
     if (diff > 50) {
   // 稍微有点快
@@ -463,7 +463,7 @@ void Congestion::updateCongestion()
   // 太慢太多
         congWindow += 8192;
       } else if (diff < 25) {
-        // Too slow
+        // 太慢了
         congWindow += 4096;
       }
     }
