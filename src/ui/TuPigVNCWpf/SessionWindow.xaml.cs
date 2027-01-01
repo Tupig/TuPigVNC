@@ -1670,6 +1670,21 @@ public partial class SessionWindow : Window
     private void Window_Activated(object? sender, EventArgs e)
     {
         _clipboard.SetFocus(true);
+
+        /* 失焦期间用户在本机别的窗口复制过内容，那次自动同步被隐私闸门
+           挡下（失焦不外传，这条不许削弱）。以前是**静默**——用户复制完
+           切回来，远端没收到，界面上一个字都没有，只能以为产品坏了。
+           现在给一句明确提示并指路：点工具栏「发送剪贴板」手动推过去。
+           提示只出一次：展示后立刻清标志，避免每次切回都弹。
+           【2027-01-01 补：标志原先在 SetFocus 里被清掉，UI 读不到，
+             这个属性定义了但没人能消费——等于没做。】 */
+        if (_clipboard.SkippedPushWhileBlurred)
+        {
+            _clipboard.ClearSkippedPushNotice();
+            StatusText.Text = "刚才在本机其它窗口复制的内容没有自动发送（会话窗口失焦时不外传）。"
+                + "需要发送请点工具栏「发送剪贴板」。";
+        }
+
         UpdateRawKeyboard();
     }
 

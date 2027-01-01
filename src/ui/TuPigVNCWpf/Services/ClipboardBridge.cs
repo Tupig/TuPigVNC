@@ -98,6 +98,15 @@ internal sealed class ClipboardBridge : IDisposable
     internal bool SkippedPushWhileBlurred => _skippedPushWhileBlurred;
 
     /// <summary>
+    /// UI 展示过「失焦期间复制未发送」的提示后调用，把标志清掉，
+    /// 避免每次切回前台都重复提示。
+    ///
+    /// 不变量（可判定）：调用后 <see cref="SkippedPushWhileBlurred"/> 必须为 false，
+    /// 且在同一次失焦周期内重复调用是幂等的（不会重新置 true）。
+    /// </summary>
+    internal void ClearSkippedPushNotice() => _skippedPushWhileBlurred = false;
+
+    /// <summary>
     /// 剪贴板同步状态报告（活 2，UI 状态栏消费）。
     /// 措辞纪律：只陈述观察（「未收到」「已发出」），不说「不支持」。
     ///
@@ -272,7 +281,12 @@ internal sealed class ClipboardBridge : IDisposable
         _hasFocus = focused;
         if (focused)
         {
-            _skippedPushWhileBlurred = false; // 回到前台：提示使命完成
+            /* 回到前台时**不清** _skippedPushWhileBlurred —— UI 要靠它
+               告诉用户「刚才在别的窗口复制的内容没发过去，点一下手动发送」。
+               清除交给 ClearSkippedPushNotice()，由 UI 在真正展示提示后
+               显式调用。
+               【2027-01-01】上一版在这里直接置 false，UI 永远读不到，
+               属性形同虚设（定义了但没有任何消费者能拿到 true）。 */
             FlushOnActivate();
             return;
         }
