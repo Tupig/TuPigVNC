@@ -67,6 +67,10 @@ project.lock.json
 /third_party/dotnet.new/
 /third_party/dotnet.old/
 /third_party/.tupig-dotnet-tmp/
+# 安装锁与备份目录（2027-01-02 起：脚本先备份旧目录再替换，失败可还原）。
+# 锁是 mkdir 建的独占目录，备份是替换前的旧 SDK 副本，两者都是运行期产物。
+/third_party/dotnet.install-lock/
+/third_party/dotnet.install-backup/
 # 注意：/third_party/vcpkg/installed/ 不整体忽略——里面有构建必需的静态库和头文件，
 # 它是「依赖本体」不是缓存：build.cs 显式传 -DVCPKG_INSTALLED_DIR 指向这里。
 # vcpkg 自身的构建产物
