@@ -1383,7 +1383,11 @@ public partial class SessionWindow : Window
         int notches = _wheelAmp.Amplify(e.Delta);
         RunLog.Debug($"[滚轮] Delta={e.Delta} 方向={(e.Delta > 0 ? "上" : "下")} "
                      + $"格数={notches} boost={_wheelAmp.BoostLevel}");
-        for (int i = 0; i < Math.Abs(notches); i++)
+        // 用 long 取幅度：Math.Abs(int.MinValue) 在 .NET 8+ 抛 OverflowException
+        // （issue #95）。当前 Amplify 已保证 notches 为正且不超过
+        // MaxNotchesPerEvent，这里的写法是为了不再依赖那个上游保证——
+        // 一旦 Amplify 的不变量被改坏，这里不会跟着崩。
+        for (int i = 0; i < (notches < 0 ? -(long)notches : notches); i++)
         {
             // 必须走 SendPointerAndRecord，不能用 _session.SendPointer
             // 直调——那样录制收不到滚轮，回放里「滚动网页」的画面

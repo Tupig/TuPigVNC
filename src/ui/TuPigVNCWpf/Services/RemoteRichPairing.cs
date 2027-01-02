@@ -84,6 +84,20 @@ internal sealed class RemoteRichPairing
             // 富格式先到：文本与它一起落地，取走后清空待配对区。
             _pendingRich = null;
             _textLanded = true;
+            // 【修复（2026-01-02，issue #96）】该批的富格式**已经用掉了**，
+            // round 就是完成的，必须置 true。
+            //
+            // 不变量 1（跨批次不得错配）在两条到达顺序上都要成立：
+            //   a) 文本先到 → 下面分支置 _richRoundComplete = false，
+            //      留给本批富格式迟到补写（不变量 3）；
+            //   b) **富格式先到 → 本分支必须置 true**，否则 round 会停在
+            //      上一批的值（初始 false），后续 OpRich 被误判成
+            //      「本批迟到补写」，把下一批的富格式补写到上一批的文本上。
+            //
+            // 044b96d25 只补了 a 那条路径，b 这条漏了。实测最小反例：
+            //   R(rtf) -> T("批次二") -> R(rtf)
+            // 第三个操作会返回 LandRichOnly=true 并把富格式补到「批次二」上。
+            _richRoundComplete = true;
             return new Result(text, rich, false);
         }
         // 文本先到：先落地纯文本。富格式若随后到达，需用**同一份**文本补写

@@ -32,6 +32,15 @@ namespace TuPigVNC.Wpf.Services
         private const int BoostThresholdEvents = 4;
         /// <summary>加速档上限（追加倍数增量）。</summary>
         public const int MaxBoost = 2;
+        /// <summary>
+        /// 单次滚轮事件最多放大的格数（issue #95）。
+        /// 不变量 7：任意 int delta 的产出格数都不得超过这个值。
+        /// 来历：delta=int.MaxValue 时按原始公式会产出 53,686,091 格，
+        /// 调用点随后循环发 5000 万次 pointer 事件 → 界面卡死。
+        /// 10 格已远超真实物理滚轮一次事件的合理范围（触控板快速滑动
+        /// 一般合并 2~5 格），钳制后最坏情况仍是有限次可响应的事件。
+        /// </summary>
+        public const int MaxNotchesPerEvent = 10;
         /// <summary>静默判定：距上次滚动超过该毫秒数视为「重新开始」，加速清零。</summary>
         private const int QuietMs = 400;
 
@@ -67,7 +76,32 @@ namespace TuPigVNC.Wpf.Services
             // 正负号丢掉幅度——两格被当一格放大，少滚一半。
             // 不变量 5（新）：放大格数必须随 |Delta| 线性增长——|Delta|=240
             // 的产出 = 2 × |Delta|=120 的产出。先换算成格数再放大。
-            int units = Math.Max(1, Math.Abs(delta) / 120);   // 合并格数（微格 <120 也按 1 格起算）
+            //
+            // 【不变量 6（2026-01-02，issue #95）】对**任意** int delta
+            //   都必须返回一个有限格数，不得抛异常。
+            //   为什么必须成立：WPF MouseWheelEventArgs.Delta 的文档明写
+            //   「effective upper and lower ranges ... are therefore not
+            //   defined」——异常输入设备或直接构造事件的调用方可以传任何
+            //   int，包括 int.MinValue。调用点 SessionWindow.xaml.cs:1383
+            //   没有 try/catch，异常会直接冒到 UI 线程。
+            //   原写法 `Math.Abs(delta)` 在 delta==int.MinValue 时抛
+            //   OverflowException（-int.MinValue 在补码里溢出）。
+            //   改用 long 取幅度：long 装得下 |int.MinValue|。
+            //
+            // 【不变量 7（同 #95）】格数必须有上限。
+            //   delta=int.MaxValue 时按原公式会产出 53,686,091 格，
+            //   调用点随后 `for (i < 格数)` 发 5000 万次 pointer 事件 ——
+            //   等价于界面卡死。所以把「单次事件的最大格数」钳到
+            //   MaxNotchesPerEvent（10 格）。理由：一次物理滚轮事件
+            //   现实中最多合并几十格（触控板快速滑动），10 格已远超正常
+            //   使用，而钳制后最坏情况仍是可响应的有限次事件。
+            long absDelta = delta < 0 ? -(long)delta : delta;
+            long unitsLong = absDelta / 120;
+            if (unitsLong == 0)
+                unitsLong = 1;                     // 微格 <120 也按 1 格起算（不变量 2）
+            if (unitsLong > MaxNotchesPerEvent)
+                unitsLong = MaxNotchesPerEvent;    // 不变量 7：上限钳制
+            int units = (int)unitsLong;
 
             // 不变量 4：方向翻转或停顿超时 → 加速清零
             if (direction != _lastDirection || (_lastTickMs >= 0 && now - _lastTickMs > QuietMs))
