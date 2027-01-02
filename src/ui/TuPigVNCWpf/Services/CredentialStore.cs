@@ -314,8 +314,18 @@ internal static class CredentialStore
         /* 空串防御：TryParseHostPort("") 返回 true 且兜底 host=localhost ——
            不挡的话，一条空 Server 的坏记录会和真的 localhost 记录互相误配。
            两级调用方（Load/Forget/Save）虽已挡空 server，Record 侧的
-           空 Server（手改的坏文件）也必须挡。 */
-        if (record.Server.Length == 0)
+           空 Server（手改的坏文件）也必须挡。
+
+           【不变量 8（2026-01-02，issue #97）】两侧都必须是「非空白」才能进
+           归一比较：任意只由空白字符组成的地址（" " / "\t" / "   "）都不得
+           与任何真实地址匹配，尤其是不得与真 localhost 记录互相误配。
+           为什么原写法不够：第一版只挡了 `Length == 0`，而 `" "` 长度是 1，
+           穿过防御后 TryParseHostPort 跳过前导空白、发现没内容，兜底成
+           host=localhost:5900 —— 于是 `Load("localhost")` 会命中一条
+           空白 Server 的坏记录并返回它的用户名密码。
+           用 IsNullOrWhiteSpace 而不是 Length==0：空白和空串在解析层等价
+           （都兜底 localhost），防御边界必须跟着解析层的边界走。 */
+        if (string.IsNullOrWhiteSpace(record.Server) || string.IsNullOrWhiteSpace(server))
             return false;
         // 任一侧解析失败（畸形地址）就不做归一匹配，退回精确比较的结果。
         if (!HistoryStore.TryParseHostPort(record.Server, out string recHost, out int recPort) ||
@@ -448,7 +458,7 @@ internal static class CredentialStore
     private static WriteOutcome SaveCore(string server, string username, string password,
         Func<bool>? stillValid, long? sequence = null)
     {
-        if (string.IsNullOrEmpty(server)) return WriteOutcome.Fail("服务器地址为空，无法保存凭据。");
+        if (string.IsNullOrWhiteSpace(server)) return WriteOutcome.Fail("服务器地址为空，无法保存凭据。");
         try
         {
             // Protect 会多花一次 DPAPI 往返，放在锁外：加解密不依赖文件内容，
@@ -509,10 +519,18 @@ internal static class CredentialStore
         }
     }
 
-    /// <summary>读取某服务器记住的用户名和密码。没有记录或解密失败返回 null。</summary>
+    /// <summary>
+    /// 读取某服务器记住的用户名和密码。没有记录或解密失败返回 null。
+    ///
+    /// <para><b>不变量 9（2026-01-02，issue #97）</b>：空白地址与空地址等价——
+    /// 任意只由空白组成的 <paramref name="server"/> 都必须像空串一样被拒绝，
+    /// 不得命中任何记录。</para>
+    /// <para><b>为什么</b>：空白地址经 <c>TryParseHostPort</c> 兜底成
+    /// localhost:5900，不挡就会让「地址框敲个空格」直接拿到 localhost 的密码。</para>
+    /// </summary>
     public static (string Username, string Password)? Load(string server)
     {
-        if (string.IsNullOrEmpty(server)) return null;
+        if (string.IsNullOrWhiteSpace(server)) return null;
         try
         {
             using var crossProcess = EnterCrossProcessLock();
@@ -554,7 +572,7 @@ internal static class CredentialStore
     private static WriteOutcome ForgetCore(string server, Func<bool>? stillValid,
         long? sequence = null)
     {
-        if (string.IsNullOrEmpty(server)) return WriteOutcome.Fail("服务器地址为空，无法清除凭据。");
+        if (string.IsNullOrWhiteSpace(server)) return WriteOutcome.Fail("服务器地址为空，无法清除凭据。");
         try
         {
             using var crossProcess = EnterCrossProcessLock();
