@@ -195,9 +195,13 @@ std::vector<uint8_t> rfb::applePasteboard::buildPasteboardRtf(const uint8_t* rtf
   /* 大小上限与纯文本对称：整包上限 kMaxPasteboardBytes。 */
   if (len > kMaxPasteboardBytes - kFlavourOverheadBytes)
     return {};
-  /* RTF 头必须是 "{\rtf1"——不合法的不发（Mac 端解析器会直接丢弃）。 */
+  /* RTF 头必须是 "{\rtf1"——不合法的不发（Mac 端解析器会直接丢弃）。
+     【不变量（2027-01-02，issue #98）】长度 >=6 且前 6 个字节恰好等于
+     "{\rtf1" 时才放行；第 6 个字节（下标 5）也必须检查，不能只看前 5 个。
+     原写法只检查到 rtf[4]（'f'）却要求 len>=6，导致 {\rtfX / {\rtf\0 等
+     第 6 字节非 '1' 的脏数据被放行发出（属性测试穷举第 6 字节时抓到）。 */
   if (len < 6 || rtf[0] != '{' || rtf[1] != '\\' ||
-      rtf[2] != 'r' || rtf[3] != 't' || rtf[4] != 'f')
+      rtf[2] != 'r' || rtf[3] != 't' || rtf[4] != 'f' || rtf[5] != '1')
     return {};
   const std::vector<uint8_t> raw =
     buildFlavourPayload("public.rtf", rtf, len);
